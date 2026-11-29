@@ -475,6 +475,27 @@
 # rumble_strength = 130
 # rumble_curve = 0.6
 # rumble_triggers = 0
+# Optional RenHDrum 0.6.0 HD Rumble & DualSense haptics (requires renhdrum.dll next to totk.exe; librenhdrum.so on Linux):
+# Switch Pro Controller (Switch 1 & Switch 2 USB) and Joy-Con HD Rumble:
+# hd_rumble = 1
+# hd_rumble_bt_speed = fast
+# hd_rumble_crisp = 1
+# hd_rumble_bt_crisp = 1
+# PS5 DualSense / DualSense Edge haptics (off, standard, or hd for motors + speaker) and game-reactive RenHDrum
+# adaptive triggers (off, low, medium, or high; default: medium) and reactive trigger vibration (0 or 1):
+# dualsense_haptics = hd
+# dualsense_volume = 100
+# dualsense_crisp = 1
+# dualsense_bt_crisp = 0
+# dualsense_triggers = medium
+# dualsense_trigger_vibration = 1
+# Xbox One / Series X|S four-motor HD Rumble conversion:
+# xbox_rumble = 1
+# xbox_triggers = 1
+# Steam Controller (2026) grip HD Rumble (when Steam Input is off):
+# steam_rumble = 1
+# steam_volume = 100
+# steam_crisp = 1
 # Which gamepad button is Switch A: nintendo (by position: east A, south B, west Y, north X), xbox (south A, east B,
 # west X, north Y, as an Xbox pad labels them; cross A on a PlayStation pad) or auto (nintendo for a pad with Nintendo
 # labels, xbox for the others). The bind_ lines below apply on top. Changes while the game runs take effect at once.

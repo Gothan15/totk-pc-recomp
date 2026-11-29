@@ -13,8 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 HARNESS = r'''
 #include <assert.h>
 #include <stdio.h>
+#include "nvn_api.h"
 #include "mouse_direct.c"
 const int rt_game_version = TEST_GAME_VERSION;
+GfxStats gfx_counters;
+int menu_is_open(void) { return 0; }
+int menu_ui_open(const char *layout) { (void)layout; return 0; }
+int menu_cursor_nonplay(void) { return 0; }
+int movie_playing(void) { return 0; }
 static int raw_x, raw_y, takes, captured=1, foreground=1, allowed=1, mode=1, patched=1, selecting;
 static float ratio=0.5f;
 static uint64_t now=1000000000;
@@ -827,6 +833,21 @@ void menu_toggle(void) { abort(); }
 void menu_perf_cycle(void) { abort(); }
 const char *input_action_name(int action) { (void)action;abort(); }
 void input_map_configure(void) { abort(); }
+int movie_playing(void) { return 0; }
+int menu_cursor_nonplay(void) { return 0; }
+int input_camera_playable(void) { return 1; }
+int input_camera_context(void) { return INPUT_CAM_FREE_ROAM; }
+void input_gameplay_state(InputGameplayState *out) { if (out) *out = (InputGameplayState){0}; }
+uint32_t input_take_gameplay_events(void) { return 0; }
+int input_has_gameplay_events(void) { return 0; }
+int menu_cursor_menu(void) { return 0; }
+int menu_cursor_map(void) { return 0; }
+int menu_cursor_dialogue(void) { return 0; }
+int menu_cursor_strip(void) { return 0; }
+int menu_cursor_camera(void) { return 0; }
+int menu_cursor_pointer(void) { return 0; }
+int menu_cursor_shortcut(void) { return 0; }
+void menu_cursor_poll(uint64_t *b) { (void)b; }
 int input_direct_mouse_active(void) { return 1; }
 int input_direct_mouse_enabled(void) { return 1; }
 static int row_calls, radial_calls, live_mouse;

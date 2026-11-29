@@ -535,7 +535,8 @@ static void release_codec(Movie *m) {   // m->mu held, worker quiesced
     }
     movie_fit_free(m->fit);
     m->fit = NULL;
-    m->configured = m->started = 0;
+    m->configured = 0;
+    __atomic_store_n(&m->started, 0, __ATOMIC_RELAXED);
     reset_queues(m);
 }
 
@@ -593,6 +594,18 @@ void movie_tick(Cpu *c) {
     }
     plat_mutex_unlock_shared(&g_lock);
     fire(c, &s);
+}
+
+int movie_playing(void) {
+    if (!__atomic_load_n(&g_count, __ATOMIC_ACQUIRE)) return 0;
+    int playing = 0;
+    plat_mutex_lock_shared(&g_lock);
+    for (int i = 0; i < MAX_MOVIES && !playing; i++) {
+        Movie *m = g_movies[i];
+        if (m && __atomic_load_n(&m->started, __ATOMIC_RELAXED)) playing = 1;
+    }
+    plat_mutex_unlock_shared(&g_lock);
+    return playing;
 }
 
 int movie_stats(uint64_t obj, MovieStats *out) {
@@ -789,7 +802,7 @@ static void ov_start(Cpu *c) {
                            m->h, out[0], out[1], m->fit->pw, m->fit->ph);
             }
         }
-        m->started = 1;
+        __atomic_store_n(&m->started, 1, __ATOMIC_RELAXED);
         m->owed |= 1u << MOVIE_EV_INPUT;
         plat_cond_signal(&m->work);
         st = ST_OK;

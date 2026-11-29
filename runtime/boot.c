@@ -18,6 +18,7 @@
 #include "cheats.h"
 #include "fs.h"
 #include "gfx.h"
+#include "input.h"
 #include "loadwin.h"
 #include "mods.h"
 #include "nvn_api.h"
@@ -331,6 +332,7 @@ void rt_frame_presented(const tex_t *t, uint64_t n) {
     playtime_save();
     prof_write();
     fflush(stderr);
+    input_haptics_stop();
     plat_exit(0);
 }
 

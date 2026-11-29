@@ -576,6 +576,34 @@ int probe_cfg(void) {
     CHECK(plat_file_write(path, old_layout_own, sizeof old_layout_own - 1) && cfg_load(path) == 1 &&
               EQ(cfg_get("TOTK_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("TOTK_PROMPTS"), "nintendo"),
           "a prompts line of the file's own wins over 0.1.9's pad_layout = xbox_prompts");
+    static const char old_ds_bool[] = "[input]\r\ndualsense_haptics = 1\r\n";
+    CHECK(plat_file_write(path, old_ds_bool, sizeof old_ds_bool - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_HAPTICS"), "hd"),
+          "legacy dualsense_haptics = 1 migrates to hd");
+    static const char old_ds_zero[] = "[input]\r\ndualsense_haptics = 0\r\n";
+    CHECK(plat_file_write(path, old_ds_zero, sizeof old_ds_zero - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_HAPTICS"), "off"),
+          "legacy dualsense_haptics = 0 migrates to off");
+    plat_setenv("TOTK_DUALSENSE_TRIGGERS", NULL);
+    static const char old_ds_trig_0[] = "[input]\r\ndualsense_triggers = 0\r\ndualsense_triggers_mode = both\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_0, sizeof old_ds_trig_0 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "off"),
+          "legacy dualsense_triggers = 0 migrates to off and drops dualsense_triggers_mode");
+    static const char old_ds_trig_2[] = "[input]\r\ndualsense_triggers = 2\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_2, sizeof old_ds_trig_2 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "low"),
+          "legacy dualsense_triggers = 2 migrates to low");
+    static const char old_ds_trig_5[] = "[input]\r\ndualsense_triggers = 5\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_5, sizeof old_ds_trig_5 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "medium"),
+          "legacy dualsense_triggers = 5 migrates to medium");
+    static const char old_ds_trig_8[] = "[input]\r\ndualsense_triggers = 8\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_8, sizeof old_ds_trig_8 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "high"),
+          "legacy dualsense_triggers = 8 migrates to high");
+    m = cfg_meta("DUALSENSE_TRIGGERS");
+    CHECK(m && EQ(m->def, "medium") && EQ(m->values, "off|low|medium|high") && m->live,
+          "meta: dualsense_triggers defaults to medium with off|low|medium|high");
     plat_file_delete(path);
     cfg_load("cfg-probe-missing.ini");
     int listed = 0;

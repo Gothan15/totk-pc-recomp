@@ -337,7 +337,21 @@ static void play(int side, const VibrationValue *v) {
     plat_mutex_lock(&vib_lock);
     vib_last[side] = c;
     vib_at[side] = now;
-    rumble_update(now);
+    rumble_cfg();
+    float scale = vib_allowed ? (rumble_strength / 1.3f) : 0.0f;
+    VibrationValue l = vib_last[0], r = vib_last[1];
+    if (!vib_at[0] || now - vib_at[0] > RUMBLE_STALE_NS) l = vib_neutral;
+    if (!vib_at[1] || now - vib_at[1] > RUMBLE_STALE_NS) r = vib_neutral;
+    if (input_hd_rumble(side, clamp01(l.amp_low * scale), l.freq_low, clamp01(l.amp_high * scale), l.freq_high,
+                        clamp01(r.amp_low * scale), r.freq_low, clamp01(r.amp_high * scale), r.freq_high)) {
+        if (sent_low || sent_high) {
+            input_rumble(0, 0, 0);
+            sent_low = sent_high = 0;
+            sent_at = 0;
+        }
+    } else {
+        rumble_update(now);
+    }
     plat_mutex_unlock(&vib_lock);
 }
 
@@ -411,6 +425,7 @@ static void ov_vib_permit(Cpu *c) {
     int on = (arg_x(c, 0) & 0xff) != 0;
     plat_mutex_lock(&vib_lock);
     vib_allowed = on;
+    if (!on) input_hd_rumble(-1, 0, 160, 0, 320, 0, 160, 0, 320);
     rumble_update(kern_now_ns());
     plat_mutex_unlock(&vib_lock);
     ret_x(c, 0);
