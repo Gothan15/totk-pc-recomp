@@ -42,6 +42,57 @@ enum {
 };
 int input_camera_context(void);
 int input_gameplay_active(void);
+int input_camera_playable(void);
+enum {
+    INPUT_PLAYER_FOUND           = 1u << 0,
+    INPUT_PLAYER_ABILITY         = 1u << 1,   // VERB_USE_SPECIAL_POWER (61)
+    INPUT_PLAYER_BOW_HAND        = 1u << 2,   // Bow actively in Link's hand (slot 3 Drawn & unhidden, or UseBow/DrawnBow)
+    INPUT_PLAYER_BOW_DRAWN       = 1u << 3,   // VERB_DRAWN_BOW (205): bowstring at full draw
+    INPUT_PLAYER_SHIELD_SURF     = 1u << 4,   // VERB_SURF / VERB_WAKEBOARDING / MODE_SHIELD camera active
+    INPUT_PLAYER_BOW_EQUIPPED    = 1u << 5,   // Bow slot (slot 3) has a live equipped bow
+    INPUT_PLAYER_SHIELD_EQUIPPED = 1u << 6,   // Shield slot (slot 4) has a live equipped shield
+    INPUT_PLAYER_SHIELD_DRAWN    = 1u << 7,   // Shield slot (slot 4) is drawn in hand
+    INPUT_PLAYER_SHIELD_GUARD    = 1u << 8,   // Shield equipped & actively guarding
+    INPUT_PLAYER_SHIELD_IMPACT   = 1u << 9,   // Shield block / parry impact verb active
+    INPUT_PLAYER_SHIELD_PARRY    = 1u << 10,  // VERB_PARRY (120) active
+    INPUT_PLAYER_NON_BOW_ACTION  = 1u << 11,  // Swimming, climbing, diving, carrying, throwing, etc. (cannot draw bow)
+    INPUT_PLAYER_IN_EVENT        = 1u << 12,  // Cutscene / event / dialogue verb active (Talk, Listen, WaitForEvent)
+    INPUT_PLAYER_WEAPON_DRAWN      = 1u << 13,  // Melee weapon in slot 0 is drawn in hand
+    INPUT_PLAYER_LOCK_ON           = 1u << 14,  // Lock-on verb active (LockOnWait / LockOnMove / LockOnFrontMove / LockOnBackMove)
+    INPUT_PLAYER_BOW_USING         = 1u << 15,  // VERB_USE_BOW (59) active while bow equipped
+    INPUT_PLAYER_BOW_CHARGING      = 1u << 16,  // EquipmentUserComponent +0x965 / +0x960 bit 5: bowstring actively drawing
+    INPUT_PLAYER_NON_SHIELD_ACTION = 1u << 17,  // Swimming, gliding, climbing, diving, carrying, etc. (never weapon-drawn)
+    INPUT_PLAYER_AIRBORNE_BOW      = 1u << 18,  // Airborne / bullet-time bow aiming (Jump, Fall, Hover*)
+    INPUT_PLAYER_TWO_HAND_WEAPON   = 1u << 19,  // Two-handed melee weapon (Lsword/Spear) drawn in Link's hands
+    INPUT_PLAYER_AIRBORNE          = 1u << 20,  // Link is mid-air (Jump, Fall, Hover*, FallAttack)
+    INPUT_PLAYER_FUSE_AIM          = 1u << 21,  // Fuse (OneTouchBond / ScraBuild) targeting active
+};
+enum {
+    INPUT_EVENT_SHIELD_IMPACT = 1u << 0,   // Block / parry hit detected
+    INPUT_EVENT_SHIELD_BREAK  = 1u << 1,   // Equipped shield shattered
+    INPUT_EVENT_BOW_BREAK     = 1u << 2,   // Equipped bow shattered
+    INPUT_EVENT_BOW_FIRE      = 1u << 3,   // Equipped bow fired / released arrow(s)
+    INPUT_EVENT_FUSE_ATTACH   = 1u << 4,   // Object fused to weapon, shield, or arrow
+};
+enum {
+    INPUT_FUSE_TARGET_WEAPON = 0,
+    INPUT_FUSE_TARGET_SHIELD = 1,
+    INPUT_FUSE_TARGET_ARROW  = 2,
+};
+typedef struct {
+    uint32_t flags;
+    int32_t bow_hp;
+    int32_t bow_hp_max;
+    int32_t bow_arrows;
+    int32_t shield_hp;
+    int32_t shield_hp_max;
+    int32_t fuse_heavy;
+    int32_t fuse_target;
+} InputGameplayState;
+uint32_t input_player_state(void);
+void input_gameplay_state(InputGameplayState *out);
+uint32_t input_take_gameplay_events(void);
+int input_has_gameplay_events(void);
 // menu_cursor.c: the L ability wheel or a D-pad strip has the focus: 1 / 0, -1 with the menu cursor off (not read)
 int menu_cursor_shortcut(void);
 // menu_cursor.c: the pointer in the game's menus (1.4.3). poll: once per pad read, adds a click's A or B; pointer: a
@@ -58,6 +109,8 @@ int menu_cursor_menu(void);
 int menu_cursor_strip(void);
 // The Purah Pad's camera is open: its frame and pointer without the map the Scope has. 0 with the menu cursor off.
 int menu_cursor_camera(void);
+// Cutscene / fade / dialogue / menu / hidden-HUD non-playable state detected from 1.4.3 ScreenMgr (0 on older builds).
+int menu_cursor_nonplay(void);
 // menu_cursor.c, the game's menus by name for quicksave.c (game thread, 1.4.3): a screen of that layout is open; the
 // screen with the focus box (its layout name) and the focused node, 0 with none; the focused screen's shown button of
 // parts layout parts with root pane root (usable_out: it can be pressed), 0 none; the load list's first entry with a
@@ -146,17 +199,25 @@ uint16_t rumble_motor(float a, float curve, float strength);
 // TOTK_RUMBLE_TRIGGERS=1: input_rumble also drives the impulse triggers (Xbox) with the high motor's value.
 int input_rumble_triggers_enabled(void);
 
-// RenHDrum HD Rumble (Switch Pro Controller / Joy-Con), DualSense voice-coil & HD Haptics, Xbox One / Series X|S
-// 4-motor rumble, and Steam Controller (2026) grip HD Rumble: pushes Switch HD rumble bands (amplitude 0..1, frequency
-// Hz) for side 0 (left), 1 (right), or -1 (both). Returns 1 when an active RenHDrum device handled it (caller skips
-// standard SDL_RumbleGamepad fallback).
-enum { HD_PAD_NONE, HD_PAD_SWITCH_USB, HD_PAD_SWITCH_BT, HD_PAD_DUALSENSE_USB, HD_PAD_DUALSENSE_BT, HD_PAD_XBOX_USB,
-       HD_PAD_XBOX_BT, HD_PAD_STEAM_USB, HD_PAD_STEAM_BT };
+// RenHDrum 0.6.0 HD Rumble & DualSense haptics / triggers (loaded dynamically from renhdrum.dll / librenhdrum.so).
+enum {
+    HD_PAD_NONE = 0,
+    HD_PAD_SWITCH_USB,
+    HD_PAD_SWITCH_BT,
+    HD_PAD_SWITCH2_USB,
+    HD_PAD_DUALSENSE_USB,
+    HD_PAD_DUALSENSE_BT,
+    HD_PAD_XBOX_USB,
+    HD_PAD_XBOX_BT,
+    HD_PAD_STEAM_USB,
+    HD_PAD_STEAM_BT,
+};
 int input_hd_pad_kind(void);
 int input_renhdrum_available(void);
+// side: 0 left only, 1 right only, -1 both sides. Returns 1 when RenHDrum handled the vibration.
 int input_hd_rumble(int side, float left_al, float left_fl, float left_ah, float left_fh,
                     float right_al, float right_fl, float right_ah, float right_fh);
-// Cleanly shuts down active RenHDrum streams, clears DualSense trigger effects, and closes the gamepad before plat_exit.
+// Cleanly stops RenHDrum engines, resets DualSense speaker & triggers, and closes the open gamepad before plat_exit.
 void input_haptics_stop(void);
 
 // Motion (TOTK_MOTION=0 turns it off, live). input_motion_start starts the sensor thread once: every 4 ms it reads the

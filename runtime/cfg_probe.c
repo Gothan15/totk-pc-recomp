@@ -6,7 +6,6 @@
 #include <string.h>
 
 #include "cfg.h"
-#include "dualsense.h"
 #include "fs.h"
 #include "host.h"
 #include "input.h"
@@ -147,6 +146,8 @@ int probe_cfg(void) {
     CHECK(m && EQ(m->def, "130") && EQ(m->values, "0..300"), "meta: rumble strength 130 in 0..300");
     m = cfg_meta("PERF_OVERLAY");
     CHECK(m && EQ(m->def, "off") && EQ(m->values, "off|fps|full") && m->live, "meta: perf_overlay is live, off by default");
+    m = cfg_meta("VERT_PLUS");
+    CHECK(m && EQ(m->def, "0") && m->live, "meta: vert_plus is live, off by default");
     CHECK(cfg_meta("BIND_A") == NULL && cfg_meta("FPS_COUNTER") == NULL && cfg_meta("NO_SUCH") == NULL,
           "meta: keys the menu does not show are NULL");
 
@@ -226,61 +227,6 @@ int probe_cfg(void) {
     CHECK(rumble_motor(0.25f, 1, 1) > 16000 && rumble_motor(0.25f, 1, 1) < 16800, "rumble: curve 1, strength 100% is linear");
     CHECK(rumble_motor(0.1f, 0.6f, 1.3f) > rumble_motor(0.1f, 1, 1.3f), "rumble: curve lifts weak values");
     CHECK(rumble_motor(0.3f, 0.6f, 1.3f) > rumble_motor(0.3f, 0.6f, 1), "rumble: strength scales");
-    // DualSense trigger effects (dualsense.c). The expected bytes are worked out by hand from the documented layout:
-    // a bit per active zone in bytes 1..2, three bits per zone (the level minus one) in bytes 3..6.
-    static const uint8_t ds_off[DS_TRIGGER_BYTES] = {0x05};
-    static const uint8_t ds_mixed[DS_TRIGGER_BYTES] = {0x21, 0x01, 0x02, 0x00, 0x00, 0x00, 0x38};   // zone 0 at 1, zone 9 at 8
-    static const uint8_t ds_zr1[DS_TRIGGER_BYTES] = {0x21, 0xfc, 0x03, 0x00, 0x00, 0x49, 0x12};     // zones 2..4 at 1, 5..9 at 3
-    static const uint8_t ds_zl1[DS_TRIGGER_BYTES] = {0x21, 0xfc, 0x03};                             // zones 2..9 at 1
-    static const uint8_t ds_zr4[DS_TRIGGER_BYTES] = {0x21, 0xfc, 0x03, 0xc0, 0xb6, 0xb6, 0x2d};     // zones 2..4 at 4, 5..9 at 6
-    static const uint8_t ds_zl4[DS_TRIGGER_BYTES] = {0x21, 0xfc, 0x03, 0x40, 0x92, 0x24, 0x09};     // zones 2..9 at 2
-    static const uint8_t ds_zr8[DS_TRIGGER_BYTES] = {0x21, 0xfc, 0x03, 0xc0, 0xff, 0xff, 0x3f};     // zones 2..9 at 8
-    static const uint8_t ds_zl8[DS_TRIGGER_BYTES] = {0x21, 0xfc, 0x03, 0x40, 0xdb, 0xb6, 0x2d};     // zones 2..9 at 6
-    static const uint8_t ds_vib3[DS_TRIGGER_BYTES] = {0x26, 0xff, 0x03, 0x92, 0x24, 0x49, 0x12, 0, 0, 40};
-    static const uint8_t ds_vib8[DS_TRIGGER_BYTES] = {0x26, 0xff, 0x03, 0xff, 0xff, 0xff, 0x3f, 0, 0, 65};
-    static const uint8_t ds_vib72[DS_TRIGGER_BYTES] = {0x26, 0x80, 0x03, 0x00, 0x00, 0x20, 0x09, 0, 0, 30};   // zones 7..9 at 2
-    static const uint8_t ds_free[DS_ZONES] = {0}, ds_ends[DS_ZONES] = {1, 0, 0, 0, 0, 0, 0, 0, 0, 99};
-    uint8_t tr[DS_TRIGGER_BYTES], tl[DS_TRIGGER_BYTES], rep[DS_REPORT_BYTES];
-    #define DS_IS(got, want) (!memcmp((got), (want), DS_TRIGGER_BYTES))
-    ds_trigger_off(tr);
-    ds_trigger_feedback(tl, ds_free);
-    CHECK(DS_IS(tr, ds_off) && DS_IS(tl, ds_off), "dualsense: off is mode 0x05 and zeros; feedback in no zone is off");
-    ds_trigger_feedback(tr, ds_ends);
-    CHECK(DS_IS(tr, ds_mixed), "dualsense: feedback bytes per zone, a strength above 8 counts as 8");
-    ds_trigger_vibration(tr, 0, 3, 40);
-    ds_trigger_vibration(tl, 7, 2, 30);
-    CHECK(DS_IS(tr, ds_vib3) && DS_IS(tl, ds_vib72), "dualsense: vibration bytes from a zone on, the frequency in byte 9");
-    ds_trigger_vibration(tr, 0, 3, 0);
-    ds_trigger_vibration(tl, 0, 0, 40);
-    CHECK(DS_IS(tr, ds_off) && DS_IS(tl, ds_off), "dualsense: vibration at 0 Hz or amplitude 0 is off");
-    ds_report_triggers(rep, ds_zr4, ds_vib3);
-    int ds_rest = 0;
-    for (int i = 1; i < DS_REPORT_BYTES; i++)
-        if (i < 10 || i >= 32) ds_rest |= rep[i];
-    CHECK(rep[0] == 0x0c && DS_IS(rep + 10, ds_zr4) && DS_IS(rep + 21, ds_vib3) && !ds_rest,
-          "dualsense: the report enables the two trigger effects only, right at 10, left at 21");
-    CHECK(ds_vibration_level(0) == 0 && ds_vibration_level(1) == 1 && ds_vibration_level(8191) == 1 &&
-          ds_vibration_level(8192) == 2 && ds_vibration_level(32768) == 5 && ds_vibration_level(57343) == 7 &&
-          ds_vibration_level(57344) == 8 && ds_vibration_level(65535) == 8, "dualsense: vibration level rounds up to eighths");
-    ds_triggers_pick(&(DsTriggerState){0, 0}, tr, tl);
-    CHECK(DS_IS(tr, ds_off) && DS_IS(tl, ds_off), "dualsense: strength 0 without rumble frees both triggers");
-    ds_triggers_pick(&(DsTriggerState){4, 0}, tr, tl);
-    CHECK(DS_IS(tr, ds_zr4) && DS_IS(tl, ds_zl4), "dualsense: strength 4 gives ZR 4 then 6 past the press, ZL 2");
-    ds_triggers_pick(&(DsTriggerState){1, 0}, tr, tl);
-    CHECK(DS_IS(tr, ds_zr1) && DS_IS(tl, ds_zl1), "dualsense: the lightest setting keeps ZL at 1");
-    ds_triggers_pick(&(DsTriggerState){8, 0}, tr, tl);
-    CHECK(DS_IS(tr, ds_zr8) && DS_IS(tl, ds_zl8), "dualsense: the heaviest setting stays at 8 past the press");
-    ds_triggers_pick(&(DsTriggerState){99, 0}, tr, tl);
-    CHECK(DS_IS(tr, ds_zr8) && DS_IS(tl, ds_zl8), "dualsense: a strength above 8 counts as 8");
-    ds_triggers_pick(&(DsTriggerState){4, 3}, tr, tl);
-    CHECK(DS_IS(tr, ds_vib3) && DS_IS(tl, ds_vib3), "dualsense: a rumble vibrates both triggers in place of the resistance");
-    ds_triggers_pick(&(DsTriggerState){0, 8}, tr, tl);
-    CHECK(DS_IS(tr, ds_vib8) && DS_IS(tl, ds_vib8), "dualsense: trigger vibration works with the resistance off");
-    ds_triggers_pick(&(DsTriggerState){4, 0, DS_TRIGGERS_R2}, tr, tl);
-    CHECK(DS_IS(tr, ds_zr4) && DS_IS(tl, ds_off), "dualsense: R2-only mode gives ZR bow resistance and leaves L2 free");
-    ds_triggers_pick(&(DsTriggerState){4, 0, DS_TRIGGERS_L2}, tr, tl);
-    CHECK(DS_IS(tr, ds_off) && DS_IS(tl, ds_zr4), "dualsense: L2-only mode gives ZL bow resistance and leaves R2 free");
-    #undef DS_IS
     // Keyboard and mouse bindings (input_map.c)
     uint8_t dn[KEY_COUNT] = {0};
     int32_t st[2];
@@ -371,6 +317,12 @@ int probe_cfg(void) {
     CHECK(input_pad_layout_pick("xbox_prompts", 0) == PAD_LAYOUT_NINTENDO &&
               input_pad_layout_pick("Xbox_Prompts", 1) == PAD_LAYOUT_NINTENDO,
           "pad layout: 0.1.9's xbox_prompts keeps the Nintendo positions (only the prompts change, romfs.c overlay_init)");
+    // Gamepad events behind other windows (input_map.c, input.c start)
+    CHECK(input_pad_background_pick("auto", 0) && !input_pad_background_pick("auto", 1) &&
+              input_pad_background_pick(NULL, 0) && !input_pad_background_pick(NULL, 1),
+          "pad background: automatic is on, off when Steam started the game (its overlay takes the gamepad, #1462)");
+    CHECK(input_pad_background_pick("1", 1) && !input_pad_background_pick("0", 0),
+          "pad background: 1 and 0 win over the Steam check");
     // Button prompts (input_map.c)
     CHECK(input_prompts_pick(NULL, "auto") == PROMPTS_NINTENDO && input_prompts_pick("", "xbox") == PROMPTS_NINTENDO &&
               input_prompts_pick("Xbox", "nintendo") == PROMPTS_XBOX && input_prompts_pick("nintendo", "xbox") == PROMPTS_NINTENDO,
@@ -413,16 +365,25 @@ int probe_cfg(void) {
               "prompts: the PlayStation folder puts A on the circle exactly when the layout puts A on the east button");
     }
     // One folder per screen shape (cfg.c cfg_shape_size, installer/screens.py shape_size): the closest aspect ratio of
-    // SHAPED within 1%, the first of equal ones; 16:9 and unlisted shapes have none.
+    // SHAPED within 1%, the first of equal ones; an unlisted shape from 4:3 to 32:9 its own size; 16:9, portrait and
+    // shapes narrower than 4:3 none.
     unsigned sz[2] = {0, 0};
     CHECK(cfg_shape_size(5120, 2160, sz) && sz[0] == 2560 && sz[1] == 1080, "shape: 5120x2160 takes 2560x1080's folder");
     CHECK(cfg_shape_size(3440, 1440, sz) && sz[0] == 3440 && sz[1] == 1440, "shape: 3440x1440 keeps its own (0.8% off 2560x1080)");
     CHECK(cfg_shape_size(1920, 800, sz) && sz[0] == 3840 && sz[1] == 1600, "shape: 1920x800 takes 3840x1600's folder");
     CHECK(cfg_shape_size(2560, 1600, sz) && sz[0] == 1280 && sz[1] == 800 && cfg_shape_size(3000, 2000, sz) &&
-              sz[0] == 1920 && sz[1] == 1280 && cfg_shape_size(5120, 1440, sz) && sz[0] == 3840 && sz[1] == 1080,
+              sz[0] == 1920 && sz[1] == 1280 && cfg_shape_size(5120, 1440, sz) && sz[0] == 3840 && sz[1] == 1080 &&
+              cfg_shape_size(7680, 2160, sz) && sz[0] == 3840 && sz[1] == 1080,
           "shape: 16:10, 3:2 and 32:9 take their first size");
-    CHECK(!cfg_shape_size(1920, 1080, sz) && !cfg_shape_size(2560, 1440, sz) && !cfg_shape_size(1024, 768, sz),
-          "shape: none for 16:9 and 4:3");
+    CHECK(cfg_shape_size(1024, 768, sz) && sz[0] == 1440 && sz[1] == 1080 && cfg_shape_size(2048, 1536, sz) &&
+              sz[0] == 1440 && sz[1] == 1080 && cfg_shape_size(3120, 1440, sz) && sz[0] == 2340 && sz[1] == 1080,
+          "shape: 4:3 and 19.5:9 take their first size");
+    CHECK(cfg_shape_size(2560, 1200, sz) && sz[0] == 2560 && sz[1] == 1200 && cfg_shape_size(2000, 1080, sz) &&
+              sz[0] == 2000 && sz[1] == 1080,
+          "shape: an unlisted shape between 4:3 and 32:9 keeps its own size");
+    CHECK(!cfg_shape_size(1920, 1080, sz) && !cfg_shape_size(2560, 1440, sz) && !cfg_shape_size(1280, 1024, sz) &&
+              !cfg_shape_size(1080, 1920, sz) && !cfg_shape_size(7680, 1440, sz),
+          "shape: none for 16:9, narrower than 4:3, portrait and wider than 32:9");
     // romfs.c shaped_name: the exact size's folder (an older setup wrote every size) wins, else the shape's
     {
         char dir[1100], f[1200];
@@ -615,6 +576,34 @@ int probe_cfg(void) {
     CHECK(plat_file_write(path, old_layout_own, sizeof old_layout_own - 1) && cfg_load(path) == 1 &&
               EQ(cfg_get("TOTK_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("TOTK_PROMPTS"), "nintendo"),
           "a prompts line of the file's own wins over 0.1.9's pad_layout = xbox_prompts");
+    static const char old_ds_bool[] = "[input]\r\ndualsense_haptics = 1\r\n";
+    CHECK(plat_file_write(path, old_ds_bool, sizeof old_ds_bool - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_HAPTICS"), "hd"),
+          "legacy dualsense_haptics = 1 migrates to hd");
+    static const char old_ds_zero[] = "[input]\r\ndualsense_haptics = 0\r\n";
+    CHECK(plat_file_write(path, old_ds_zero, sizeof old_ds_zero - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_HAPTICS"), "off"),
+          "legacy dualsense_haptics = 0 migrates to off");
+    plat_setenv("TOTK_DUALSENSE_TRIGGERS", NULL);
+    static const char old_ds_trig_0[] = "[input]\r\ndualsense_triggers = 0\r\ndualsense_triggers_mode = both\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_0, sizeof old_ds_trig_0 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "off"),
+          "legacy dualsense_triggers = 0 migrates to off and drops dualsense_triggers_mode");
+    static const char old_ds_trig_2[] = "[input]\r\ndualsense_triggers = 2\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_2, sizeof old_ds_trig_2 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "low"),
+          "legacy dualsense_triggers = 2 migrates to low");
+    static const char old_ds_trig_5[] = "[input]\r\ndualsense_triggers = 5\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_5, sizeof old_ds_trig_5 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "medium"),
+          "legacy dualsense_triggers = 5 migrates to medium");
+    static const char old_ds_trig_8[] = "[input]\r\ndualsense_triggers = 8\r\n";
+    CHECK(plat_file_write(path, old_ds_trig_8, sizeof old_ds_trig_8 - 1) && cfg_load(path) == 1 &&
+              EQ(cfg_get("TOTK_DUALSENSE_TRIGGERS"), "high"),
+          "legacy dualsense_triggers = 8 migrates to high");
+    m = cfg_meta("DUALSENSE_TRIGGERS");
+    CHECK(m && EQ(m->def, "medium") && EQ(m->values, "off|low|medium|high") && m->live,
+          "meta: dualsense_triggers defaults to medium with off|low|medium|high");
     plat_file_delete(path);
     cfg_load("cfg-probe-missing.ini");
     int listed = 0;
