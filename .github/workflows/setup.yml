@@ -30,6 +30,14 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      # El traductor de shaders se compila antes (NativeAOT): make_release.py se detiene si
+      # build/xlate no corresponde a las fuentes actuales del checkout.
+      - name: Build the shader translator
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
+          python tools/build_xlate.py
+
       # Monta la carpeta de release con las descargas fijadas por hash (python, llvm-mingw, SDL3,
       # ninja) y compila la libreria del runtime y el lanzador con ese llvm. Sin datos del juego:
       # el paquete es el kit de instalacion, igual que la release oficial.
