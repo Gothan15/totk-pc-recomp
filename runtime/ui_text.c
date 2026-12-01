@@ -333,6 +333,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                              "old prompt on screen.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "Live (the device in use)",
+    [UI_MENU_BUTTON_ICONS] = "Button icons",
+    [UI_MENU_BUTTON_ICONS_DESC] = "Whose buttons the game's prompts show. Automatic: the device you used last, "
+                                  "switching on the next frame (the keyboard and mouse, the Steam Deck's controls or "
+                                  "a Steam Controller, an Xbox, PlayStation or Nintendo controller), each button as "
+                                  "you have it bound in Controls. The others keep one device's icons whatever you "
+                                  "use. The action button, its diamond and the button guide in play change with them.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automatic", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Keyboard and mouse",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini's prompts line fixes the prompts (remove it for these)",
     [UI_MENU_PROMPTS_MISSING] = "prompt files missing: run the setup again",
     [UI_MENU_PROMPTS_FAILED] = "prompt files damaged: run the setup again",
     [UI_MENU_PROMPTS_RESTART] = "prompts change after restart",
@@ -1014,6 +1025,17 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                              "управления, на экране остаётся прежняя подсказка.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "Живые (текущее устройство)",
+    [UI_MENU_BUTTON_ICONS] = "Значки кнопок",
+    [UI_MENU_BUTTON_ICONS_DESC] = "Чьи кнопки показывают подсказки игры. Автоматически: устройство, которым вы пользовались последним, "
+                                  "со сменой на следующем кадре (клавиатура и мышь, управление Steam Deck или Steam Controller, "
+                                  "контроллер Xbox, PlayStation или Nintendo), каждая кнопка — как она назначена во вкладке «Управление». "
+                                  "Остальные варианты всегда показывают значки одного устройства. Кнопка действия, её ромб и "
+                                  "подсказки кнопок во время игры меняются вместе с ними.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Автоматически", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Клавиатура и мышь",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "Строка prompts в totk.ini задаёт подсказки (удалите её, чтобы выбрать здесь)",
     [UI_MENU_PROMPTS_MISSING] = "нет файлов подсказок: запустите установку снова",
     [UI_MENU_PROMPTS_FAILED] = "файлы подсказок повреждены: запустите установку снова",
     [UI_MENU_PROMPTS_RESTART] = "подсказки сменятся после перезапуска",
@@ -1880,6 +1902,17 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "Ao vivo (o dispositivo em uso)",
+    [UI_MENU_BUTTON_ICONS] = "Ícones de botões",
+    [UI_MENU_BUTTON_ICONS_DESC] = "De qual dispositivo são os botões que os ícones do jogo mostram. Automático: o último dispositivo "
+                                  "que você usou, trocando no quadro seguinte (teclado e mouse, os controles do Steam Deck ou "
+                                  "um Steam Controller, um controle Xbox, PlayStation ou Nintendo), cada botão como você o atribuiu "
+                                  "em Controles. As outras opções mantêm os ícones de um só dispositivo, seja qual for o que "
+                                  "você usa. O botão de ação, seu losango e o guia de botões durante o jogo mudam junto.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automático", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Teclado e mouse",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "A linha prompts do totk.ini fixa os ícones (remova-a para usar estes)",
     [UI_MENU_MOUSE_MODE] = "Câmera com o mouse",
     [UI_MENU_MOUSE_MODE_DESC] = "Direta: a câmera gira o quanto o mouse se move, como num jogo de PC, sem zona morta nem curva do analógico. Emulação do analógico: o mouse age como o analógico direito.",
     [UI_MENU_MOUSE_STICK] = "Emulação do analógico",
@@ -2701,6 +2734,15 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "实时（当前使用的设备）",
+    [UI_MENU_BUTTON_ICONS] = "按键图标",
+    [UI_MENU_BUTTON_ICONS_DESC] = "游戏的按键提示显示哪种设备的按键。自动：你最后使用的设备，下一帧即切换（键盘和鼠标、Steam Deck 的按键或 Steam 控制器、Xbox、"
+                                  "PlayStation 或 Nintendo 手柄），每个按键都按你在“操作”中的绑定显示。其他选项无论你使用什么都固定显示一种设备的图标。"
+                                  "游戏中的动作按钮、其菱形和按键指引也会随之改变。",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "自动", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "键盘和鼠标",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini 中的 prompts 行固定了按键提示（删除该行即可使用这些选项）",
     [UI_MENU_MOUSE_MODE] = "鼠标视角",
     [UI_MENU_MOUSE_MODE_DESC] = "直接：镜头按鼠标移动的距离转动，与电脑游戏相同，没有摇杆死区和响应曲线。摇杆模拟：鼠标相当于右摇杆。",
     [UI_MENU_MOUSE_STICK] = "摇杆模拟",
@@ -3269,6 +3311,17 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "Live (das genutzte Gerät)",
+    [UI_MENU_BUTTON_ICONS] = "Tastensymbole",
+    [UI_MENU_BUTTON_ICONS_DESC] = "Wessen Tasten die Tastensymbole des Spiels zeigen. Automatisch: das zuletzt genutzte Gerät, "
+                                  "gewechselt ab dem nächsten Bild (Tastatur und Maus, die Steuerung des Steam Deck oder ein "
+                                  "Steam Controller, ein Xbox-, PlayStation- oder Nintendo-Controller), jede Taste so, wie sie "
+                                  "unter Steuerung belegt ist. Die anderen behalten die Symbole eines Geräts, egal was du nutzt. "
+                                  "Die Aktionstaste, ihre Raute und die Tastenhilfe im Spiel wechseln mit.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automatisch", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Tastatur und Maus",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "Die prompts-Zeile in totk.ini legt die Symbole fest (entferne sie für diese Auswahl)",
     [UI_MENU_PROMPTS_MISSING] = "Symboldateien fehlen: Setup erneut ausführen",
     [UI_MENU_PROMPTS_FAILED] = "Symboldateien beschädigt: Setup erneut ausführen",
     [UI_MENU_PROMPTS_RESTART] = "Symbole ändern sich nach Neustart",
@@ -4210,6 +4263,17 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "En direct (l'appareil utilisé)",
+    [UI_MENU_BUTTON_ICONS] = "Icônes des boutons",
+    [UI_MENU_BUTTON_ICONS_DESC] = "L'appareil dont les indications du jeu montrent les boutons. Automatique : le dernier appareil "
+                                  "utilisé, qui change dès l'image suivante (clavier et souris, commandes du Steam Deck ou Steam "
+                                  "Controller, manette Xbox, PlayStation ou Nintendo), chaque bouton tel que vous l'avez attribué "
+                                  "dans Commandes. Les autres gardent les icônes d'un seul appareil, quoi que vous utilisiez. "
+                                  "Le bouton d'action, son losange et le guide des boutons en jeu changent avec elles.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automatique", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Clavier et souris",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "La ligne prompts de totk.ini fixe les icônes (retirez-la pour ces choix)",
     [UI_MENU_PROMPTS_MISSING] = "fichiers d'icônes manquants : relancez l'installation",
     [UI_MENU_PROMPTS_FAILED] = "fichiers d'icônes endommagés : relancez l'installation",
     [UI_MENU_PROMPTS_RESTART] = "les icônes changent après redémarrage",
@@ -5162,6 +5226,17 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "En directo (el dispositivo en uso)",
+    [UI_MENU_BUTTON_ICONS] = "Iconos de botones",
+    [UI_MENU_BUTTON_ICONS_DESC] = "De qué dispositivo son los botones que muestran los avisos del juego. Automático: el último "
+                                  "dispositivo que usaste, con el cambio en el siguiente fotograma (teclado y ratón, los controles "
+                                  "de la Steam Deck o un Steam Controller, un mando de Xbox, PlayStation o Nintendo), cada botón "
+                                  "como lo tienes asignado en Controles. Los demás mantienen los iconos de un dispositivo, uses "
+                                  "lo que uses. El botón de acción, su rombo y la guía de botones en juego cambian con ellos.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automático", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Teclado y ratón",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "La línea prompts de totk.ini fija los avisos (quítala para usar estas opciones)",
     [UI_MENU_PROMPTS_MISSING] = "faltan archivos de iconos: vuelve a ejecutar el instalador",
     [UI_MENU_PROMPTS_FAILED] = "archivos de iconos dañados: vuelve a ejecutar el instalador",
     [UI_MENU_PROMPTS_RESTART] = "los iconos cambian tras reiniciar",
@@ -6104,6 +6179,18 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "In tempo reale (il dispositivo in uso)",
+    [UI_MENU_BUTTON_ICONS] = "Icone dei pulsanti",
+    [UI_MENU_BUTTON_ICONS_DESC] = "Di quale dispositivo sono i pulsanti mostrati nei suggerimenti del gioco. Automatico: l'ultimo "
+                                  "dispositivo usato, con il cambio dal fotogramma successivo (tastiera e mouse, i comandi dello "
+                                  "Steam Deck o uno Steam Controller, un controller Xbox, PlayStation o Nintendo), ogni pulsante "
+                                  "come l'hai assegnato in Comandi. Le altre opzioni mantengono le icone di un solo dispositivo, "
+                                  "qualunque cosa usi. Il pulsante azione, il suo rombo e la guida dei pulsanti in gioco cambiano "
+                                  "con esse.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automatico", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Tastiera e mouse",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "La riga prompts di totk.ini fissa i suggerimenti (rimuovila per queste opzioni)",
     [UI_MENU_PROMPTS_MISSING] = "file delle icone mancanti: esegui di nuovo l'installazione",
     [UI_MENU_PROMPTS_FAILED] = "file delle icone danneggiati: esegui di nuovo l'installazione",
     [UI_MENU_PROMPTS_RESTART] = "le icone cambiano dopo il riavvio",
@@ -7043,6 +7130,18 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "Live (het gebruikte apparaat)",
+    [UI_MENU_BUTTON_ICONS] = "Knopsymbolen",
+    [UI_MENU_BUTTON_ICONS_DESC] = "Van welk apparaat de aanwijzingen van het spel de knoppen tonen. Automatisch: het apparaat "
+                                  "dat je het laatst gebruikte, gewisseld vanaf het volgende beeld (toetsenbord en muis, de bediening "
+                                  "van de Steam Deck of een Steam Controller, een Xbox-, PlayStation- of Nintendo-controller), "
+                                  "elke knop zoals je hem onder Besturing hebt toegewezen. De andere houden de symbolen van één "
+                                  "apparaat, wat je ook gebruikt. De actieknop, zijn ruit en de knoppengids in het spel veranderen "
+                                  "mee.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Automatisch", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Toetsenbord en muis",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "De prompts-regel in totk.ini legt de symbolen vast (verwijder hem voor deze keuzes)",
     [UI_MENU_PROMPTS_MISSING] = "symboolbestanden ontbreken: voer de installatie opnieuw uit",
     [UI_MENU_PROMPTS_FAILED] = "symboolbestanden beschadigd: voer de installatie opnieuw uit",
     [UI_MENU_PROMPTS_RESTART] = "symbolen veranderen na herstart",
@@ -7903,6 +8002,16 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "ライブ（使用中のデバイス）",
+    [UI_MENU_BUTTON_ICONS] = "ボタンアイコン",
+    [UI_MENU_BUTTON_ICONS_DESC] = "ゲームのボタン表示にどのデバイスのボタンを使うかです。自動: 最後に使ったデバイスで、次のフレームから切り替わります（キーボードとマウス、Steam "
+                                  "Deck の操作部または Steam コントローラー、Xbox・PlayStation・Nintendo のコントローラー）。各ボタンは「操"
+                                  "作」で割り当てたとおりに表示されます。ほかの設定では、何を使っても一つのデバイスのアイコンのままです。アクションボタンとそのひし形、プレイ中"
+                                  "のボタンガイドも合わせて変わります。",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "自動", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "キーボードとマウス",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini の prompts 行で表示が固定されています（これらを使うには削除してください）",
     [UI_MENU_PROMPTS_MISSING] = "ボタン表示のファイルがありません: セットアップを再実行してください",
     [UI_MENU_PROMPTS_FAILED] = "ボタン表示のファイルが壊れています: セットアップを再実行してください",
     [UI_MENU_PROMPTS_RESTART] = "表示は再起動後に変わります",
@@ -8686,6 +8795,16 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "실시간 (사용 중인 기기)",
+    [UI_MENU_BUTTON_ICONS] = "버튼 아이콘",
+    [UI_MENU_BUTTON_ICONS_DESC] = "게임의 버튼 표시가 어느 기기의 버튼을 보여 줄지입니다. 자동: 마지막으로 사용한 기기로, 다음 프레임부터 바뀝니다 (키보드와"
+                                  " 마우스, Steam Deck 조작부 또는 Steam 컨트롤러, Xbox·PlayStation·Nintendo 컨트롤러). 각"
+                                  " 버튼은 '조작'에서 할당한 대로 표시됩니다. 다른 설정은 무엇을 사용하든 한 기기의 아이콘을 유지합니다. 액션 버튼과 그 마"
+                                  "름모, 플레이 중 버튼 가이드도 함께 바뀝니다.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "자동", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "키보드와 마우스",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini의 prompts 줄이 표시를 고정합니다 (이 설정을 쓰려면 삭제하세요)",
     [UI_MENU_PROMPTS_MISSING] = "버튼 표시 파일이 없습니다: 설치를 다시 실행하세요",
     [UI_MENU_PROMPTS_FAILED] = "버튼 표시 파일이 손상되었습니다: 설치를 다시 실행하세요",
     [UI_MENU_PROMPTS_RESTART] = "표시는 재시작 후 바뀝니다",
@@ -9453,6 +9572,18 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                              "tượng cũ trên màn hình.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
+    [UI_MENU_PROMPTS_LIVE] = "Trực tiếp (thiết bị đang dùng)",
+    [UI_MENU_BUTTON_ICONS] = "Biểu tượng nút",
+    [UI_MENU_BUTTON_ICONS_DESC] = "Biểu tượng nút trong game là nút của thiết bị nào. Tự động: thiết bị bạn dùng gần nhất, đổi "
+                                  "ngay từ khung hình sau (bàn phím và chuột, phím điều khiển của Steam Deck hoặc Steam Controller, "
+                                  "tay cầm Xbox, PlayStation hoặc Nintendo), mỗi nút theo cách bạn đã gán trong Điều khiển. Các "
+                                  "lựa chọn khác giữ biểu tượng của một thiết bị dù bạn dùng gì. Nút hành động, hình thoi của "
+                                  "nó và hướng dẫn nút trong game cũng đổi theo.",
+    [UI_MENU_BUTTON_ICONS_AUTO] = "Tự động", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Bàn phím và chuột",
+    [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
+    [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
+    [UI_MENU_BUTTON_ICONS_OFF] = "Dòng prompts trong totk.ini cố định biểu tượng (xóa dòng đó để dùng các lựa chọn "
+                                "này)",
     [UI_MENU_PROMPTS_MISSING] = "thiếu tệp biểu tượng: hãy chạy lại trình cài đặt",
     [UI_MENU_PROMPTS_FAILED] = "tệp biểu tượng bị hỏng: hãy chạy lại trình cài đặt",
     [UI_MENU_PROMPTS_RESTART] = "biểu tượng đổi sau khi khởi động lại",

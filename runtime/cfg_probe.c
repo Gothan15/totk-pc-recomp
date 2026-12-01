@@ -324,9 +324,14 @@ int probe_cfg(void) {
     CHECK(input_pad_background_pick("1", 1) && !input_pad_background_pick("0", 0),
           "pad background: 1 and 0 win over the Steam check");
     // Button prompts (input_map.c)
-    CHECK(input_prompts_pick(NULL, "auto") == PROMPTS_NINTENDO && input_prompts_pick("", "xbox") == PROMPTS_NINTENDO &&
+    CHECK(input_prompts_pick(NULL, "auto") == PROMPTS_LIVE && input_prompts_pick("", "xbox") == PROMPTS_LIVE &&
+              input_prompts_pick("Live", "nintendo") == PROMPTS_LIVE &&
               input_prompts_pick("Xbox", "nintendo") == PROMPTS_XBOX && input_prompts_pick("nintendo", "xbox") == PROMPTS_NINTENDO,
-          "prompts: the game's own unless set to Xbox");
+          "prompts: live (the device in use) unless a prompts line fixes one");
+    CHECK(EQ(input_prompts_folder(PROMPTS_LIVE, "nintendo"), "romfs-patches-live") &&
+              EQ(input_prompts_folder(PROMPTS_LIVE, "xbox"), "romfs-patches-live") &&
+              EQ(input_prompts_folder(PROMPTS_LIVE, NULL), "romfs-patches-live"),
+          "prompts: one live folder whatever the pad layout (ov_font.c picks the block)");
     CHECK(input_prompts_pick("PC", "nintendo") == PROMPTS_PC && input_prompts_pick("pc", "xbox_prompts") == PROMPTS_PC &&
               EQ(input_prompts_folder(PROMPTS_PC, "nintendo"), "romfs-patches-pc") &&
               EQ(input_prompts_folder(PROMPTS_PC, "xbox"), "romfs-patches-pc") &&

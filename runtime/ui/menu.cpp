@@ -1126,11 +1126,17 @@ static void tab_controls(float scale) {
     opt_begin("##controls", scale);
     static const UiTextId layout[] = {UI_MENU_PAD_LAYOUT_AUTO, UI_MENU_PAD_LAYOUT_NINTENDO, UI_MENU_PAD_LAYOUT_XBOX};
     opt_choice("TOTK_PAD_LAYOUT", UI_MENU_PAD_LAYOUT, layout, 3, UI_MENU_PAD_LAYOUT_DESC, pad_layout_note());
-    static const UiTextId prompts[] = {UI_MENU_PROMPTS_NINTENDO, UI_MENU_PROMPTS_XBOX, UI_MENU_PROMPTS_PLAYSTATION,
-                                       UI_MENU_PROMPTS_PC};
+    // One row for the prompts' icons, as Savage Wind has: the live font shows the device in use (Automatic) or the one
+    // chosen. A prompts line of totk.ini's own that fixes one device's (prompts = xbox ...) wins, and the note says so;
+    // the note also tells when the live font's folder is missing or being made, or comes at the next start.
+    static const UiTextId icons[] = {UI_MENU_BUTTON_ICONS_AUTO, UI_MENU_BUTTON_ICONS_KEYBOARD, UI_MENU_BUTTON_ICONS_XBOX,
+                                     UI_MENU_BUTTON_ICONS_PLAYSTATION, UI_MENU_BUTTON_ICONS_NINTENDO,
+                                     UI_MENU_BUTTON_ICONS_STEAMDECK};
     bool restart;
     const char *note = prompts_note(&restart);
-    opt_choice("TOTK_PROMPTS", UI_MENU_PROMPTS, prompts, 4, UI_MENU_PROMPTS_DESC, note);
+    if (!note && input_prompts_pick(cfg_get("TOTK_PROMPTS"), cfg_value("TOTK_PAD_LAYOUT")) != PROMPTS_LIVE)
+        note = menu_text(UI_MENU_BUTTON_ICONS_OFF);
+    opt_choice("TOTK_BUTTON_ICONS", UI_MENU_BUTTON_ICONS, icons, 6, UI_MENU_BUTTON_ICONS_DESC, note);
     folders_retry("##prompts_prepare", ROMFS_NEED_PROMPTS | ROMFS_NEED_SHAPED_PROMPTS);
     bool ask = restart && opt_button("##restart", UI_MENU_RESTART, UI_MENU_RESTART_DESC);
     opt_toggle("TOTK_MOTION", UI_MENU_MOTION, UI_MENU_MOTION_DESC);

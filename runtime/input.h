@@ -121,6 +121,17 @@ int input_pad_stick_percent(double pct[2]);
 enum { PAD_LABEL_NONE, PAD_LABEL_A, PAD_LABEL_B, PAD_LABEL_X, PAD_LABEL_Y, PAD_LABEL_CROSS, PAD_LABEL_CIRCLE,
        PAD_LABEL_SQUARE, PAD_LABEL_TRIANGLE };
 int input_pad_label(int pad);
+// The kind of controller in use, from the ids and type of the real controller (also behind Steam Input's virtual pad):
+// the Steam Deck's own controls (28de:1205/12fe), PlayStation, Nintendo, anything else Xbox. NONE without a gamepad.
+// Any thread (ov_font.c picks the prompts' icons by it).
+// Steam Controllers (any other Valve controller) are STEAM; they name their buttons as the Deck does.
+enum { PAD_FAMILY_NONE, PAD_FAMILY_NINTENDO, PAD_FAMILY_XBOX, PAD_FAMILY_PLAYSTATION, PAD_FAMILY_DECK, PAD_FAMILY_STEAM };
+int input_pad_family(void);
+// The family of the controllers connected now, for a choice made before the game reads its pads (romfs.c: the
+// Controls page's picture, as the game opens its layout archive at start): input starts if it has not, and a
+// controller of its own wins over Valve's (one connected to a Steam Deck is the one the player holds, as Savage Wind
+// picks), else the Deck's or Steam Controller's; NONE without any.
+int input_pad_family_connected(void);
 // The menu's remapping rows (Controls tab). input_map_snapshot copies the tables in effect (after any changed TOTK_BIND_* line).
 // input_capture polls the keys, the mouse buttons and the gamepad for a press: reset 1 takes what is held now as the
 // start (a held key counts once released and pressed again) and returns NONE; then it returns KEY or PAD with *id the

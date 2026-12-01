@@ -65,6 +65,7 @@ const char *input_key_name(int key) { return key > KEY_NONE && key < KEY_COUNT ?
 const char *input_pad_name(int pad) { return pad > PAD_NONE && pad < PAD_COUNT ? pad_names[pad] : NULL; }
 
 void input_map_reset(void) { input_map = defaults; }
+const InputMap *input_map_defaults(void) { return &defaults; }
 
 int input_key_id(const char *name) {
     for (int k = KEY_A; k < KEY_COUNT; k++)
@@ -332,12 +333,13 @@ int input_prompts_pick(const char *prompts, const char *pad_layout) {
     if (prompts && *prompts)
         return !strcasecmp(prompts, "xbox") ? PROMPTS_XBOX
              : !strcasecmp(prompts, "playstation") || !strcasecmp(prompts, "ps") ? PROMPTS_PLAYSTATION
-             : !strcasecmp(prompts, "pc") ? PROMPTS_PC : PROMPTS_NINTENDO;
-    return pad_layout && !strcasecmp(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_NINTENDO;
+             : !strcasecmp(prompts, "pc") ? PROMPTS_PC : !strcasecmp(prompts, "live") ? PROMPTS_LIVE : PROMPTS_NINTENDO;
+    return pad_layout && !strcasecmp(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_LIVE;
 }
 
 const char *input_prompts_folder(int prompts, const char *pad_layout) {
     if (prompts == PROMPTS_PC) return "romfs-patches-pc";
+    if (prompts == PROMPTS_LIVE) return "romfs-patches-live";
     if (prompts == PROMPTS_PLAYSTATION)
         return input_pad_layout_pick(pad_layout, 0) == PAD_LAYOUT_NINTENDO ? "romfs-patches-playstation"
                                                                           : "romfs-patches-playstation-xbox";
