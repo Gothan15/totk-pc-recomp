@@ -1189,7 +1189,7 @@ class ShapesTest(unittest.TestCase):
         self.assertEqual([screens.prompts_style(t) for t in ('', 'prompts = pc', 'prompts = xbox',
                                                              'pad_layout = nintendo\nprompts = xbox',
                                                              'pad_layout = xbox_prompts', 'prompts = nintendo')],
-                         ['live', 'pc', 'xbox-label', 'xbox', 'xbox', None])
+                         [None, 'pc', 'xbox-label', 'xbox', 'xbox', None])
         self.assertEqual([screens.prompts_style(t) for t in ('prompts = live', 'prompts = LIVE', 'prompts = other')],
                          ['live', 'live', None])
         self.assertEqual([screens.prompts_style(t) for t in ('prompts = playstation', 'prompts = PS',
@@ -1215,11 +1215,11 @@ class ShapesTest(unittest.TestCase):
         (self.dest / 'totk.ini').write_text('[display]\noutput_res = 3000x2000\n[input]\nprompts = pc\n')
         self.assertEqual(screens.wanted(self.dest, [(3440, 1440), (1920, 1080), (800, 1280)]),
                          (['2560x1080', '3440x1440', '1280x800', '1920x1280'], 'pc'))
-        self.assertEqual(screens.wanted(self.dest / 'none', [(2560, 1440)]), ([], 'live'))
+        self.assertEqual(screens.wanted(self.dest / 'none', [(2560, 1440)]), ([], None))
 
     def test_wanted_unlisted_output_res_gets_its_own_size(self):
         (self.dest / 'totk.ini').write_text('output_res = 2560x1200\n')
-        self.assertEqual(screens.wanted(self.dest, [(2560, 1200), (1600, 1200)]), (['1440x1080', '2560x1200'], 'live'))
+        self.assertEqual(screens.wanted(self.dest, [(2560, 1200), (1600, 1200)]), (['1440x1080', '2560x1200'], None))
 
     def test_layout_settings_keep_the_last_nonempty_value(self):
         for empty in ('', '   ', '""'):
@@ -1394,6 +1394,16 @@ class ShapesTest(unittest.TestCase):
         for call, style in zip(self.calls, ('pc', 'live')):   # both draw the keyboard from the bind_ lines
             self.assertEqual(call[call.index('--prompts') + 1], style)
             self.assertEqual(call[-2:], ['--binds', str(self.dest / 'totk.ini')])
+
+    def test_pc_prompts_draws_no_live_folder_before_1_4_3(self):
+        # live prompts hook 1.4.3's font cache only (runtime/ov_font.c): other updates read prompts = live as nintendo
+        steps.game_version = lambda ctx: '1.2.1'
+        self.assertEqual(steps.PcPrompts().run(self.ctx), {})
+        self.assertEqual([p.name for p in self.dest.iterdir() if p.is_dir()], ['romfs-patches-pc'])
+        self.assertEqual([c[c.index('--prompts') + 1] for c in self.calls], ['pc'])
+        (self.dest / 'totk.ini').write_text('[input]\nprompts = live\n')
+        screens.displays = lambda: [(2560, 1080)]
+        self.assertIsNone(steps.Shapes().wanted(self.ctx)[1])
 
 
 class FontsTest(unittest.TestCase):

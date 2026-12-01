@@ -108,6 +108,9 @@ int input_pad_background_pick(const char *setting, int under_steam);
 enum { PROMPTS_NINTENDO, PROMPTS_XBOX, PROMPTS_PLAYSTATION, PROMPTS_PC, PROMPTS_LIVE };
 // The prompts for a TOTK_PROMPTS value ("nintendo", "xbox", "playstation", "pc" or "live", any case). Unset or empty:
 // Xbox while the pad layout setting is "xbox_prompts", else live (the icons of the device in use, TOTK_BUTTON_ICONS).
+// prompts = live is offered and read as live only where runtime/ov_font.c set this (game 1.4.3)
+void input_prompts_set_live_ok(int ok);
+int input_prompts_live_ok(void);
 int input_prompts_pick(const char *prompts, const char *pad_layout);
 // The folder next to romfs-index.bin that holds those prompts for a TOTK_PAD_LAYOUT value, NULL for the game's own. The
 // Nintendo layout plays an Xbox pad by position, so its folder names the face buttons the other way round

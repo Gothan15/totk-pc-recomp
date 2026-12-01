@@ -51,10 +51,12 @@ static uint64_t fnv1a64(const uint8_t *p, uint64_t n) {
     return h;
 }
 
-// Under lock: hud_icons.bin of the live prompts' folder that loaded (romfs.c overlay_init)
+// Under lock, on the watcher thread (no file I/O on the threads that upload textures): hud_icons.bin of the live
+// prompts' folder that loaded (romfs.c overlay_init); left at 0 to try again while the overlay is not set up yet
 static void hud_load(void) {
     const char *dir = romfs_prompts_dir(), *name = romfs_prompts();
-    if (!dir || !name || strcmp(name, "romfs-patches-live")) { hud.loaded = -1; return; }
+    if (!name) return;
+    if (!dir || strcmp(name, "romfs-patches-live")) { hud.loaded = -1; return; }
     char path[1100];
     snprintf(path, sizeof path, "%s/hud_icons.bin", dir);
     FILE *f = fopen(path, "rb");
@@ -97,13 +99,7 @@ static void hud_load(void) {
 
 void ov_hudtex_upload(uint64_t addr, uint64_t size, uint32_t format, uint32_t w, uint32_t h, int again, int mirrored) {
     if (!again) ov_controls_upload(addr);
-    if (again || !mirrored || format != NVN_R8 || hud.loaded < 0) return;
-    if (!hud.loaded) {
-        pthread_mutex_lock(&lock);
-        if (!hud.loaded) hud_load();
-        pthread_mutex_unlock(&lock);
-        if (hud.loaded < 0) return;
-    }
+    if (again || !mirrored || format != NVN_R8 || hud.loaded <= 0) return;   // (hudtex_watch loads it)
     if (w != hud.w || h != hud.h || size != hud.size) return;
     uint64_t hash = fnv1a64((const uint8_t *)(uintptr_t)addr, size);
     for (uint32_t i = 0; i < hud.n_orig; i++) {
@@ -153,6 +149,11 @@ static void *hudtex_watch(void *arg) {
     for (;;) {
         struct timespec ts = {0, 16000000};
         nanosleep(&ts, NULL);
+        if (!hud.loaded) {
+            pthread_mutex_lock(&lock);
+            if (!hud.loaded) hud_load();
+            pthread_mutex_unlock(&lock);
+        }
         if (hud.loaded <= 0 || !n_imgs) continue;
         int style = ov_prompt_style();
         pthread_mutex_lock(&lock);

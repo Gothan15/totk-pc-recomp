@@ -188,9 +188,9 @@ static const CfgMeta metas[] = {
     {"GYRO_BIAS_PAD", "", NULL, RESTART},
     {"RUMBLE_TRIGGERS", "0", "0|1", LIVE}, {"PAD_LAYOUT", "auto", "auto|nintendo|xbox", LIVE},
     {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART},   // input.c start: SDL's background joystick events (#971, #1462)
-    // live: one font with every device's icons, the one in use shown (button_icons); the others fix one device's,
-    // images included, read at start (totk.ini only: the menu has the Button icons row)
-    {"PROMPTS", "live", "live|nintendo|xbox|playstation|pc", RESTART},
+    // live (game 1.4.3, opt-in): one font with every device's icons, the one in use shown (button_icons); the others
+    // fix one device's, read at start. The menu's Button prompts row offers live on 1.4.3 only (input_prompts_live_ok)
+    {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc|live", RESTART},
     // ov_font.c prompt_style, with prompts = live: the icons of the device in use, or always these
     {"BUTTON_ICONS", "auto", "auto|keyboard|xbox|playstation|nintendo|steamdeck", LIVE},
     {"STICK_DEADZONE", "8", "0..50", LIVE}, {"STICK_SENS", "1", "0.1..3", RESTART},

@@ -1646,10 +1646,17 @@ def pc_binds(dest):
     return ['--binds', dest / 'totk.ini'] if bind_lines(dest) else []
 
 
+def pc_prompt_styles(ctx):
+    """The prompts folders PcPrompts draws: the keyboard's, and the live one on game 1.4.3, the only update whose font
+    cache runtime/ov_font.c hooks (patches-v143.txt set pfont)."""
+    return ('pc', 'live') if game_version(ctx) == '1.4.3' else ('pc',)
+
+
 class PcPrompts(Step):
     """romfs-patches-pc (16:9), for prompts = pc: the prompts drawn as the keys and mouse buttons of totk.ini's bind_
-    lines (make_romfs_patches.py --prompts pc --binds), the keyboard defaults without them; and romfs-patches-live, the
-    default prompts (every device's icons in one font, runtime/ov_font.c), whose keyboard block is drawn the same way.
+    lines (make_romfs_patches.py --prompts pc --binds), the keyboard defaults without them; and on game 1.4.3
+    romfs-patches-live, for prompts = live (every device's icons in one font, runtime/ov_font.c), whose keyboard block
+    is drawn the same way.
     Its own step, keyed by those lines, so running the setup again after a change of the bindings draws the prompts
     again and leaves the shaders alone. The shaped romfs-patches-pc-<w>x<h> and -live-<w>x<h> are the Shapes step's,
     which follows this key. Optional like the Xbox prompts: a failure warns, and the game keeps the Switch prompts."""
@@ -1662,13 +1669,13 @@ class PcPrompts(Step):
 
     def current(self, ctx, record):
         return record.get('failed') or all((ctx.dest / f'romfs-patches-{style}' / 'manifest.tsv').is_file()
-                                           for style in ('pc', 'live'))
+                                           for style in pc_prompt_styles(ctx))
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
         rep.progress('pc_prompts', 'draw', force=True)
         failed = False
-        for style in ('pc', 'live'):
+        for style in pc_prompt_styles(ctx):
             plain = dest / f'romfs-patches-{style}'
             remove(plain)
             code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
@@ -1742,7 +1749,10 @@ class Shapes(Step):
 
     def wanted(self, ctx):
         if not hasattr(ctx, 'shapes_wanted'):
-            ctx.shapes_wanted = screens.wanted(ctx.dest)
+            sizes, style = screens.wanted(ctx.dest)
+            if style == 'live' and 'live' not in pc_prompt_styles(ctx):   # read as nintendo before 1.4.3
+                style = None
+            ctx.shapes_wanted = sizes, style
         return ctx.shapes_wanted
 
     def key(self, ctx):

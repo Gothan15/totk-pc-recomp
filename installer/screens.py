@@ -190,9 +190,9 @@ PROMPTS_STYLES = PAD_PROMPTS + ('pc', 'live')
 
 def prompts_style(text):
     """The prompts' folder suffix the settings select, as runtime/input_map.c input_prompts_pick and
-    input_prompts_folder pick it at start: 'live' (the icons of the device in use, the default without a prompts line),
-    'pc', 'xbox' or 'playstation' (Nintendo pad layout), 'xbox-label' or 'playstation-xbox' (any other), or None for
-    prompts = nintendo, the game's own."""
+    input_prompts_folder pick it at start: 'live' (the icons of the device in use; game 1.4.3), 'pc', 'xbox' or
+    'playstation' (Nintendo pad layout), 'xbox-label' or 'playstation-xbox' (any other), or None for the game's own
+    prompts, the default without a totk.ini."""
     p, layout = (ini_value(text, 'prompts') or '').lower(), (ini_value(text, 'pad_layout') or '').lower()
     if p in ('pc', 'live'):
         return p
@@ -201,7 +201,7 @@ def prompts_style(text):
         return 'playstation' if nintendo else 'playstation-xbox'
     if p == 'xbox' or (not p and layout == 'xbox_prompts'):
         return 'xbox' if nintendo else 'xbox-label'
-    return None if p else 'live'   # nintendo, or a value the game also reads as nintendo
+    return None   # nintendo, or a value the game also reads as nintendo
 
 
 def wanted(dest, screens=None):

@@ -330,7 +330,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                              "mouse buttons of the keyboard's default layout (E, Shift, Space, left click...) and the "
                              "mouse for the camera. The game reads its prompts at start, so they change after a "
                              "restart. They are part of the game's files, so a button you remap in Controls keeps its "
-                             "old prompt on screen.",
+                             "old prompt on screen."
+                             " Live (game 1.4.3): the device in use, switching on the next frame, each button as you have "
+                             "it bound in Controls; the Button icons row below picks whose.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_LIVE] = "Live (the device in use)",
@@ -343,7 +345,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automatic", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Keyboard and mouse",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini's prompts line fixes the prompts (remove it for these)",
     [UI_MENU_PROMPTS_MISSING] = "prompt files missing: run the setup again",
     [UI_MENU_PROMPTS_FAILED] = "prompt files damaged: run the setup again",
     [UI_MENU_PROMPTS_RESTART] = "prompts change after restart",
@@ -1022,7 +1023,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                              "кнопки мыши стандартной раскладки клавиатуры (E, Shift, пробел, левый клик...) и мышь "
                              "для камеры. Игра читает подсказки при запуске, так что они меняются после перезапуска. "
                              "Подсказки записаны в файлах игры, поэтому у кнопки, переназначенной на вкладке "
-                             "управления, на экране остаётся прежняя подсказка.",
+                             "управления, на экране остаётся прежняя подсказка."
+                             " Живые (игра 1.4.3): текущее устройство, со сменой на следующем кадре, каждая кнопка — как "
+                             "она назначена в управлении; чьи значки, выбирает строка «Значки кнопок» ниже.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_LIVE] = "Живые (текущее устройство)",
@@ -1035,7 +1038,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Автоматически", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Клавиатура и мышь",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "Строка prompts в totk.ini задаёт подсказки (удалите её, чтобы выбрать здесь)",
     [UI_MENU_PROMPTS_MISSING] = "нет файлов подсказок: запустите установку снова",
     [UI_MENU_PROMPTS_FAILED] = "файлы подсказок повреждены: запустите установку снова",
     [UI_MENU_PROMPTS_RESTART] = "подсказки сменятся после перезапуска",
@@ -1897,7 +1899,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                              "aperta. PC: as teclas e os botões do mouse do layout padrão do teclado (E, Shift, "
                              "Espaço, clique esquerdo...) e o mouse para a câmera. O jogo lê os ícones ao iniciar, "
                              "então eles mudam depois de reiniciar. Eles fazem parte dos arquivos do jogo, então um "
-                             "botão remapeado em Controles continua com o ícone antigo na tela.",
+                             "botão remapeado em Controles continua com o ícone antigo na tela."
+                             " Ao vivo (jogo 1.4.3): o dispositivo em uso, trocando no quadro seguinte, cada botão como "
+                             "você o atribuiu em Controles; a linha Ícones de botões abaixo escolhe de qual dispositivo.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -1912,7 +1916,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automático", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Teclado e mouse",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "A linha prompts do totk.ini fixa os ícones (remova-a para usar estes)",
     [UI_MENU_MOUSE_MODE] = "Câmera com o mouse",
     [UI_MENU_MOUSE_MODE_DESC] = "Direta: a câmera gira o quanto o mouse se move, como num jogo de PC, sem zona morta nem curva do analógico. Emulação do analógico: o mouse age como o analógico direito.",
     [UI_MENU_MOUSE_STICK] = "Emulação do analógico",
@@ -2729,7 +2732,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                              "A、B、X、Y（使用 Nintendo（A 在右）时右侧按键标为 B，因此 A 的提示显示 "
                              "B）。PlayStation：PlayStation 手柄上的符号（○ × △ □、L1、R1、L2、R2、Options 和 Share），"
                              "显示在上方布局所按下的按键上。PC：键盘默认布局的按键和鼠标按键（E、Shift、空格、左键……），镜头用鼠标。"
-                             "游戏在启动时读取按键提示，因此重启后才会改变。提示属于游戏文件，在“操作”中重新映射的按键在屏幕上仍显示原来的提示。",
+                             "游戏在启动时读取按键提示，因此重启后才会改变。提示属于游戏文件，在“操作”中重新映射的按键在屏幕上仍显示原来的提示。"
+                             "实时（游戏 1.4.3）：当前使用的设备，下一帧即切换，每个按键都按你在“操作”中的绑定显示；由下方的“按键图标”一行选择显示哪种设备。",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -2742,7 +2746,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "自动", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "键盘和鼠标",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini 中的 prompts 行固定了按键提示（删除该行即可使用这些选项）",
     [UI_MENU_MOUSE_MODE] = "鼠标视角",
     [UI_MENU_MOUSE_MODE_DESC] = "直接：镜头按鼠标移动的距离转动，与电脑游戏相同，没有摇杆死区和响应曲线。摇杆模拟：鼠标相当于右摇杆。",
     [UI_MENU_MOUSE_STICK] = "摇杆模拟",
@@ -3306,7 +3309,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                              "und Maustasten der Standardbelegung der Tastatur (E, Umschalt, Leertaste, "
                              "Linksklick...) und die Maus für die Kamera. Das Spiel liest seine Symbole beim Start, "
                              "daher ändern sie sich nach einem Neustart. Sie sind Teil der Spieldateien, daher behält "
-                             "eine Taste, die du unter Steuerung umbelegst, ihr altes Symbol auf dem Bildschirm.",
+                             "eine Taste, die du unter Steuerung umbelegst, ihr altes Symbol auf dem Bildschirm."
+                             " Live (Spiel 1.4.3): das genutzte Gerät, gewechselt ab dem nächsten Bild, jede Taste so, "
+                             "wie sie unter Steuerung belegt ist; welches Gerät, wählt die Zeile Tastensymbole darunter.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -3321,7 +3326,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automatisch", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Tastatur und Maus",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "Die prompts-Zeile in totk.ini legt die Symbole fest (entferne sie für diese Auswahl)",
     [UI_MENU_PROMPTS_MISSING] = "Symboldateien fehlen: Setup erneut ausführen",
     [UI_MENU_PROMPTS_FAILED] = "Symboldateien beschädigt: Setup erneut ausführen",
     [UI_MENU_PROMPTS_RESTART] = "Symbole ändern sich nach Neustart",
@@ -4258,7 +4262,10 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                              "touches et boutons de souris de la disposition du clavier par défaut (E, Maj, Espace, "
                              "clic gauche...) et la souris pour la caméra. Le jeu lit ses indications au démarrage, "
                              "elles changent donc après un redémarrage. Elles font partie des fichiers du jeu, donc "
-                             "un bouton réattribué dans Commandes garde son ancienne indication à l'écran.",
+                             "un bouton réattribué dans Commandes garde son ancienne indication à l'écran."
+                             " En direct (jeu 1.4.3) : l'appareil utilisé, qui change dès l'image suivante, chaque bouton "
+                             "tel que vous l'avez attribué dans Commandes ; la ligne Icônes des boutons ci-dessous choisit "
+                             "lequel.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -4273,7 +4280,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automatique", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Clavier et souris",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "La ligne prompts de totk.ini fixe les icônes (retirez-la pour ces choix)",
     [UI_MENU_PROMPTS_MISSING] = "fichiers d'icônes manquants : relancez l'installation",
     [UI_MENU_PROMPTS_FAILED] = "fichiers d'icônes endommagés : relancez l'installation",
     [UI_MENU_PROMPTS_RESTART] = "les icônes changent après redémarrage",
@@ -5221,7 +5227,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                              "distribución predeterminada del teclado (E, Mayús, Espacio, clic izquierdo...) y el "
                              "ratón para la cámara. El juego lee sus avisos al iniciar, así que cambian tras "
                              "reiniciar. Forman parte de los archivos del juego, así que un botón que reasignes en "
-                             "Controles mantiene su aviso anterior en pantalla.",
+                             "Controles mantiene su aviso anterior en pantalla."
+                             " En directo (juego 1.4.3): el dispositivo en uso, con el cambio en el siguiente fotograma, "
+                             "cada botón como lo tienes asignado en Controles; la fila Iconos de botones de abajo elige "
+                             "cuál.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -5236,7 +5245,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automático", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Teclado y ratón",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "La línea prompts de totk.ini fija los avisos (quítala para usar estas opciones)",
     [UI_MENU_PROMPTS_MISSING] = "faltan archivos de iconos: vuelve a ejecutar el instalador",
     [UI_MENU_PROMPTS_FAILED] = "archivos de iconos dañados: vuelve a ejecutar el instalador",
     [UI_MENU_PROMPTS_RESTART] = "los iconos cambian tras reiniciar",
@@ -6174,7 +6182,10 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                              "mouse della disposizione predefinita della tastiera (E, Maiusc, Spazio, clic "
                              "sinistro...) e il mouse per la telecamera. Il gioco legge i suggerimenti all'avvio, "
                              "quindi cambiano dopo il riavvio. Fanno parte dei file del gioco, quindi un pulsante che "
-                             "riassegni in Comandi mantiene sullo schermo il suo vecchio suggerimento.",
+                             "riassegni in Comandi mantiene sullo schermo il suo vecchio suggerimento."
+                             " In tempo reale (gioco 1.4.3): il dispositivo in uso, con il cambio dal fotogramma successivo, "
+                             "ogni pulsante come l'hai assegnato in Comandi; la riga Icone dei pulsanti qui sotto sceglie "
+                             "quale.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -6190,7 +6201,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automatico", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Tastiera e mouse",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "La riga prompts di totk.ini fissa i suggerimenti (rimuovila per queste opzioni)",
     [UI_MENU_PROMPTS_MISSING] = "file delle icone mancanti: esegui di nuovo l'installazione",
     [UI_MENU_PROMPTS_FAILED] = "file delle icone danneggiati: esegui di nuovo l'installazione",
     [UI_MENU_PROMPTS_RESTART] = "le icone cambiano dopo il riavvio",
@@ -7125,7 +7135,10 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                              "standaardindeling van het toetsenbord (E, Shift, Spatie, linkerklik...) en de muis voor "
                              "de camera. Het spel leest zijn aanwijzingen bij de start, dus ze veranderen na een "
                              "herstart. Ze horen bij de spelbestanden, dus een knop die je bij Besturing omzet, houdt "
-                             "zijn oude aanwijzing op het scherm.",
+                             "zijn oude aanwijzing op het scherm."
+                             " Live (spel 1.4.3): het gebruikte apparaat, gewisseld vanaf het volgende beeld, elke knop "
+                             "zoals je hem onder Besturing hebt toegewezen; de regel Knopsymbolen hieronder kiest welk "
+                             "apparaat.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -7141,7 +7154,6 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Automatisch", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Toetsenbord en muis",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "De prompts-regel in totk.ini legt de symbolen vast (verwijder hem voor deze keuzes)",
     [UI_MENU_PROMPTS_MISSING] = "symboolbestanden ontbreken: voer de installatie opnieuw uit",
     [UI_MENU_PROMPTS_FAILED] = "symboolbestanden beschadigd: voer de installatie opnieuw uit",
     [UI_MENU_PROMPTS_RESTART] = "symbolen veranderen na herstart",
@@ -7997,7 +8009,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
                              "になります)。PlayStation: PlayStation コントローラーの記号 (○ × △ □、L1、R1、L2、R2、Options、Share) "
                              "を、上のボタン配置で押されるボタンに合わせて表示します。PC: キーボードの既定の配置のキーとマウスボタン (E、Shift、スペース、左クリック...) "
                              "と、カメラ用のマウス。ゲームは起動時にボタン表示を読み込むため、変更は再起動後に反映されます。ボタン表示はゲームのファイ"
-                             "ルの一部なので、「操作」で割り当てを変えたボタンは、画面上では元の表示のままです。",
+                             "ルの一部なので、「操作」で割り当てを変えたボタンは、画面上では元の表示のままです。"
+                             "ライブ（ゲーム 1.4.3）: 使用中のデバイスで、次のフレームから切り替わり、各ボタンは「操作」で"
+                             "の割り当てどおりに表示されます。どのデバイスかは下の「ボタンアイコン」で選びます。",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -8011,7 +8025,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "自動", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "キーボードとマウス",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini の prompts 行で表示が固定されています（これらを使うには削除してください）",
     [UI_MENU_PROMPTS_MISSING] = "ボタン表示のファイルがありません: セットアップを再実行してください",
     [UI_MENU_PROMPTS_FAILED] = "ボタン表示のファイルが壊れています: セットアップを再実行してください",
     [UI_MENU_PROMPTS_RESTART] = "表示は再起動後に変わります",
@@ -8790,7 +8803,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                              "표기되므로 A의 표시가 B가 됩니다). PlayStation: PlayStation 컨트롤러의 기호(○ × △ □, L1, R1, L2, R2, "
                              "Options, Share)를 위의 버튼 배치가 누르는 버튼에 표시합니다. PC: 키보드 기본 배치의 키와 마우스 버튼(E, Shift, 스페이스, 왼쪽 "
                              "클릭...)과 카메라용 마우스. 게임은 시작할 때 버튼 표시를 읽으므로 재시작 후 바뀝니다. 버튼 표시는 게임 파일의 일부라서 '조작' 탭에서 다시 지정한 "
-                             "버튼에는 화면에 예전 표시가 남습니다.",
+                             "버튼에는 화면에 예전 표시가 남습니다."
+                             " 실시간 (게임 1.4.3): 사용 중인 기기로, 다음 프레임부터 바뀌며 각 버튼은 '조작"
+                             "'에서 할당한 대로 표시됩니다. 어느 기기인지는 아래 '버튼 아이콘'에서 고릅니다.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -8804,7 +8819,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "자동", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "키보드와 마우스",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "totk.ini의 prompts 줄이 표시를 고정합니다 (이 설정을 쓰려면 삭제하세요)",
     [UI_MENU_PROMPTS_MISSING] = "버튼 표시 파일이 없습니다: 설치를 다시 실행하세요",
     [UI_MENU_PROMPTS_FAILED] = "버튼 표시 파일이 손상되었습니다: 설치를 다시 실행하세요",
     [UI_MENU_PROMPTS_RESTART] = "표시는 재시작 후 바뀝니다",
@@ -9569,7 +9583,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                              "trên nhấn. PC: các phím và nút chuột của bố cục bàn phím mặc định (E, Shift, Space, nhấp "
                              "trái...) và chuột cho camera. Game đọc biểu tượng khi khởi động, nên chúng đổi sau khi khởi "
                              "động lại. Chúng nằm trong tệp của game, nên nút bạn gán lại trong Điều khiển vẫn giữ biểu "
-                             "tượng cũ trên màn hình.",
+                             "tượng cũ trên màn hình."
+                             " Trực tiếp (game 1.4.3): thiết bị đang dùng, đổi ngay từ khung hình sau, mỗi nút theo cách "
+                             "bạn đã gán trong Điều khiển; dòng Biểu tượng nút bên dưới chọn thiết bị nào.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_LIVE] = "Trực tiếp (thiết bị đang dùng)",
@@ -9582,8 +9598,6 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_BUTTON_ICONS_AUTO] = "Tự động", [UI_MENU_BUTTON_ICONS_KEYBOARD] = "Bàn phím và chuột",
     [UI_MENU_BUTTON_ICONS_XBOX] = "Xbox", [UI_MENU_BUTTON_ICONS_PLAYSTATION] = "PlayStation",
     [UI_MENU_BUTTON_ICONS_NINTENDO] = "Nintendo", [UI_MENU_BUTTON_ICONS_STEAMDECK] = "Steam Deck",
-    [UI_MENU_BUTTON_ICONS_OFF] = "Dòng prompts trong totk.ini cố định biểu tượng (xóa dòng đó để dùng các lựa chọn "
-                                "này)",
     [UI_MENU_PROMPTS_MISSING] = "thiếu tệp biểu tượng: hãy chạy lại trình cài đặt",
     [UI_MENU_PROMPTS_FAILED] = "tệp biểu tượng bị hỏng: hãy chạy lại trình cài đặt",
     [UI_MENU_PROMPTS_RESTART] = "biểu tượng đổi sau khi khởi động lại",

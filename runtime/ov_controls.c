@@ -82,9 +82,12 @@ static int guide_is(const uint8_t *b, int s) {
     return 1;
 }
 
+// On the watcher thread (no file I/O on the threads that upload textures); left at 0 to try again while the overlay is
+// not set up yet
 static void cp_load(void) {
     const char *dir = romfs_prompts_dir(), *name = romfs_prompts();
-    if (!dir || !name || strcmp(name, "romfs-patches-live")) { cp.loaded = -1; return; }
+    if (!name) return;
+    if (!dir || strcmp(name, "romfs-patches-live")) { cp.loaded = -1; return; }
     char path[1100];
     snprintf(path, sizeof path, "%s/controls.bin", dir);
     FILE *f = fopen(path, "rb");
@@ -153,9 +156,8 @@ bad:
 }
 
 void ov_controls_upload(uint64_t addr) {
-    if (archive || cp.loaded < 0) return;
+    if (archive || cp.loaded <= 0) return;   // (controls_watch loads controls.bin)
     pthread_mutex_lock(&lock);
-    if (!cp.loaded) cp_load();
     for (uint32_t i = 0; cp.loaded > 0 && !archive && i < cp.n_slots; i++) {
         if (addr < cp.slot_off[i]) continue;
         uint64_t base = addr - cp.slot_off[i];
@@ -345,6 +347,11 @@ static void *controls_watch(void *arg) {
     for (;;) {
         struct timespec ts = {0, 50000000};
         nanosleep(&ts, NULL);
+        if (!cp.loaded) {
+            pthread_mutex_lock(&lock);
+            if (!cp.loaded) cp_load();
+            pthread_mutex_unlock(&lock);
+        }
         if (!archive) continue;
         int want = wanted();
         unsigned ver = cfg_version();

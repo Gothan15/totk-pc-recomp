@@ -324,10 +324,13 @@ int probe_cfg(void) {
     CHECK(input_pad_background_pick("1", 1) && !input_pad_background_pick("0", 0),
           "pad background: 1 and 0 win over the Steam check");
     // Button prompts (input_map.c)
-    CHECK(input_prompts_pick(NULL, "auto") == PROMPTS_LIVE && input_prompts_pick("", "xbox") == PROMPTS_LIVE &&
-              input_prompts_pick("Live", "nintendo") == PROMPTS_LIVE &&
+    CHECK(input_prompts_pick(NULL, "auto") == PROMPTS_NINTENDO && input_prompts_pick("", "xbox") == PROMPTS_NINTENDO &&
               input_prompts_pick("Xbox", "nintendo") == PROMPTS_XBOX && input_prompts_pick("nintendo", "xbox") == PROMPTS_NINTENDO,
-          "prompts: live (the device in use) unless a prompts line fixes one");
+          "prompts: the game's own unless a prompts line picks others");
+    // live only where ov_font.c hooks the font cache (game 1.4.3), else the game's own
+    CHECK(input_prompts_pick("Live", "nintendo") == (input_prompts_live_ok() ? PROMPTS_LIVE : PROMPTS_NINTENDO) &&
+              input_prompts_live_ok() == (rt_game_version == 143),
+          "prompts: live on game 1.4.3 only");
     CHECK(EQ(input_prompts_folder(PROMPTS_LIVE, "nintendo"), "romfs-patches-live") &&
               EQ(input_prompts_folder(PROMPTS_LIVE, "xbox"), "romfs-patches-live") &&
               EQ(input_prompts_folder(PROMPTS_LIVE, NULL), "romfs-patches-live"),

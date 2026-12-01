@@ -30,6 +30,7 @@ enum { STYLES = 8, LIVE_BLOCK = 0x100 };
 
 static int live_loaded(void) {
     static int live = -1;
+    if (rt_game_version != 143) return 0;   // the engine's places used here are 1.4.3's
     if (live < 0) {
         const char *p = romfs_prompts();
         if (!p) return 0;   // the overlay is not set up yet: ask again
@@ -166,7 +167,7 @@ enum { PLT_CHECK_EXIST = 0x2bb7d70 };   // nn::fontll::ScalableFontEngine::Check
 static _Thread_local int checking;   // inside live_code's own CheckGlyphExist: codes pass as they are
 
 static uint32_t live_code(Cpu *c, uint64_t engine, uint32_t code) {
-    if (checking || !is_prompt_code(code)) return code;
+    if (checking || !is_prompt_code(code) || !live_loaded()) return code;
     uint32_t to = prompt_code(code);
     if (to == code) return code;
     // The call runs guest code on c: the observed call's arguments (x0..x7, x0 the engine) and the link are put back
@@ -554,6 +555,7 @@ static int capture_cache(Cpu *c, uint64_t cache) {
 // Plots the cache's pending glyphs (the game's main+0xcd8810), then holds every button glyph now in it in each style.
 static void plot_and_capture(Cpu *c, uint64_t cache) {
     rt_call(c, main_base() + 0xcd8810, 1, cache);
+    if (!live_loaded()) return;   // other prompts: the game's own plot alone, nothing held or redrawn
     int added = capture_cache(c, cache);
     if (added) {
         int style = prompt_style();
@@ -591,7 +593,8 @@ static void *pfont_watch(void *arg) {
 }
 
 __attribute__((constructor)) static void pfont_register(void) {
-    if (rt_game_version != 143) return;
+    if (rt_game_version != 143) return;   // the font cache's places below are 1.4.3's
+    input_prompts_set_live_ok(1);
     rt_register_host(HOST_PFONT_REPAINT, pfont_capture);
     rt_register_host(HOST_PFONT_CALL, pfont_capture_call);
     pthread_t t;

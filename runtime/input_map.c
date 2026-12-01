@@ -329,12 +329,19 @@ int input_pad_background_pick(const char *setting, int under_steam) {
     return !under_steam;
 }
 
+// Live prompts hook the game's 1.4.3 font cache (runtime/ov_font.c, patches-v143.txt set pfont): ov_font.c says
+// so at start on 1.4.3 only. Elsewhere prompts = live is read as nintendo, the game's own.
+static int live_ok;
+void input_prompts_set_live_ok(int ok) { live_ok = ok; }
+int input_prompts_live_ok(void) { return live_ok; }
+
 int input_prompts_pick(const char *prompts, const char *pad_layout) {
     if (prompts && *prompts)
         return !strcasecmp(prompts, "xbox") ? PROMPTS_XBOX
              : !strcasecmp(prompts, "playstation") || !strcasecmp(prompts, "ps") ? PROMPTS_PLAYSTATION
-             : !strcasecmp(prompts, "pc") ? PROMPTS_PC : !strcasecmp(prompts, "live") ? PROMPTS_LIVE : PROMPTS_NINTENDO;
-    return pad_layout && !strcasecmp(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_LIVE;
+             : !strcasecmp(prompts, "pc") ? PROMPTS_PC
+             : !strcasecmp(prompts, "live") && live_ok ? PROMPTS_LIVE : PROMPTS_NINTENDO;
+    return pad_layout && !strcasecmp(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_NINTENDO;
 }
 
 const char *input_prompts_folder(int prompts, const char *pad_layout) {
