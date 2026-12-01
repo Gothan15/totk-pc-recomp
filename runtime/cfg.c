@@ -60,7 +60,7 @@ static const char *const known[] = {
     "MV_SURVEY", "NULL_ATTACH",
     "ONE_PER_CORE", "OPERATION_MODE", "OPTREF_GUARD", "OUTPUT_RES", "PAD_BACKGROUND", "PAD_LAYOUT", "PASS_CRUMBS", "PATCH_OUTPUT", "PATCH_SCENE", "PCORE", "PCSS", "PCSS_K", "PERF_CENSUS", "PERF_OVERLAY", "PERF_SLOW_MS", "PIPELINE_CACHE", "PIPE_CACHE_LOCK", "PIPE_MEMO", "PIPE_PREBUILD", "PIPE_SAVE_QUIET", "PIPE_SKIP", "PIPE_SYNC", "PIPE_WAIT", "PLUGIN_TICK_OFFSET", "PLUGIN_TRACE", "POINTER_IMAGE", "POOL_FINI_MARKER",
     "PREWARM_XLATE", "PROBE_MOVIE", "PROBE_MOVIE_BENCH", "PROBE_MOVIE_SHOT", "PROFILE", "PROFILE_CHAINS", "PROFILE_DIR", "PROFILE_FRAMES",
-    "PROFILE_MAIN", "PROFILE_RENDER", "PROMPTS", "PUSH_SKIP", "PUSH_STAGE", "QUICKLOAD_KEY", "QUICKSAVE", "QUICKSAVE_KEY", "RDOC", "RDOC_DIR", "RDOC_DLL", "REALTIME", "REC_ASYNC", "REC_END", "REC_SPIN_US", "REEXEC", "REFLEX",
+    "PROFILE_MAIN", "PROFILE_RENDER", "PROMPTS", "BUTTON_ICONS", "PUSH_SKIP", "PUSH_STAGE", "QUICKLOAD_KEY", "QUICKSAVE", "QUICKSAVE_KEY", "RDOC", "RDOC_DIR", "RDOC_DLL", "REALTIME", "REC_ASYNC", "REC_END", "REC_SPIN_US", "REEXEC", "REFLEX",
     "RENDER_SCALE", "REPLAY_ASYNC", "REPLAY_CHUNKS", "REPLAY_CHUNK_DRAWS", "REPLAY_SKEW_US", "REPLAY_STATE_CHECK", "REPLAY_WORKERS",
     "REPLAY_CHECK", "REPLAY_QUEUE_POOL_FINI", "REPLAY_QUEUE_WRITE_TEXELS", "REPORT_GUARD", "RESOLVE_CHECK", "RESTART_WAIT", "RESTBL_CACHE", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES",
     "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SCENE_UPSCALER", "SHADER_CACHE",
@@ -100,7 +100,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"AUDIO_DEVICE", "audio"},
     {"MOTION", "input"}, {"GYRO_CALIBRATION", "input"}, {"GYRO_AUTO_BIAS", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"},
     {"GYRO_BIAS_X", "input"}, {"GYRO_BIAS_Y", "input"}, {"GYRO_BIAS_Z", "input"}, {"GYRO_BIAS_PAD", "input"},
-    {"PAD_BACKGROUND", "input"}, {"PAD_LAYOUT", "input"}, {"PROMPTS", "input"}, {"STICK_DEADZONE", "input"}, {"LSTICK_DEADZONE", "input"}, {"RSTICK_DEADZONE", "input"},
+    {"PAD_BACKGROUND", "input"}, {"PAD_LAYOUT", "input"}, {"PROMPTS", "input"}, {"BUTTON_ICONS", "input"}, {"STICK_DEADZONE", "input"}, {"LSTICK_DEADZONE", "input"}, {"RSTICK_DEADZONE", "input"},
     {"STICK_SENS", "input"},
     {"MENU_CURSOR", "input"}, {"MAP_CLICK", "input"}, {"DIALOGUE_CLICK", "input"}, {"POINTER_IMAGE", "input"}, {"QUICKSAVE", "input"}, {"QUICKSAVE_KEY", "input"}, {"QUICKLOAD_KEY", "input"}, {"MOUSE_MODE", "input"}, {"MOUSE_SENS", "input"}, {"MOUSE_AIM_SCALE", "input"}, {"WALK_KEY", "input"}, {"WALK_SCALE", "input"}, {"FREECAM_PATCH", "input"}, {"FREECAM_PAD", "input"}, {"FREECAM_KEY", "input"}, {"INPUT_RECORD", "input"},
     {"BIND_A", "input"}, {"BIND_B", "input"}, {"BIND_X", "input"}, {"BIND_Y", "input"}, {"BIND_LCLICK", "input"},
@@ -188,7 +188,11 @@ static const CfgMeta metas[] = {
     {"GYRO_BIAS_PAD", "", NULL, RESTART},
     {"RUMBLE_TRIGGERS", "0", "0|1", LIVE}, {"PAD_LAYOUT", "auto", "auto|nintendo|xbox", LIVE},
     {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART},   // input.c start: SDL's background joystick events (#971, #1462)
-    {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc", RESTART},
+    // live (game 1.4.3, opt-in): one font with every device's icons, the one in use shown (button_icons); the others
+    // fix one device's, read at start. The menu's Button prompts row offers live on 1.4.3 only (input_prompts_live_ok)
+    {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc|live", RESTART},
+    // ov_font.c prompt_style, with prompts = live: the icons of the device in use, or always these
+    {"BUTTON_ICONS", "auto", "auto|keyboard|xbox|playstation|nintendo|steamdeck", LIVE},
     {"STICK_DEADZONE", "8", "0..50", LIVE}, {"STICK_SENS", "1", "0.1..3", RESTART},
     {"LSTICK_DEADZONE", "", "0..50", LIVE}, {"RSTICK_DEADZONE", "", "0..50", LIVE},
     {"MOUSE_MODE", "direct", "stick|direct", LIVE},
@@ -458,17 +462,18 @@ int cfg_shape_size(unsigned w, unsigned h, unsigned out[2]) {
 static char screen_res[16];   // set once by cfg_init, "" for none
 // Which pad and keyboard prompts' folders have a manifest at screen_res's shape (<folder>-<screen_res>; set once by
 // cfg_init): the folders input_map.c input_prompts_folder names
-static const char *const screen_folders[5] = {"romfs-patches-xbox", "romfs-patches-xbox-label",
-                                              "romfs-patches-playstation", "romfs-patches-playstation-xbox",
-                                              "romfs-patches-pc"};
-static int screen_prompts[5];
+#define SCREEN_FOLDERS 6
+static const char *const screen_folders[SCREEN_FOLDERS] = {"romfs-patches-xbox", "romfs-patches-xbox-label",
+                                                           "romfs-patches-playstation", "romfs-patches-playstation-xbox",
+                                                           "romfs-patches-pc", "romfs-patches-live"};
+static int screen_prompts[SCREEN_FOLDERS];
 
 // Whether the prompts in effect have their folder at screen_res: the folder input_map.c input_prompts_pick and
 // input_prompts_folder pick at start. The game's own prompts need none.
 static int shape_keeps_prompts(void) {
     const char *layout = raw_get(PREFIX "PAD_LAYOUT");
     const char *want = input_prompts_folder(input_prompts_pick(raw_get(PREFIX "PROMPTS"), layout), layout);
-    for (int i = 0; want && i < 5; i++)
+    for (int i = 0; want && i < SCREEN_FOLDERS; i++)
         if (!strcmp(screen_folders[i], want)) return screen_prompts[i];
     return 1;
 }
@@ -488,7 +493,7 @@ static void screen_default(void) {
     if (best < 0) best = fit;
     if (best < 0) return;
     snprintf(screen_res, sizeof screen_res, "%ux%u", SHAPED[best][0], SHAPED[best][1]);
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < SCREEN_FOLDERS; i++)
         screen_prompts[i] = romfs_shaped_prompts_ready(screen_folders[i], SHAPED[best][0], SHAPED[best][1]);
     if (!raw_get(PREFIX "OUTPUT_RES") && shape_keeps_prompts())
         rt_log("cfg: the display is %dx%d: output_res defaults to %s, its shape (totk.ini output_res sets another)", sw,
