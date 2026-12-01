@@ -24,6 +24,10 @@ jobs:
         with:
           python-version: "3.14"
 
+      # uv, como en el workflow de Astral Chain: make_release.py lo llama para montar el
+      # Python del kit y el runner no lo trae.
+      - uses: astral-sh/setup-uv@v6
+
       # build_xlate compila el traductor de shaders con NativeAOT: necesita el SDK de .NET 10 y las
       # Build Tools de Visual Studio (el runner ya las trae; vswhere tiene que estar en el PATH).
       - uses: actions/setup-dotnet@v4
@@ -38,6 +42,13 @@ jobs:
           $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
           python tools/build_xlate.py
 
+      # Los paquetes de MSYS2 que hactool necesita (gcc y make del UCRT64): el MSYS2 del runner
+      # no los trae instalados y make muere con 127. Paso espejo del workflow de Astral Chain.
+      - name: MSYS2 packages for hactool
+        shell: pwsh
+        run: |
+          & "C:\msys64\usr\bin\pacman.exe" -Sy --needed --noconfirm mingw-w64-ucrt-x86_64-gcc make
+
       # hactool tampoco va en el repo (toolchain/ esta en .gitignore): se compila con el MSYS2
       # UCRT64 del runner y make_release.py lo copia desde toolchain/hactool.
       - name: Build hactool
@@ -51,7 +62,6 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
-          python -m pip install uv
           python tools/make_release.py --out "build/release/TotK-Setup"
 
       # Parte la carpeta en el zip completo y los componentes (python, compilador, codigo) con su
