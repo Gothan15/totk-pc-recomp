@@ -100,6 +100,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MOVIE_ASPECT_DESC] = "When the game resolution is not 16:9, keep the cutscene movies' own shape with black "
                                   "bars, or stretch them over the whole picture. Applies from the next movie.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Black bars", [UI_MENU_MOVIE_ASPECT_STRETCH] = "Stretch",
+    [UI_MENU_ANTIALIASING] = "Anti-aliasing",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA smooths jagged edges of the finished picture at the game resolution, before "
+                                  "scaling to the window. The HUD is smoothed too. Applies at once.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Off",
     [UI_MENU_FOV] = "Field of view",
     [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own. Game versions 1.1.0, 1.2.1 and 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Keep the 16:9 width",
@@ -780,6 +784,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_MOVIE_ASPECT_DESC] = "Когда разрешение игры не 16:9: сохранить форму роликов с чёрными полосами или "
                                   "растянуть их на всю картинку. Действует со следующего ролика.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Чёрные полосы", [UI_MENU_MOVIE_ASPECT_STRETCH] = "Растянуть",
+    [UI_MENU_ANTIALIASING] = "Сглаживание",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA сглаживает лесенки на готовой картинке в разрешении игры, до масштабирования "
+                                  "под окно. Интерфейс тоже сглаживается. Применяется сразу.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Выключено",
     [UI_MENU_FOV] = "Поле зрения",
     [UI_MENU_FOV_DESC] = "Сколько мира показывает камера, в процентах от игрового. Для версий игры 1.1.0, 1.2.1 и 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Ширина обзора как в 16:9",
@@ -1504,6 +1512,10 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_MOVIE_ASPECT_DESC] = "Quando a resolução do jogo não é 16:9: manter o formato dos vídeos das cenas com "
                                   "barras pretas ou esticá-los sobre a imagem toda. Vale a partir do próximo vídeo.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Barras pretas", [UI_MENU_MOVIE_ASPECT_STRETCH] = "Esticar",
+    [UI_MENU_ANTIALIASING] = "Antisserrilhado",
+    [UI_MENU_ANTIALIASING_DESC] = "O SMAA suaviza as bordas serrilhadas da imagem pronta na resolução do jogo, antes de "
+                                  "escalar para a janela. O HUD também é suavizado. Vale na hora.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Desligado",
     [UI_MENU_SHARPNESS] = "Nitidez do FSR",
     [UI_MENU_SHARPNESS_DESC] = "Aumento de nitidez após a ampliação do FSR; 0 desliga.",
 
@@ -2240,6 +2252,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                   "从下一段视频起生效。",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "黑边",
     [UI_MENU_MOVIE_ASPECT_STRETCH] = "拉伸",
+    [UI_MENU_ANTIALIASING] = "抗锯齿",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA 在游戏分辨率下平滑成品画面的锯齿边缘，然后再缩放到窗口。HUD 也会被平滑。立即生效。",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "关闭",
     [UI_MENU_FOV] = "视野",
     [UI_MENU_FOV_DESC] = "镜头能看到多大范围，以游戏自身视野的百分比表示。"
                           "支持游戏版本 1.1.0、1.2.1 和 1.4.3。",
@@ -3834,6 +3849,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Kopiert",
     [UI_LW_CLOSE] = "Schließen und Spiel beenden",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_ANTIALIASING] = "Kantenglättung",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA glättet gezackte Kanten des fertigen Bildes in der Auflösung des Spiels, bevor es auf das Fenster skaliert wird. Das HUD wird mitgeglättet. Wirkt sofort.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Aus",
 };
 
 // French
@@ -4793,6 +4811,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Copié",
     [UI_LW_CLOSE] = "Fermer et quitter le jeu",
     [UI_LW_THOUSANDS] = " ",
+    [UI_MENU_ANTIALIASING] = "Anticrénelage",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA lisse les bords crénelés de l'image finie à la résolution du jeu, avant sa mise à l'échelle de la fenêtre. Le HUD est lissé aussi. S'applique tout de suite.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Désactivé",
 };
 
 // Spanish
@@ -5735,6 +5756,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Copiado",
     [UI_LW_CLOSE] = "Cerrar y salir del juego",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_ANTIALIASING] = "Antialiasing",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA suaviza los bordes dentados de la imagen terminada a la resolución del juego, antes de escalarla a la ventana. El HUD también se suaviza. Se aplica al momento.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "No",
 };
 
 // Italian
@@ -6679,6 +6703,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Copiato",
     [UI_LW_CLOSE] = "Chiudi ed esci dal gioco",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_ANTIALIASING] = "Antialiasing",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA smussa i bordi seghettati dell'immagine finita alla risoluzione del gioco, prima del ridimensionamento alla finestra. Anche l'HUD viene smussato. Si applica subito.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "No",
 };
 
 // Dutch
@@ -7605,6 +7632,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Gekopieerd",
     [UI_LW_CLOSE] = "Sluiten en spel afsluiten",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_ANTIALIASING] = "Anti-aliasing",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA maakt kartelranden van het afgewerkte beeld glad op de resolutie van het spel, voordat het naar het venster wordt geschaald. Ook de HUD wordt gladgemaakt. Werkt meteen.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Uit",
 };
 
 // Japanese
@@ -8386,6 +8416,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "コピーしました",
     [UI_LW_CLOSE] = "閉じてゲームを終了",
     [UI_LW_THOUSANDS] = ",",
+    [UI_MENU_ANTIALIASING] = "アンチエイリアス",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA は完成した画像のギザギザをゲームの解像度で滑らかにしてから、ウィンドウに合わせて拡大縮小します。HUD も滑らかになります。すぐに反映されます。",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "オフ",
 };
 
 // Korean
@@ -9168,6 +9201,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "복사됨",
     [UI_LW_CLOSE] = "닫고 게임 종료",
     [UI_LW_THOUSANDS] = ",",
+    [UI_MENU_ANTIALIASING] = "안티에일리어싱",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA는 완성된 화면의 계단 현상을 게임 해상도에서 부드럽게 한 뒤 창 크기에 맞춰 확대·축소합니다. HUD도 함께 부드러워집니다. 즉시 적용됩니다.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "끄기",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -9826,6 +9862,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Đã sao chép",
     [UI_LW_CLOSE] = "Đóng và thoát game",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_ANTIALIASING] = "Khử răng cưa",
+    [UI_MENU_ANTIALIASING_DESC] = "SMAA làm mịn các cạnh răng cưa của hình hoàn chỉnh ở độ phân giải của game, trước khi phóng theo cửa sổ. HUD cũng được làm mịn. Áp dụng ngay.",
+    [UI_MENU_ANTIALIASING_SMAA] = "SMAA", [UI_MENU_ANTIALIASING_OFF] = "Tắt",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}
