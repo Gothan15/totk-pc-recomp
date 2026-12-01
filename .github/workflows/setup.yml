@@ -1,0 +1,70 @@
+# Release del fork: monta el paquete TotK-Setup con el make_release.py del port, lo parte en los
+# componentes de la autoactualizacion (tools/make_partes.py, formato espejo del de Astral Chain) y
+# publica la Release con las notas generadas desde los PR fusionados desde la anterior.
+name: Setup
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/setup.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # build_xlate compila el traductor de shaders con NativeAOT: necesita el SDK de .NET 10 y las
+      # Build Tools de Visual Studio (el runner ya las trae; vswhere tiene que estar en el PATH).
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Monta la carpeta de release con las descargas fijadas por hash (python, llvm-mingw, SDL3,
+      # ninja) y compila la libreria del runtime y el lanzador con ese llvm. Sin datos del juego:
+      # el paquete es el kit de instalacion, igual que la release oficial.
+      - name: Assemble the release folder
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
+          python tools/make_release.py --out "build/release/TotK-Setup"
+
+      # Parte la carpeta en el zip completo y los componentes (python, compilador, codigo) con su
+      # manifiesto.json: el mismo formato de autoactualizacion que el fork de Astral Chain.
+      - name: Split into self-update parts
+        shell: pwsh
+        run: python tools/make_partes.py --carpeta "build/release/TotK-Setup" --dest "build/release"
+
+      - name: Stamp the release tag
+        id: tagstamp
+        shell: pwsh
+        run: |
+          $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("Cuba Standard Time")
+          $now = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+          $stamp = $now.ToString("yyyy-MM-dd-HHmm")
+          "tag=main-$stamp" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      # generate_release_notes: la tarjeta de la Release lista los PR fusionados desde la anterior.
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tagstamp.outputs.tag }}
+          name: TotK-Setup — ${{ steps.tagstamp.outputs.tag }}
+          body: Paquete TotK-Setup compilado desde la rama main, sobre la base del port 0.5.1, con el perfil de color Awakened nativo en el pase de presentacion. Se instala como siempre, con tu propia copia del juego; el ejecutable se compila en tu PC durante la instalacion. El zip completo trae todo; los zips por componente y manifiesto.json son para la autoactualizacion.
+          generate_release_notes: true
+          files: |
+            build/release/TotK-Setup-main-windows.zip
+            build/release/TotK-Setup-codigo.zip
+            build/release/TotK-Setup-compilador.zip
+            build/release/TotK-Setup-python.zip
+            build/release/manifiesto.json
