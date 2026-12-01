@@ -38,6 +38,12 @@ jobs:
           $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
           python tools/build_xlate.py
 
+      # hactool tampoco va en el repo (toolchain/ esta en .gitignore): se compila con el MSYS2
+      # UCRT64 del runner y make_release.py lo copia desde toolchain/hactool.
+      - name: Build hactool
+        shell: pwsh
+        run: python tools/build_hactool.py
+
       # Monta la carpeta de release con las descargas fijadas por hash (python, llvm-mingw, SDL3,
       # ninja) y compila la libreria del runtime y el lanzador con ese llvm. Sin datos del juego:
       # el paquete es el kit de instalacion, igual que la release oficial.
