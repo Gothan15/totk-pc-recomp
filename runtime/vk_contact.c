@@ -534,7 +534,6 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
             return 0;
         }
-        if (is_lighting(ex)) {
         if (C.strength && is_lighting(ex)) {
             C.sun = ex->color[0], C.sun_frame = frame_now();
             C.aux[0] = aux_target(ex, 0), C.aux[1] = aux_target(ex, 3);
