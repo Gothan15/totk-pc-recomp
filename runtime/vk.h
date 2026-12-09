@@ -190,8 +190,16 @@ void vk_hdr_support(float out[4]);
 int vk_contact_enabled(void);   // the scene colour images get storage usage (fixed at the first call)
 void vk_contact_prepare(void);   // at device creation: the passes' layouts; their pipelines build when a frame needs them
 int vk_ao_needs_restart(void);   // a Vulkan AO mode is chosen but the scene images were made without storage usage
+void vk_water_frame(void);
+int vk_water_wanted(void);
+void vk_water_release(void);
 void vk_contact_release(void);   // before the device goes away
 void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
+// vk_ssr.c: screen-space reflections on water and smooth surfaces (TOTK_WATER_REFLECTIONS, TOTK_SURFACE_REFLECTIONS).
+// vk_ssr_frame reads the settings at each present; vk_ssr_wanted: one is on and the pass can run on this device.
+void vk_ssr_frame(void);
+int vk_ssr_wanted(void);
+void vk_ssr_release(void);       // before the device goes away
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

@@ -875,6 +875,7 @@ static void tab_screen(float scale) {
     opt_slider("TOTK_AO_STRENGTH", UI_MENU_AO_STRENGTH, 0, 300, UI_MENU_AO_STRENGTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_AO_RADIUS", UI_MENU_AO_RADIUS, 25, 300, UI_MENU_AO_RADIUS_DESC, 5, "%.0f %%");
     row_clarity();
+    if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines
         static const UiTextId dlss[] = {UI_MENU_DLSS_DLAA, UI_MENU_DLSS_QUALITY, UI_MENU_DLSS_BALANCED,
@@ -894,6 +895,12 @@ static void tab_screen(float scale) {
     }
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
+    static const UiTextId water_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_WATER_REFLECTIONS_NATURAL,
+                                          UI_MENU_WATER_REFLECTIONS_CLEAR};
+    opt_choice("TOTK_WATER_REFLECTIONS", UI_MENU_WATER_REFLECTIONS, water_refl, 3, UI_MENU_WATER_REFLECTIONS_DESC);
+    static const UiTextId surf_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_SURFACE_REFLECTIONS_SOFT,
+                                         UI_MENU_SURFACE_REFLECTIONS_SHARP};
+    opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
     opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
     rows_color();
     opt_group(UI_MENU_HDR_GROUP);
@@ -1205,6 +1212,8 @@ static void tab_controls(float scale) {
     opt_toggle("TOTK_POINTER_IMAGE", UI_MENU_POINTER_IMAGE, UI_MENU_POINTER_IMAGE_DESC);
     opt_toggle("TOTK_QUICKSAVE", UI_MENU_QUICKSAVE, UI_MENU_QUICKSAVE_DESC);
     row_quicksave_keys();
+    if (rt_game_version != 143) opt_disable_next(UI_MENU_FREECAM_PAD_V143);   // the patch set is 1.4.3's only
+    opt_toggle("TOTK_EXIT_BUTTONS", UI_MENU_EXIT_BUTTONS, UI_MENU_EXIT_BUTTONS_DESC);
     row_walk_key();
     opt_slider("TOTK_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
     rows_freecam();
@@ -1443,6 +1452,7 @@ static void go_to(int tab, const char *key) {
 // read at start; the rows change the order and switches for the next start.
 static void mods_builtin_rows(void) {
     opt_group(UI_MENU_MODS_BUILTIN);
+    if (rt_game_version == 143) opt_toggle("TOTK_FREE_SPRINT", UI_MENU_FREE_SPRINT, UI_MENU_FREE_SPRINT_DESC);
     char fps[64], res[64];
     const char *lim = cfg_value("TOTK_FPS_LIMIT");
     if (!strcmp(lim, "display")) snprintf(fps, sizeof fps, "%s", menu_text(UI_MENU_FPS_DISPLAY));

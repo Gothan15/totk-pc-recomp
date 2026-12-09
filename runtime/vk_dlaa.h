@@ -21,6 +21,8 @@ int vk_dlaa_available(void);
 // default 1).
 int vk_objmv_wanted(void);
 int vk_fg_objects_on(void);
+// 1 while DLSS runs on the scene: noise that moves from frame to frame is averaged away there (vk_ssr.c).
+int vk_dlaa_resolving(void);
 // vk_exec.c vk_exec_pass_begin, once the pass's targets are resolved and before its barrier: arms the frame on the
 // scene's light target or, at the first quarter-width pass after it, runs DLAA on that target. Each present ends the
 // frame (vk_dlaa_frame).

@@ -1183,8 +1183,15 @@ static void run_job(VkExec *ex) {
         const VkTexImage *si = vk_texture_get(j.scene.tex), *di = vk_texture_get(j.depth.tex);
         const VkTexImage *ui = j.sun.img ? vk_texture_get(j.sun.tex) : NULL;
         j.sun.img = ui, j.sun.image = ui ? ui->image : VK_NULL_HANDLE;
+        const VkTexImage *ei = j.encl.img ? vk_texture_get(j.encl.tex) : NULL;   // the enclosure cube likewise
+        j.encl.img = ei, j.encl.image = ei ? ei->image : VK_NULL_HANDLE;
         if (si && di) {
             j.scene.img = si, j.scene.image = si->image, j.depth.img = di, j.depth.image = di->image;
+            for (int i = 0; i < 2; i++) {   // the reflections' targets likewise; one that is gone leaves them out
+                const VkTexImage *ai = j.aux[i].tex ? vk_texture_get(j.aux[i].tex) : NULL;
+                if (ai) j.aux[i].img = ai, j.aux[i].image = ai->image;
+                else j.aux[i] = (VkExecTarget){0};
+            }
             vk_contact_exec(ex, &j);
         }
     }
