@@ -58,6 +58,16 @@ jobs:
       # Monta la carpeta de release con las descargas fijadas por hash (python, llvm-mingw, SDL3,
       # ninja) y compila la libreria del runtime y el lanzador con ese llvm. Sin datos del juego:
       # el paquete es el kit de instalacion, igual que la release oficial.
+      # El layout del juego levantado: make_release.py solo necesita
+      # generated/v143/layout.json (y layout.h, su cabecera gemela) para
+      # compilar libtotkrt.a; el C generado y exefs/romfs solo los pide
+      # --prove, que este workflow no corre. Los dos archivos viven en
+      # ci/layout-v143/ (solo direcciones y tamanos, texto plano).
+      - name: Fetch game layout (v143)
+      shell: pwsh
+      run: |
+      New-Item -ItemType Directory -Force -Path generated/v143 | Out-Null
+      Copy-Item ci/layout-v143/layout.json, ci/layout-v143/layout.h -Destination generated/v143
       - name: Assemble the release folder
         shell: pwsh
         run: |
