@@ -55,6 +55,15 @@ jobs:
         shell: pwsh
         run: python tools/build_hactool.py
 
+      # Las referencias externas (refs/): make_release.py recorre el historial
+      # git de MacNativeGames para construir la lista de shaders, asi que el
+      # clon tiene que ser completo, no superficial. tools/fetch_refs.sh baja
+      # los 7 proyectos de referencia en sus commits fijados; se ejecuta con
+      # el Git Bash del runner porque es un script sh.
+      - name: Fetch reference repos
+        shell: pwsh
+        run: |
+          & "C:\Program Files\Git\bin\bash.exe" tools/fetch_refs.sh
       # El layout del juego levantado: make_release.py solo necesita
       # generated/v143/layout.json (y layout.h, su cabecera gemela) para
       # compilar libtotkrt.a; el C generado y exefs/romfs solo los pide
