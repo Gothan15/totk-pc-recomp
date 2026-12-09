@@ -30,6 +30,9 @@
 // is scaled by it, so a contact shadow takes away direct sunlight and leaves the ambient light and textures alone;
 // darkening the whole colour turned caves flat, where nearly every ray toward the sun meets the rock overhead. A frame
 // without that pass gets no contact shadows (vk_contact_exec). TOTK_CONTACT_DEBUG=2 shows the visibility in grey.
+//
+// The same planning serves reshade_depth (vk_reshade.c): at the composite the linear depth is final for the frame, and
+// vk_contact_exec hands it to vk_reshade_record, also with the contact shadows off (strength 0).
 #include "vk.h"
 
 #include <math.h>
@@ -430,7 +433,9 @@ static int is_gbuffer(const VkExec *ex, const VkExecTarget **scene, const VkExec
         if (t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !*scene) *scene = t;
         if (t->format == VK_FORMAT_R32_SFLOAT && !*depth) *depth = t;
     }
-    return *scene && *depth && (*scene)->img && ((*scene)->img->usage & VK_IMAGE_USAGE_STORAGE_BIT);
+    // the march writes the scene colour (storage usage, only made with the contact shadows on); reshade_depth reads the
+    // linear depth only
+    return *scene && *depth && (*scene)->img && (!C.strength || ((*scene)->img->usage & VK_IMAGE_USAGE_STORAGE_BIT));
 }
 
 static void mem_barrier(VkCommandBuffer cb) {
@@ -463,7 +468,7 @@ static uint64_t frame_now(void) {
 }
 
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
-    if (!C.strength && (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
+    if (!vk_reshade_depth_on() && !C.strength && (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
         return 0;
     }
@@ -514,7 +519,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun ? (float)C.strength / 100.0f : 0.0f;
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f) return 0;
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on()) return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
     } else {
@@ -530,6 +535,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
 }
 
 void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
+    if (vk_reshade_depth_on()) vk_reshade_record(ex, &j->depth, j->pc[2]);
     if (!C.tried) init(vk_ctx());
     if (!C.ok) return;
     unsigned variant = j->pc[14] > 0.0f && ex->ao.mode == AO_XEGTAO ? 1 + ex->ao.quality : 0;

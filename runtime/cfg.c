@@ -345,6 +345,7 @@ static const char *const known[] = {
     "REPLAY_STATE_CHECK",
     "REPLAY_WORKERS",
     "REPORT_GUARD",
+    "RESHADE_DEPTH",
     "RESOLVE_CHECK",
     "RESTART_WAIT",
     "RESTBL_CACHE",
@@ -516,6 +517,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_RANGE", "display"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
+    {"RESHADE_DEPTH", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
@@ -727,6 +729,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_RANGE", "100", "50..400", RESTART},
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
+    {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
