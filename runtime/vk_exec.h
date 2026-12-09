@@ -88,9 +88,13 @@ typedef struct VkExecJob {
                                          // frame generation: the picture to copy
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
                                          // (no img: none in this frame)
+    VkExecTarget encl;                   // contact: the game's enclosure cube (vk_contact.c is_enclosure; no img: none)
+    VkExecTarget water_class;            // material classes from the same G-buffer pass
+    float water_axes[3][4];              // inverse-view X, Z and Y captured with this scene
     float pc[16];                        // the march's push constants
     float znear;                         // contact: the camera's near plane in metres; the game's linear depth target holds
                                          // (z - znear) / (zfar - znear) with zfar = pc[2] (0: treated as z / zfar)
+    VkExecTarget aux[2];                 // contact: the G-buffer's targets 0 and 3 for the reflections (vk_ssr.c)
 } VkExecJob;
 
 // An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them).
@@ -358,6 +362,10 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j);
 // vk_contact_exec, at the composite).
 int vk_reshade_depth_on(void);
 void vk_reshade_record(VkExec *ex, const VkExecTarget *depth, float zfar);
+void vk_water_exec(VkExec *ex, const VkExecJob *j);
+// vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
+// projection in pc[0..2]). Nothing when both settings are off.
+void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

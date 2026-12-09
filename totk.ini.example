@@ -231,6 +231,8 @@
 # null_attach = 0
 
 [display]
+# Simulate local displacement and buoyancy on ordinary water (1.4.3, live).
+# water_physics = 0
 # Device profile: auto (the Steam Deck when this is one), desktop or deck. On a Steam Deck the keys this file does not
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.
@@ -361,6 +363,13 @@
 # Add-ons tab, and keep ReShade's depth settings at their defaults (reversed, not upside down, far plane 1000): the
 # depth reads in metres up to 1 km. 0 (the default) leaves ReShade to find a depth buffer itself. Read at start.
 # reshade_depth = 0
+# Screen-space reflections, drawn into the lit scene right after the game's lighting. water_reflections mirrors the
+# world on the water, which the game's own water does not do: off, natural (the water's ripples stay in the
+# reflection) or clear (fewer of them). surface_reflections does the same on smooth surfaces such as polished stone,
+# ice and metal: off, soft (blurrier on rougher surfaces) or sharp. Only what is on screen can be reflected, so
+# reflections fade toward the picture's edges. Changes while the game runs take effect at once.
+# water_reflections = off
+# surface_reflections = off
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated
@@ -578,6 +587,11 @@
 # Changes while the game runs.
 # quicksave_key = f6
 # quickload_key = f7
+# Exit to Desktop in the game's own menus, 1.4.3 only. 1: the System tab of the pause menu shows Exit to Desktop above
+# To Title Screen, and the title menu shows it at the bottom (where a Switch 2 without the upgrade pack shows Nintendo
+# Switch 2 Edition). It asks first, then closes the game as Quit game in this menu does: progress since the last save
+# is lost. 0 (the default) leaves both menus as the game ships them. Read at start.
+# exit_buttons = 0
 # Mouse camera sensitivity (0 to 10; 0 = no mouse camera and no cursor capture). With mouse_mode = direct, 1 turns the
 # camera 0.08 degrees per count, the same in every camera mode (about 14.3 cm a turn at 800 DPI).
 # mouse_sens = 1
@@ -628,6 +642,8 @@
 # bind_Y = pad:north, key:mouse_l
 
 [mods]
+# Remove the stamina cost of a sprint and a dash jump.
+# free_sprint = 0
 # Folder with the player's mods, one subfolder per mod (<name>/romfs, <name>/exefs, <name>/cheats). Default: mods next
 # to totk.exe.
 # mods_dir =

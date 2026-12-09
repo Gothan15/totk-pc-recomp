@@ -144,6 +144,7 @@ static const char *const known[] = {
     "DYNAMIC_RES",
     "DYN_DELTA",
     "EXEFS",
+    "EXIT_BUTTONS",
     "FEEDBACK",
     "FG_DEBUG",
     "FG_OBJECTS",
@@ -173,6 +174,7 @@ static const char *const known[] = {
     "FREECAM_PATCH",
     "FREEZE_IDLE",
     "FREE_CORES",
+    "FREE_SPRINT",
     "FSR3_DEBUG",
     "FSR3_VIEW",
     "FSR4_DEBUG",
@@ -390,6 +392,7 @@ static const char *const known[] = {
     "SPLIT_US",
     "STICK_DEADZONE",
     "STICK_SENS",
+    "SURFACE_REFLECTIONS",
     "SWKBD_ANSWER",
     "SWKBD_TEST",
     "SYNC_AHEAD",
@@ -439,6 +442,8 @@ static const char *const known[] = {
     "VS_OUTS",
     "WALK_KEY",
     "WALK_SCALE",
+    "WATER_PHYSICS",
+    "WATER_REFLECTIONS",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FENCE_LIMIT",
@@ -454,6 +459,7 @@ static const char *const known[] = {
 
 // The totk.ini section a key cfg_set may write goes to when the file lacks it (totk.ini.example's sections).
 static const struct { const char *key, *section; } sections[] = {
+    {"FREE_SPRINT", "mods"},
     {"FPS_LIMIT", "frame rate"},
     {"FPS60", "frame rate"},
     {"FRAME_QUEUE", "frame rate"},
@@ -519,6 +525,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
+    {"WATER_PHYSICS", "display"},
+    {"WATER_REFLECTIONS", "display"},
+    {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
     {"MODS_DIR", "mods"},
@@ -562,6 +571,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"QUICKSAVE", "input"},
     {"QUICKSAVE_KEY", "input"},
     {"QUICKLOAD_KEY", "input"},
+    {"EXIT_BUTTONS", "input"},
     {"MOUSE_MODE", "input"},
     {"MOUSE_SENS", "input"},
     {"MOUSE_AIM_SCALE", "input"},
@@ -732,13 +742,17 @@ static const CfgMeta metas[] = {
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
+    {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
+    {"WATER_PHYSICS", "0", "0|1", LIVE},
     // Game
+    {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},
     {"FPS60", "1", "0|1", LIVE},
     {"FRAME_QUEUE", "0", "0|1", LIVE},
@@ -793,6 +807,7 @@ static const CfgMeta metas[] = {
     // Half-Life's keys; a key name or none
     {"QUICKSAVE_KEY", "f6", NULL, LIVE},
     {"QUICKLOAD_KEY", "f7", NULL, LIVE},
+    {"EXIT_BUTTONS", "0", "0|1", RESTART},   // exit_buttons.c: Exit to Desktop on the System tab (patch set, 1.4.3)
     {"WALK_KEY", "none", NULL, LIVE},
     {"WALK_SCALE", "0.51", "0.2..0.9", LIVE},
     // freecam.c: the patch set of its hook (off: the game's camera code as shipped), then the combo and key that step it
