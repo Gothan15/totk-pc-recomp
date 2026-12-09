@@ -40,6 +40,10 @@ typedef struct { const char *lang; const char *const *text; } Row;
 #define FFX_FILES "amd_fidelityfx_loader_vk.dll, amd_fidelityfx_upscaler_vk.dll"
 
 static const char *const text_en[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Sprint without stamina cost",
+    [UI_MENU_FREE_SPRINT_DESC] = "Sprinting and dash jumps use no stamina. Climbing, swimming and gliding keep their normal costs.",
+    [UI_MENU_WATER_PHYSICS] = "Interactive water",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Characters, objects and projectiles make waves on ordinary water. The waves displace the surface and change the buoyancy of floating objects. Experimental on 1.4.3.",
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
     // The SDL text entry draws with SDL's ASCII debug font, so these three exist in English only (the other rows fall
     // back to it).
@@ -173,6 +177,18 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.",
+    [UI_MENU_WATER_REFLECTIONS] = "Water reflections",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "The world mirrored on the water, which the game's own water does not do. "
+                                       "Natural keeps the ripples in the reflection, Clear fewer of them. Only what "
+                                       "is on screen can be reflected, so reflections fade toward the picture's edges. "
+                                       "Applies at once.",
+    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Clear",
+    [UI_MENU_SURFACE_REFLECTIONS] = "Surface reflections",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The same on smooth surfaces: polished stone, ice, metal. Soft blurs the "
+                                         "reflection more on rougher surfaces, Sharp mirrors on every smooth one. "
+                                         "Applies at once.",
+    [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
+    [UI_MENU_REFLECTIONS_OFF] = "Off",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -391,6 +407,16 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DIALOGUE_CLICK_DESC] = "While a dialogue box is open, left click presses B (it continues the text and skips its scroll) and right click presses A, instead of the buttons they are bound to (Y by default, which opens the dialogue log, and ZL). Dialogue choices keep the pointer: left click picks (game 1.4.3).",
     [UI_MENU_POINTER_IMAGE] = "Game pointer",
     [UI_MENU_POINTER_IMAGE_DESC] = "While the cursor is not captured (the game's menus, this menu, after Esc), the window shows a gold arrowhead of its own instead of the system arrow, sized for the screen's scale.",
+    [UI_GAME_EXIT] = "Exit to Desktop",
+    [UI_GAME_EXIT_CONFIRM] = "Exit to the desktop?\nProgress since your last save will be lost.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Exit to the desktop?",
+    [UI_GAME_EXIT_YES] = "Exit",
+    [UI_MENU_EXIT_BUTTONS] = "Exit to Desktop in the game's menus",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (above To Title Screen) and at the "
+        "bottom of the title menu, where a Switch 2 without the upgrade pack shows Nintendo Switch "
+        "2 Edition. It asks first, then closes the game as Quit game does: progress since the last "
+        "save is lost. Game version 1.4.3 only.",
+    [UI_GAME_EXIT_CLOSING] = "Closing the game...",
     [UI_MENU_QUICKSAVE] = "Quick save and load",
     [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save (the quicksave folder of the profile) and shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.",
     [UI_MENU_QUICKSAVE_KEY] = "Quick save key",
@@ -747,6 +773,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Спринт без расхода выносливости",
+    [UI_MENU_FREE_SPRINT_DESC] = "Спринт и прыжки с разбега не тратят выносливость. Затраты при лазании, плавании и планировании обычные.",
+    [UI_MENU_WATER_PHYSICS] = "Интерактивная вода",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Персонажи, предметы и снаряды создают волны на обычной воде. Они изменяют её поверхность и качают плавающие предметы. Экспериментально в 1.4.3.",
     SWKBD("Ввод текста", "Введите имя", "Лошадь", "ОК", "Отмена", "Контроллер: A — ОК, B — отмена"),
 
     [UI_MENU_TITLE] = "Настройки",
@@ -876,6 +906,17 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Контактные тени",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Мелкие тени от солнца, которых нет на картах теней: у ног, под камнями, в траве и "
                                      "складках. Считаются по экрану после освещения. Действует после перезапуска.",
+    [UI_MENU_WATER_REFLECTIONS] = "Отражения на воде",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "Мир отражается в воде, чего сама игра не делает. «Естественные» сохраняют рябь "
+                                       "в отражении, «Чистые» — меньше ряби. Отразиться может только то, что есть на "
+                                       "экране, поэтому к краям кадра отражения гаснут. Действует сразу.",
+    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Естественные", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Чистые",
+    [UI_MENU_SURFACE_REFLECTIONS] = "Отражения на поверхностях",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "То же на гладких поверхностях: полированный камень, лёд, металл. «Мягкие» "
+                                         "сильнее размывают отражение на шероховатых поверхностях, «Резкие» дают "
+                                         "зеркало на каждой гладкой. Действует сразу.",
+    [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Мягкие", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Резкие",
+    [UI_MENU_REFLECTIONS_OFF] = "Выкл.",
     [UI_MENU_SHADOW_RANGE] = "Дальность каскадов теней",
     [UI_MENU_SHADOW_RANGE_DESC] = "Отодвигает границы, за которыми тени становятся мягче (в игре 20, 40, 80 и 160 м). "
                                   "Карта теней растягивается на большую площадь, поэтому вместе с этим поднимайте "
@@ -1094,6 +1135,19 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_DIALOGUE_CLICK_DESC] = "Пока открыто окно диалога, левый щелчок нажимает B (продолжает текст и пропускает его прокрутку), а правый — A, вместо назначенных им кнопок (по умолчанию Y, она открывает журнал диалога, и ZL). В вариантах ответа по-прежнему работает указатель: левый щелчок выбирает (версия игры 1.4.3).",
     [UI_MENU_POINTER_IMAGE] = "Игровой курсор",
     [UI_MENU_POINTER_IMAGE_DESC] = "Пока курсор не захвачен (меню игры, это меню, после Esc), окно показывает собственный золотой наконечник вместо системной стрелки, по масштабу экрана.",
+    [UI_GAME_EXIT] = "Выйти на рабочий стол",
+    [UI_GAME_EXIT_CONFIRM] = "Выйти на рабочий стол?\nПрогресс после последнего сохранения будет потерян.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Выйти на рабочий стол?",
+    [UI_GAME_EXIT_YES] = "Выйти",
+    [UI_MENU_EXIT_BUTTONS] = "Выход на рабочий стол в меню игры",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Показывает пункт «Выйти на рабочий стол» на вкладке "
+        "«Система» меню паузы (над выходом на титульный экран) "
+        "и внизу титульного меню, там, где Switch 2 без пакета улучшения "
+        "показывает Nintendo Switch 2 Edition. Сначала спрашивает, затем "
+        "закрывает игру, как «Выйти из игры»: прогресс после "
+        "последнего сохранения теряется. Только версия игры "
+        "1.4.3.",
+    [UI_GAME_EXIT_CLOSING] = "Игра закрывается...",
     [UI_MENU_QUICKSAVE] = "Быстрое сохранение и загрузка",
     [UI_MENU_QUICKSAVE_DESC] = "Одна клавиша сразу сохраняет игру, другая загружает это сохранение (две строки ниже: по умолчанию F6 и F7, как в Half-Life), без всяких меню на экране. Только клавиатура и мышь, только версия игры 1.4.3. Быстрое сохранение просит игру сделать одно из её собственных автосохранений, поэтому заменяет самое старое автосохранение (ручное сохранение остаётся), держит его копию как быстрое сохранение (папка quicksave профиля) и пишет «Игра сохранена» вверху экрана. Быстрая загрузка держит картинку с надписью «Загрузка быстрого сохранения», пока за кадром проходит список загрузки игры, и игра загружает быстрое сохранение (около 5 с). Где игра сама не стала бы автосохраняться (сценка, диалог), ничего не сохраняется, и надпись говорит об этом.",
     [UI_MENU_QUICKSAVE_KEY] = "Клавиша быстрого сохранения",
@@ -1454,6 +1508,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Correr sem gastar vigor",
+    [UI_MENU_FREE_SPRINT_DESC] = "Correr e saltar em corrida não gastam vigor. Escalar, nadar e planar mantêm o custo normal.",
+    [UI_MENU_WATER_PHYSICS] = "Água interativa",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Personagens, objetos e projéteis geram ondas na água comum. As ondas deslocam a superfície e movem objetos flutuantes. Experimental na versão 1.4.3.",
     SWKBD("Inserir texto", "Insira um nome", "Cavalo", "OK", "Cancelar", "Controle: A = OK, B = Cancelar"),
 
     [UI_MENU_TITLE] = "Configurações",
@@ -1938,6 +1996,16 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_DIALOGUE_CLICK_DESC] = "Enquanto uma caixa de diálogo está aberta, o clique esquerdo aperta B (continua o texto e pula a rolagem) e o direito aperta A, em vez dos botões aos quais estão atribuídos (Y por padrão, que abre o registro do diálogo, e ZL). As escolhas de diálogo continuam com o ponteiro: o clique esquerdo escolhe (jogo 1.4.3).",
     [UI_MENU_POINTER_IMAGE] = "Ponteiro do jogo",
     [UI_MENU_POINTER_IMAGE_DESC] = "Enquanto o cursor não está capturado (os menus do jogo, este menu, depois de Esc), a janela mostra uma ponta de flecha dourada própria em vez da seta do sistema, no tamanho da escala da tela.",
+    [UI_GAME_EXIT] = "Sair para a área de trabalho",
+    [UI_GAME_EXIT_CONFIRM] = "Sair para a área de trabalho?\nO progresso desde o último salvamento será perdido.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Sair para a área de trabalho?",
+    [UI_GAME_EXIT_YES] = "Sair",
+    [UI_MENU_EXIT_BUTTONS] = "Sair para a área de trabalho nos menus do jogo",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Mostra Sair para a área de trabalho na aba Sistema do menu de pausa (acima de Ir para a tela "
+        "de título) e no fim do menu de título, onde um Switch 2 sem o pacote de melhoria mostra "
+        "Nintendo Switch 2 Edition. Pergunta antes e então fecha o jogo como Sair do jogo: o progresso "
+        "desde o último salvamento é perdido. Somente na versão 1.4.3 do jogo.",
+    [UI_GAME_EXIT_CLOSING] = "Fechando o jogo...",
     [UI_MENU_QUICKSAVE] = "Salvamento e carregamento rápidos",
     [UI_MENU_QUICKSAVE_DESC] = "Uma tecla salva o jogo na hora e outra carrega esse salvamento (as duas linhas abaixo: F6 e F7 por padrão, como no Half-Life), sem nenhum menu na tela. Só teclado e mouse, só o jogo 1.4.3. O salvamento rápido pede ao jogo um dos seus próprios salvamentos automáticos, então substitui o salvamento automático mais antigo (o salvamento manual fica), guarda uma cópia dele como salvamento rápido (a pasta quicksave do perfil) e mostra \"Jogo salvo\" no alto da imagem. O carregamento rápido segura a imagem em \"Carregando o salvamento rápido\" enquanto passa pela lista de carregamento do jogo fora de vista, e o jogo carrega o salvamento rápido (cerca de 5 s). Onde o próprio jogo não faria um salvamento automático (uma cena, um diálogo), nada é salvo e a linha avisa.",
     [UI_MENU_QUICKSAVE_KEY] = "Tecla de salvamento rápido",
@@ -2065,6 +2133,17 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequenas sombras do sol que os mapas de sombra não pegam: nos pés, sob pedras, "
                                      "na grama e em dobras. Traçadas na tela depois da iluminação. Vale no próximo "
                                      "início.",
+    [UI_MENU_WATER_REFLECTIONS] = "Reflexos na água",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "O mundo espelhado na água, o que a água do próprio jogo não faz. Natural mantém "
+                                       "as ondulações no reflexo, Limpo menos delas. Só o que está na tela pode ser "
+                                       "refletido, então os reflexos somem perto das bordas da imagem. Vale na hora.",
+    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Limpo",
+    [UI_MENU_SURFACE_REFLECTIONS] = "Reflexos em superfícies",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "O mesmo em superfícies lisas: pedra polida, gelo, metal. Suave desfoca mais "
+                                         "o reflexo nas superfícies mais ásperas, Nítido espelha em toda superfície "
+                                         "lisa. Vale na hora.",
+    [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Suave", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Nítido",
+    [UI_MENU_REFLECTIONS_OFF] = "Desligado",
     [UI_MENU_PCSS] = "Sombras suaves",
     [UI_MENU_PCSS_DESC] = "Sombras do sol nítidas onde um objeto toca o chão e mais suaves quanto mais longe a sombra "
                           "cai (PCSS). 0 mantém o filtro do jogo. Vale no próximo início.",
@@ -2203,6 +2282,10 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
 // when the menu language is zh-Hans (ui_text.h menu_text). The rows are fixed width, so the strings stay close to the
 // English length; an id without a Chinese entry falls back to English.
 static const char *const text_zh_hans[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "冲刺不消耗精力",
+    [UI_MENU_FREE_SPRINT_DESC] = "冲刺和冲刺跳跃不消耗精力。攀爬、游泳和滑翔的精力消耗保持正常。",
+    [UI_MENU_WATER_PHYSICS] = "水面互动",
+    [UI_MENU_WATER_PHYSICS_DESC] = "角色、物体和弹丸会在普通水面上激起波浪。波浪使水面起伏并带动漂浮物。此功能在 1.4.3 中为实验性功能。",
     SWKBD("文字输入", "请输入名字", "马儿", "确定", "取消", "手柄：A 确定，B 取消"),
 
     [UI_MENU_TITLE] = "设置",
@@ -2782,6 +2865,15 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_DIALOGUE_CLICK_DESC] = "对话框打开时，鼠标左键按下 B 键（继续对话并跳过文字滚动），右键按下 A 键，而不是它们所绑定的按键（默认为 Y，会打开对话记录；以及 ZL）。对话选项仍使用指针：左键选择（游戏 1.4.3）。",
     [UI_MENU_POINTER_IMAGE] = "游戏指针",
     [UI_MENU_POINTER_IMAGE_DESC] = "光标未被捕获时（游戏菜单、本菜单、按 Esc 之后），窗口显示自带的金色箭头，而不是系统箭头，大小随屏幕缩放。",
+    [UI_GAME_EXIT] = "退出到桌面",
+    [UI_GAME_EXIT_CONFIRM] = "要退出到桌面吗？\n上次存档之后的进度将会丢失。",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "要退出到桌面吗？",
+    [UI_GAME_EXIT_YES] = "退出",
+    [UI_MENU_EXIT_BUTTONS] = "在游戏菜单中退出到桌面",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "在暂停菜单“系统”页（“返回标题画面”上方）和标题菜单底部显示“退出到桌面”，即未购买升级包的 "
+        "Switch 2 显示 Nintendo Switch 2 Edition 的位置。先确认，再像“退出游戏”一样关闭游戏：上次存档之后的进度会丢失。仅限游戏版本 "
+        "1.4.3。",
+    [UI_GAME_EXIT_CLOSING] = "正在关闭游戏…",
     [UI_MENU_QUICKSAVE] = "快速存档与读档",
     [UI_MENU_QUICKSAVE_DESC] = "一个键立即保存游戏，另一个键读取该存档（见下方两行：默认 F6 和 F7，与 Half-Life 相同），屏幕上不会出现任何菜单。仅限键盘和鼠标按键，仅限游戏 1.4.3。快速存档会让游戏自己进行一次自动存档，因此会替换最旧的自动存档（手动存档保留），并将其副本保存为快速存档（配置文件中的 quicksave 文件夹），画面顶部显示“游戏已保存”。快速读档时画面停留在“正在读取快速存档”，同时在后台走完游戏的读档列表，游戏随即读取快速存档（约 5 秒）。在游戏本身不会自动存档的地方（过场动画、对话），不会保存，并会显示提示。",
     [UI_MENU_QUICKSAVE_KEY] = "快速存档键",
@@ -2884,6 +2976,15 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_CLARITY_CRYSTAL] = "清澈 (5x)",
     [UI_MENU_CONTACT_SHADOWS] = "接触阴影",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "阴影贴图遗漏的细小太阳阴影：脚下、石头下、草丛和褶皱中。在光照之后于屏幕空间追踪。下次启动时生效。",
+    [UI_MENU_WATER_REFLECTIONS] = "水面反射",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "让世界倒映在水面上，游戏自身的水面没有这种倒影。“自然”保留倒影中的波纹，“清晰”波纹更少。"
+                                       "只有画面内的内容才能被反射，因此倒影在画面边缘会淡出。立即生效。",
+    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "自然", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "清晰",
+    [UI_MENU_SURFACE_REFLECTIONS] = "表面反射",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "同样作用于光滑表面：抛光石材、冰、金属。“柔和”在较粗糙的表面上让倒影更模糊，"
+                                         "“锐利”让每个光滑表面都像镜子。立即生效。",
+    [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "柔和", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "锐利",
+    [UI_MENU_REFLECTIONS_OFF] = "关闭",
     [UI_MENU_PCSS] = "柔和阴影",
     [UI_MENU_PCSS_DESC] = "物体接触地面处的太阳阴影锐利，阴影投得越远越柔和（PCSS）。0 保留游戏自身的过滤。下次启动时生效。",
     [UI_MENU_DLSS] = "超分模式",
@@ -2992,6 +3093,10 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
 
 // German
 static const char *const text_de[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Sprint ohne Ausdauerverbrauch",
+    [UI_MENU_FREE_SPRINT_DESC] = "Sprinten und Sprünge aus dem Sprint verbrauchen keine Ausdauer. Klettern, Schwimmen und Gleiten kosten wie gewohnt Ausdauer.",
+    [UI_MENU_WATER_PHYSICS] = "Interaktives Wasser",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Figuren, Gegenstände und Geschosse erzeugen Wellen auf gewöhnlichem Wasser. Die Wellen heben und senken die Oberfläche und bewegen schwimmende Objekte. Experimentell in 1.4.3.",
     SWKBD("Texteingabe", "Gib einen Namen ein", "Pferd", "OK", "Abbrechen", "Controller: A = OK, B = Abbrechen"),
 
     [UI_MENU_TITLE] = "Einstellungen",
@@ -3434,6 +3539,16 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_POINTER_IMAGE_DESC] = "Solange der Cursor nicht gefangen ist (Spielmenüs, dieses Menü, nach Esc), zeigt "
                                    "das Fenster statt des Systempfeils eine eigene goldene Pfeilspitze, passend zur "
                                    "Skalierung des Bildschirms.",
+    [UI_GAME_EXIT] = "Zum Desktop",
+    [UI_GAME_EXIT_CONFIRM] = "Zum Desktop beenden?\nFortschritt seit dem letzten Speichern geht verloren.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Zum Desktop beenden?",
+    [UI_GAME_EXIT_YES] = "Beenden",
+    [UI_MENU_EXIT_BUTTONS] = "Zum Desktop in den Spielmenüs",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Zeigt „Zum Desktop“ im Reiter „System“ des Pausenmenüs (über „Zum Titelbildschirm“) "
+        "und unten im Titelmenü, wo eine Switch 2 ohne Upgrade-Paket Nintendo Switch 2 Edition zeigt. "
+        "Fragt zuerst nach und beendet das Spiel dann wie „Spiel beenden“: Fortschritt seit dem "
+        "letzten Speichern geht verloren. Nur Spielversion 1.4.3.",
+    [UI_GAME_EXIT_CLOSING] = "Das Spiel wird beendet...",
     [UI_MENU_QUICKSAVE] = "Schnellspeichern/-laden",
     [UI_MENU_QUICKSAVE_DESC] = "Eine Taste speichert das Spiel sofort, eine andere lädt diesen Spielstand (die zwei "
                                "Zeilen darunter: standardmäßig F6 und F7, wie in Half-Life), ohne Menü auf dem "
@@ -3951,6 +4066,10 @@ static const char *const text_de[UI_TEXT_COUNT] = {
 
 // French
 static const char *const text_fr[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Sprinter sans dépenser d’endurance",
+    [UI_MENU_FREE_SPRINT_DESC] = "Le sprint et les sauts en sprint ne consomment pas d’endurance. L’escalade, la nage et le vol plané gardent leur coût habituel.",
+    [UI_MENU_WATER_PHYSICS] = "Eau interactive",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Les personnages, objets et projectiles créent des vagues sur l’eau ordinaire. Elles déforment la surface et font bouger les objets flottants. Expérimental en 1.4.3.",
     SWKBD("Saisie de texte", "Entrez un nom", "Cheval", "OK", "Annuler", "Manette : A = OK, B = Annuler"),
 
     [UI_MENU_TITLE] = "Paramètres",
@@ -4401,6 +4520,16 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_POINTER_IMAGE_DESC] = "Quand le curseur n'est pas capturé (menus du jeu, ce menu, après Échap), la "
                                    "fenêtre affiche sa propre pointe de flèche dorée au lieu de la flèche du système, "
                                    "à la taille de l'échelle de l'écran.",
+    [UI_GAME_EXIT] = "Quitter vers le bureau",
+    [UI_GAME_EXIT_CONFIRM] = "Quitter vers le bureau ?\nLa progression depuis la dernière sauvegarde sera perdue.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Quitter vers le bureau ?",
+    [UI_GAME_EXIT_YES] = "Quitter",
+    [UI_MENU_EXIT_BUTTONS] = "Quitter vers le bureau dans les menus du jeu",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Affiche « Quitter vers le bureau » dans l'onglet Système du menu pause (au-dessus du retour "
+        "à l'écran titre) et en bas du menu titre, là où une Switch 2 sans le pack d'amélioration "
+        "affiche Nintendo Switch 2 Edition. Demande d'abord, puis ferme le jeu comme « Quitter le "
+        "jeu » : la progression depuis la dernière sauvegarde est perdue. Version 1.4.3 du jeu uniquement.",
+    [UI_GAME_EXIT_CLOSING] = "Fermeture du jeu...",
     [UI_MENU_QUICKSAVE] = "Sauvegarde/chargement rapide",
     [UI_MENU_QUICKSAVE_DESC] = "Une touche sauvegarde la partie immédiatement et une autre charge cette sauvegarde "
                                "(les deux lignes ci-dessous : F6 et F7 par défaut, comme dans Half-Life), sans aucun "
@@ -4933,6 +5062,10 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
 
 // Spanish
 static const char *const text_es[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Correr sin gastar aguante",
+    [UI_MENU_FREE_SPRINT_DESC] = "Esprintar y saltar en carrera no gasta aguante. Trepar, nadar y planear mantienen su coste.",
+    [UI_MENU_WATER_PHYSICS] = "Agua física",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Los personajes, los objetos y los proyectiles generan olas en el agua normal. Las olas deforman la superficie y hacen subir y bajar los objetos que flotan. Experimental en 1.4.3.",
     SWKBD("Introducir texto", "Introduce un nombre", "Caballo", "Aceptar", "Cancelar", "Mando: A = Aceptar, B = Cancelar"),
 
     [UI_MENU_TITLE] = "Ajustes",
@@ -5374,6 +5507,17 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_POINTER_IMAGE_DESC] = "Mientras el cursor no está capturado (menús del juego, este menú, tras Esc), la "
                                    "ventana muestra su propia punta de flecha dorada en lugar de la flecha del "
                                    "sistema, con un tamaño según la escala de la pantalla.",
+    [UI_GAME_EXIT] = "Salir al escritorio",
+    [UI_GAME_EXIT_CONFIRM] = "¿Salir al escritorio?\nSe perderá el progreso desde la última partida guardada.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "¿Salir al escritorio?",
+    [UI_GAME_EXIT_YES] = "Salir",
+    [UI_MENU_EXIT_BUTTONS] = "Salir al escritorio en los menús del juego",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Muestra «Salir al escritorio» en la pestaña Sistema del menú de pausa (encima de la vuelta "
+        "a la pantalla de título) y al final del menú de título, donde una Switch 2 sin el paquete "
+        "de mejora muestra Nintendo Switch 2 Edition. Pregunta primero y luego cierra el juego como "
+        "«Salir del juego»: se pierde el progreso desde la última partida guardada. Solo en la versión "
+        "1.4.3 del juego.",
+    [UI_GAME_EXIT_CLOSING] = "Cerrando el juego...",
     [UI_MENU_QUICKSAVE] = "Guardado y carga rápidos",
     [UI_MENU_QUICKSAVE_DESC] = "Una tecla guarda la partida al momento y otra carga ese guardado (las dos filas de "
                                "abajo: F6 y F7 de forma predeterminada, como en Half-Life), sin ningún menú en "
@@ -5899,6 +6043,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
 
 // Italian
 static const char *const text_it[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Scatto senza consumo di vigore",
+    [UI_MENU_FREE_SPRINT_DESC] = "Scatti e salti in corsa non consumano vigore. Arrampicata, nuoto e planata mantengono il costo normale.",
+    [UI_MENU_WATER_PHYSICS] = "Acqua interattiva",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Personaggi, oggetti e proiettili creano onde sull’acqua normale. Le onde muovono la superficie e gli oggetti galleggianti. Sperimentale nella versione 1.4.3.",
     SWKBD("Inserimento testo", "Inserisci un nome", "Cavallo", "OK", "Annulla", "Controller: A = OK, B = Annulla"),
 
     [UI_MENU_TITLE] = "Impostazioni",
@@ -6340,6 +6488,16 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_POINTER_IMAGE_DESC] = "Mentre il cursore non è catturato (menu del gioco, questo menu, dopo Esc), la "
                                    "finestra mostra una propria punta di freccia dorata invece della freccia di "
                                    "sistema, dimensionata secondo la scala dello schermo.",
+    [UI_GAME_EXIT] = "Esci al desktop",
+    [UI_GAME_EXIT_CONFIRM] = "Uscire al desktop?\nI progressi dall'ultimo salvataggio andranno persi.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Uscire al desktop?",
+    [UI_GAME_EXIT_YES] = "Esci",
+    [UI_MENU_EXIT_BUTTONS] = "Esci al desktop nei menu del gioco",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Mostra «Esci al desktop» nella scheda Sistema del menu di pausa (sopra il ritorno alla schermata "
+        "del titolo) e in fondo al menu del titolo, dove una Switch 2 senza il pacchetto di aggiornamento "
+        "mostra Nintendo Switch 2 Edition. Chiede prima, poi chiude il gioco come «Esci dal gioco»: "
+        "i progressi dall'ultimo salvataggio vanno persi. Solo versione 1.4.3 del gioco.",
+    [UI_GAME_EXIT_CLOSING] = "Chiusura del gioco...",
     [UI_MENU_QUICKSAVE] = "Salvataggio/caricamento rapido",
     [UI_MENU_QUICKSAVE_DESC] = "Un tasto salva subito la partita e un altro carica quel salvataggio (le due righe qui "
                                "sotto: F6 e F7 per impostazione predefinita, come in Half-Life), senza nessun menu "
@@ -6866,6 +7024,10 @@ static const char *const text_it[UI_TEXT_COUNT] = {
 
 // Dutch
 static const char *const text_nl[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Sprinten zonder uithoudingsvermogen te verbruiken",
+    [UI_MENU_FREE_SPRINT_DESC] = "Sprinten en springen tijdens het sprinten kosten geen uithoudingsvermogen. Klimmen, zwemmen en zweven kosten evenveel als normaal.",
+    [UI_MENU_WATER_PHYSICS] = "Interactief water",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Personages, voorwerpen en projectielen maken golven in gewoon water. De golven vervormen het oppervlak en bewegen drijvende voorwerpen. Experimenteel in 1.4.3.",
     SWKBD("Tekstinvoer", "Voer een naam in", "Paard", "OK", "Annuleren", "Controller: A = OK, B = Annuleren"),
 
     [UI_MENU_TITLE] = "Instellingen",
@@ -7300,6 +7462,16 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_POINTER_IMAGE_DESC] = "Zolang de cursor niet is vastgezet (de spelmenu's, dit menu, na Esc), toont het "
                                    "venster een eigen gouden pijlpunt in plaats van de systeempijl, op maat van de "
                                    "schaal van het scherm.",
+    [UI_GAME_EXIT] = "Naar bureaublad",
+    [UI_GAME_EXIT_CONFIRM] = "Afsluiten naar het bureaublad?\nVoortgang sinds de laatste keer opslaan gaat verloren.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Afsluiten naar het bureaublad?",
+    [UI_GAME_EXIT_YES] = "Afsluiten",
+    [UI_MENU_EXIT_BUTTONS] = "Naar bureaublad in de menu's van het spel",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Toont 'Naar bureaublad' op het tabblad Systeem van het pauzemenu (boven de terugkeer naar "
+        "het titelscherm) en onderaan het titelmenu, waar een Switch 2 zonder upgradepakket Nintendo "
+        "Switch 2 Edition toont. Vraagt het eerst en sluit het spel dan af zoals 'Spel afsluiten': "
+        "voortgang sinds de laatste opslag gaat verloren. Alleen spelversie 1.4.3.",
+    [UI_GAME_EXIT_CLOSING] = "Het spel wordt afgesloten...",
     [UI_MENU_QUICKSAVE] = "Snel opslaan en laden",
     [UI_MENU_QUICKSAVE_DESC] = "Eén toets slaat het spel meteen op en een andere laadt die opslag (de twee rijen "
                                "hieronder: standaard F6 en F7, zoals in Half-Life), zonder menu op het scherm. Alleen "
@@ -7815,6 +7987,10 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
 
 // Japanese
 static const char *const text_ja[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "ダッシュでがんばりゲージを消費しない",
+    [UI_MENU_FREE_SPRINT_DESC] = "ダッシュとダッシュジャンプではがんばりゲージを消費しません。登る・泳ぐ・滑空する際の消費量は通常どおりです。",
+    [UI_MENU_WATER_PHYSICS] = "水面の物理演算",
+    [UI_MENU_WATER_PHYSICS_DESC] = "キャラクターや物体、飛び道具が通常の水面に波を起こします。波で水面が上下し、浮いている物体も揺れます。1.4.3の実験的機能です。",
     SWKBD("文字入力", "名前を入力してください", "ウマ", "OK", "キャンセル", "コントローラー: A = OK、B = キャンセル"),
 
     [UI_MENU_TITLE] = "設定",
@@ -8170,6 +8346,15 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_POINTER_IMAGE] = "ゲームのポインター",
     [UI_MENU_POINTER_IMAGE_DESC] = "カーソルがキャプチャされていない間 (ゲームのメニュー、このメニュー、Esc の後)、ウィンドウにはシステムの矢印の代わりに独自の金色の矢"
                                    "じりが、画面の拡大率に合わせた大きさで表示されます。",
+    [UI_GAME_EXIT] = "デスクトップに戻る",
+    [UI_GAME_EXIT_CONFIRM] = "デスクトップに戻りますか？\n最後にセーブしてからの進行状況は失われます。",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "デスクトップに戻りますか？",
+    [UI_GAME_EXIT_YES] = "終了する",
+    [UI_MENU_EXIT_BUTTONS] = "ゲームのメニューからデスクトップに戻る",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "ポーズメニューのシステムタブ（タイトル画面に戻る項目の上）とタイトルメニューの一番下に「デスクトップに戻る」を表示します（アップグレードパック未購入の "
+        "Switch 2 で Nintendo Switch 2 Edition が表示される場所）。確認してから「ゲームを終了」と同じようにゲームを閉じます。最後のセーブ以降の進行状況は失われます。ゲームバージョン "
+        "1.4.3 のみ。",
+    [UI_GAME_EXIT_CLOSING] = "ゲームを終了しています…",
     [UI_MENU_QUICKSAVE] = "クイックセーブとロード",
     [UI_MENU_QUICKSAVE_DESC] = "1 つのキーでゲームをすぐにセーブし、もう 1 つのキーでそのセーブを読み込みます (下の 2 行: 既定では Half-Life と同じく F6 と "
                                "F7)。画面にメニューは出ません。キーボードとマウスのキーのみ、ゲーム 1.4.3 のみです。クイックセーブはゲーム自身にオートセーブを 1 "
@@ -8617,6 +8802,10 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
 
 // Korean
 static const char *const text_ko[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "스태미나 소모 없이 대시",
+    [UI_MENU_FREE_SPRINT_DESC] = "대시와 대시 점프 시 스태미나가 소모되지 않습니다. 등반, 수영, 활강의 소모량은 평소와 같습니다.",
+    [UI_MENU_WATER_PHYSICS] = "물 표면 상호작용",
+    [UI_MENU_WATER_PHYSICS_DESC] = "캐릭터, 물체, 투사체가 일반 물에 파도를 일으킵니다. 파도가 수면을 움직이고 떠 있는 물체를 흔듭니다. 1.4.3의 실험 기능입니다.",
     SWKBD("문자 입력", "이름을 입력하세요", "말", "확인", "취소", "컨트롤러: A 확인, B 취소"),
 
     [UI_MENU_TITLE] = "설정",
@@ -8973,6 +9162,17 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                                     "기록을 여는 Y와 ZL) 대신입니다. 대화 선택지에서는 포인터가 그대로이며 왼쪽 클릭으로 고릅니다(게임 1.4.3).",
     [UI_MENU_POINTER_IMAGE] = "게임 포인터",
     [UI_MENU_POINTER_IMAGE_DESC] = "커서가 잡혀 있지 않은 동안(게임 메뉴, 이 메뉴, Esc 이후) 창에 시스템 화살표 대신 화면 배율에 맞춘 자체 금색 화살촉이 표시됩니다.",
+    [UI_GAME_EXIT] = "데스크톱으로 나가기",
+    [UI_GAME_EXIT_CONFIRM] = "데스크톱으로 나가시겠습니까?\n마지막 저장 이후의 진행 상황은 사라집니다.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "데스크톱으로 나가시겠습니까?",
+    [UI_GAME_EXIT_YES] = "나가기",
+    [UI_MENU_EXIT_BUTTONS] = "게임 메뉴에서 데스크톱으로 나가기",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "일시 정지 메뉴의 시스템 탭(타이틀 화면으로 돌아가기 위)과 타이틀 "
+        "메뉴 맨 아래에 '데스크톱으로 나가기'를 표시합니다(업그레이드 팩이 "
+        "없는 Switch 2에서 Nintendo Switch 2 Edition이 표시되는 자리). 먼저 확인한 "
+        "뒤 '게임 종료'처럼 게임을 닫습니다. 마지막 저장 이후의 진행 상황은 "
+        "사라집니다. 게임 버전 1.4.3 전용.",
+    [UI_GAME_EXIT_CLOSING] = "게임을 종료하는 중…",
     [UI_MENU_QUICKSAVE] = "빠른 저장 및 불러오기",
     [UI_MENU_QUICKSAVE_DESC] = "키 하나로 즉시 게임을 저장하고, 다른 키로 그 저장을 불러옵니다(아래 두 줄: 기본값은 Half-Life처럼 F6, F7). 화면에 메뉴가 뜨지 "
                                "않습니다. 키보드와 마우스 키 전용이며 게임 1.4.3 전용입니다. 빠른 저장은 게임에 자체 자동 저장 하나를 요청하므로 가장 오래된 자동 저장을 "
@@ -9421,6 +9621,10 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
 // language is vi (ui_text.h menu_text). An id without a Vietnamese entry falls back to English.
 static const char *const text_vi[UI_TEXT_COUNT] = {
+    [UI_MENU_FREE_SPRINT] = "Chạy nước rút không tốn thể lực",
+    [UI_MENU_FREE_SPRINT_DESC] = "Chạy nước rút và nhảy khi chạy nước rút không tốn thể lực. Leo trèo, bơi và lượn vẫn tiêu hao như thường.",
+    [UI_MENU_WATER_PHYSICS] = "Mặt nước tương tác",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Nhân vật, vật thể và vật phóng tạo sóng trên nước thường. Sóng làm mặt nước nhấp nhô và khiến vật nổi chuyển động. Tính năng thử nghiệm cho bản 1.4.3.",
     SWKBD("Nhập văn bản", "Nhập một cái tên", "Ngựa", "OK", "Hủy", "Tay cầm: A = OK, B = Hủy"),
 
     [UI_MENU_TITLE] = "Cài đặt",
@@ -9756,6 +9960,16 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DIALOGUE_CLICK_DESC] = "Khi hộp hội thoại đang mở, nhấp trái nhấn B (tiếp tục văn bản và bỏ qua cuộn chữ) và nhấp phải nhấn A, thay cho các nút chúng được gán (mặc định là Y, mở nhật ký hội thoại, và ZL). Lựa chọn hội thoại giữ con trỏ: nhấp trái để chọn (game 1.4.3).",
     [UI_MENU_POINTER_IMAGE] = "Con trỏ game",
     [UI_MENU_POINTER_IMAGE_DESC] = "Khi con trỏ không bị bắt (menu của game, menu này, sau khi nhấn Esc), cửa sổ hiện một mũi tên vàng riêng thay cho mũi tên hệ thống, cỡ theo tỷ lệ màn hình.",
+    [UI_GAME_EXIT] = "Thoát ra màn hình nền",
+    [UI_GAME_EXIT_CONFIRM] = "Thoát ra màn hình nền?\nTiến trình từ lần lưu cuối sẽ bị mất.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Thoát ra màn hình nền?",
+    [UI_GAME_EXIT_YES] = "Thoát",
+    [UI_MENU_EXIT_BUTTONS] = "Thoát ra màn hình nền trong menu của game",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Hiện mục Thoát ra màn hình nền trong thẻ Hệ thống của menu tạm dừng (trên "
+        "mục về màn hình tiêu đề) và ở cuối menu tiêu đề, nơi Switch 2 chưa có "
+        "gói nâng cấp hiện Nintendo Switch 2 Edition. Hỏi trước, rồi đóng game như "
+        "Thoát game: tiến trình từ lần lưu cuối bị mất. Chỉ phiên bản game 1.4.3.",
+    [UI_GAME_EXIT_CLOSING] = "Đang đóng game...",
     [UI_MENU_QUICKSAVE] = "Lưu nhanh và tải nhanh",
     [UI_MENU_QUICKSAVE_DESC] = "Một phím lưu game ngay và một phím khác tải bản lưu đó (hai dòng bên dưới: mặc định F6 và F7, như Half-Life), không hiện menu trên màn hình. Chỉ phím bàn phím và nút chuột, chỉ game 1.4.3. Lưu nhanh nhờ game tạo một bản lưu tự động của chính nó, nên nó thay bản lưu tự động cũ nhất (bản lưu thủ công vẫn giữ), giữ một bản sao làm bản lưu nhanh (thư mục quicksave của hồ sơ) và hiện \"Đã lưu game\" ở đầu hình. Tải nhanh giữ hình ở dòng \"Đang tải bản lưu nhanh\" trong lúc nó đi qua danh sách tải của game khuất tầm nhìn, rồi game tải bản lưu nhanh (khoảng 5 giây). Ở chỗ game không tự tạo bản lưu tự động (cảnh cắt, hội thoại), sẽ không lưu gì và dòng chữ cho biết điều đó.",
     [UI_MENU_QUICKSAVE_KEY] = "Phím lưu nhanh",
@@ -10098,9 +10312,20 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_LW_THOUSANDS] = ".",
 };
 
-#define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}
-SWKBD_ONLY(text_pt, "Inserir texto", "Introduz um nome", "Cavalo", "OK", "Cancelar", "Comando: A = OK, B = Cancelar");
-SWKBD_ONLY(text_zh_hant, "文字輸入", "請輸入名字", "馬兒", "確定", "取消", "手把：A 確定，B 取消");
+// The rows with the software keyboard's texts and the game's own menus' (exit_buttons.c) only
+#define SWKBD_ONLY(name, exit, confirm, confirm_title, yes, closing, ...) \
+    static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__), [UI_GAME_EXIT] = exit, \
+                                                    [UI_GAME_EXIT_CONFIRM] = confirm, \
+                                                    [UI_GAME_EXIT_CONFIRM_TITLE] = confirm_title, \
+                                                    [UI_GAME_EXIT_YES] = yes, [UI_GAME_EXIT_CLOSING] = closing}
+SWKBD_ONLY(text_pt, "Sair para o ambiente de trabalho",
+           "Sair para o ambiente de trabalho?\nO progresso desde a última gravação será perdido.",
+           "Sair para o ambiente de trabalho?", "Sair", "A fechar o jogo...",
+           "Inserir texto",
+           "Introduz um nome", "Cavalo", "OK", "Cancelar", "Comando: A = OK, B = Cancelar");
+SWKBD_ONLY(text_zh_hant, "退出至桌面", "要退出至桌面嗎？\n上次存檔之後的進度將會遺失。", "要退出至桌面嗎？", "退出",
+           "正在關閉遊戲…",
+           "文字輸入", "請輸入名字", "馬兒", "確定", "取消", "手把：A 確定，B 取消");
 
 static const Row rows[] = {
     {"en", text_en}, {"ja", text_ja}, {"fr", text_fr}, {"de", text_de}, {"it", text_it}, {"es", text_es},
