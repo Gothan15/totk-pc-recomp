@@ -213,6 +213,13 @@
  "param.input.update": "update",
  "param.input.keys": "keys",
 
+ "upd.title": "Setup update",
+ "upd.available": "A new version of the Setup ({tag}) is available. Only the parts that changed are downloaded.",
+ "upd.downloading": "Downloading {name} ({amount})",
+ "upd.applying": "Applying the update\u2026",
+ "upd.failed": "The update could not be completed, so nothing was changed. The Setup opens as it is.",
+ "upd.continue": "Continue",
+ "upd.cancel": "Cancel",
  "launcher.title": "TotK Setup",
  "launcher.python_missing": "The setup files are incomplete: the python folder next to TotK-Setup.exe is missing. Unpack the whole archive again and start TotK-Setup.exe from the unpacked folder.",
 

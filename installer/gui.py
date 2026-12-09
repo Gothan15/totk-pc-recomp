@@ -39,6 +39,7 @@ from . import ini
 from . import layout as layouts
 from . import recent
 from . import screens
+from . import selfupdate
 from .guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABELS, UI_LANGUAGES, Catalog, Form, Model,
                        Process, amount, default_game_language, describe_event, fsr_default, parse_line,
                        windows_ui_language)
@@ -940,11 +941,19 @@ def main(argv=None):
     layout = layouts.find(args.root)
     if args.selftest:
         return selftest(layout, args.shots)
+    lang = args.lang or windows_ui_language()
+    # The setup updates itself before the window opens (installer/selfupdate.py); a staged python
+    # component relaunches through the launcher instead, which applies it before python starts. The
+    # game's rebuild runs skip the check: they start from the build kit, not from a release folder.
+    if not args.rebuild and selfupdate.check_and_update(layout, lang) == selfupdate.RESTART:
+        rc = selfupdate.relaunch(layout)
+        if rc is not None:
+            return rc
     fix_tcl_paths()
     root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
-    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild)
+    App(root, lang, layout, rebuild=rebuild)
     root.mainloop()
     return 0
 
