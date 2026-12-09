@@ -191,6 +191,7 @@ int vk_contact_enabled(void);   // the scene colour images get storage usage (fi
 void vk_contact_prepare(void);   // at device creation: the passes' layouts; their pipelines build when a frame needs them
 int vk_ao_needs_restart(void);   // a Vulkan AO mode is chosen but the scene images were made without storage usage
 void vk_contact_release(void);   // before the device goes away
+void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.
