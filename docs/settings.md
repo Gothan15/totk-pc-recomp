@@ -2,6 +2,9 @@
 
 `totk.ini.example` describes the settings for players. This page lists the rest: diagnostics, test hooks, paths and experiments. Set one as `name = value` in `totk.ini`, or as the environment variable `TOTK_NAME`, which wins over the file. Remove the line to go back to the default.
 
+Enable `free_sprint = 1` under F1 > Mods > Built into the port to remove the 1.4.3 ground sprint and dash-jump stamina costs. Swimming, climbing and gliding keep their native costs. The setting changes live.
+On 1.4.3, `water_physics = 1` in F1 > Screen simulates local displacement and buoyancy on ordinary water. Native fluid contacts drive nearby ripples, including those from independent bodies and projectiles. Link uses the native swim level and equipped items do not displace water. Switch it off at any time to restore the stock surface.
+
 ## Safety
 
 - **Safe**: changes only what the row says, with no effect on stability or saves.
@@ -47,6 +50,7 @@ In F1 → Screen → Graphics, **SSAO (Game)** uses the original game effect at 
 | `skip_fs` | Leaves out every draw whose fragment shader it names, in the form `skip_cs` takes: the 16 hex digits after `fs` in the `first draw vs ... fs ...` or `first vs ... fs ..., last vs ... fs ...` part of a pass-mark line of a lost device (fewer digits match every id that starts with them). At the first draw the log names each listed id, and then the first draw it skipped of each; the perf line counts the skipped draws under "waiting for a shader". For finding the shader behind a GPU hang that the pass marks put in one pass of draws. | Whatever the skipped draws write is missing, so objects, effects or whole passes can be gone or black; remove the line once the test is done. | Risky |
 | `skip_vs` | As `skip_fs`, for the vertex shader: the 16 hex digits after `vs` in a pass-mark line. | As `skip_fs`. | Risky |
 | `speed_probe` | `1` adds the player's position and ground speed to the frame-rate line that `TOTK_TRACE=perf` prints every 120 presents. | Only adds log text; has no effect without `TOTK_TRACE=perf`. | Safe |
+| `ssr_debug` | `1` paints what the reflections act on over the picture (water magenta, smooth surfaces cyan by their weight); `2` shows the reflected colour alone wherever a ray hits. Read at each present. | The frame shows a debug image while it is set; has no effect when both reflection settings are off. | Caution |
 
 ## Profiling and measurement
 
@@ -119,6 +123,7 @@ In F1 → Screen → Graphics, **SSAO (Game)** uses the original game effect at 
 | `quicksave` (default `0`) | `1`: `quicksave_key` makes one of the game's autosaves at once and keeps a copy as the quick save (`<profile>/quicksave`), `quickload_key` loads that copy (`runtime/quicksave.c`, game 1.4.3, keyboard and mouse keys only; `docs/controls.md`, "Quick save"). | No menu shows; a line at the top of the picture says *Game saved* or why nothing was saved. Quick save takes one of the game's autosave slots and so replaces the oldest autosave, as the game's own autosaves do (the manual save stays); quick load (about 5 s, the picture held while it runs the game's load list underneath) reloads the quick save, losing the progress since. | Save risk |
 | `quicksave_key` (default `f6`) | The key of quick save with `quicksave = 1`: a key name of the remapping list (`docs/controls.md`, "Remapping") or `none`; an unknown name is logged and `f6` is used. | While `quicksave = 1` the key reaches no binding. | Safe |
 | `quickload_key` (default `f7`) | The key of quick load with `quicksave = 1`, as `quicksave_key`; an unknown name is logged and `f7` is used, the same key as `quicksave_key` leaves loading without a key. | While `quicksave = 1` the key reaches no binding; it reloads the quick save, losing the progress since. | Safe |
+| `exit_buttons` (default `0`) | Patch set `exitbtn` on game 1.4.3 (`runtime/exit_buttons.c`), the *Exit to Desktop in the game's menus* row of the Controls tab. Read at start. | `1`: the System tab of the pause menu shows *Exit to Desktop* above *To Title Screen*, and the title menu shows it at its bottom, in the place of the *Nintendo Switch 2 Edition* button the game shows only on a Switch 2 without the upgrade pack. It opens the game's own yes/no window with the port's question (the game's language) and *yes* closes the game as *Quit game* in the F1 menu does: no game save is made, progress since the last save is lost. While on, every lookup of the game's messages passes through a host function that compares two names. `0` runs the game's code as shipped. | Safe |
 
 ## Paths and files
 

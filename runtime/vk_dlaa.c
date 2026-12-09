@@ -444,6 +444,7 @@ int vk_fg_objects_on(void) { return D.fg && fg_objects(); }
 // generation following the scene with its objects. Beside an upscaler frame generation reads the upscaler's motion
 // image, objects included whatever TOTK_FG_OBJECTS says.
 int vk_objmv_wanted(void) { return objmv || vk_fg_objects_on(); }
+int vk_dlaa_resolving(void) { return dl_active(); }
 
 static void dl_fail(const char *what, NgxResult r) {
     rt_log("dlaa: %s failed (%08x): DLAA off for this run", what, (unsigned)r);
