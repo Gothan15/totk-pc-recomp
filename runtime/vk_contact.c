@@ -86,7 +86,6 @@ static struct {
     VkExecTarget water_class;           // object classes from the current G-buffer
     VkExecTarget aux[2];               // its targets 0 (object classes) and 3 (normal, smoothness) where they are
                                        // RGBA8 of the scene's size, for the reflections; no image: absent
-    int storage;                       // the scene colour can be stored into: the march can run
     int pending;                       // the composite into scene ran; the march waits for the next pass
     uint64_t c4;
 } C;
