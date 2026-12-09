@@ -1,0 +1,132 @@
+# Release del fork: monta el paquete TotK-Setup con el make_release.py del port, lo parte en los
+# componentes de la autoactualizacion (tools/make_partes.py, formato espejo del de Astral Chain) y
+# publica la Release con las notas generadas desde los PR fusionados desde la anterior.
+name: Setup
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, dev]
+    paths:
+      - ".github/workflows/setup.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # uv, como en el workflow de Astral Chain: make_release.py lo llama para montar el
+      # Python del kit y el runner no lo trae.
+      - uses: astral-sh/setup-uv@v6
+
+      # build_xlate compila el traductor de shaders con NativeAOT: necesita el SDK de .NET 10 y las
+      # Build Tools de Visual Studio (el runner ya las trae; vswhere tiene que estar en el PATH).
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # El traductor de shaders se compila antes (NativeAOT): make_release.py se detiene si
+      # build/xlate no corresponde a las fuentes actuales del checkout.
+      - name: Build the shader translator
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
+          python tools/build_xlate.py
+
+      # Los paquetes de MSYS2 que hactool necesita (gcc y make del UCRT64): el MSYS2 del runner
+      # no los trae instalados y make muere con 127. Paso espejo del workflow de Astral Chain.
+      - name: MSYS2 packages for hactool
+        shell: pwsh
+        run: |
+          & "C:\msys64\usr\bin\pacman.exe" -Sy --needed --noconfirm mingw-w64-ucrt-x86_64-gcc make
+
+      # hactool tampoco va en el repo (toolchain/ esta en .gitignore): se compila con el MSYS2
+      # UCRT64 del runner y make_release.py lo copia desde toolchain/hactool.
+      - name: Build hactool
+        shell: pwsh
+        run: python tools/build_hactool.py
+
+      # Las referencias externas (refs/): make_release.py recorre el historial
+      # git de MacNativeGames para construir la lista de shaders, asi que el
+      # clon tiene que ser completo, no superficial. tools/fetch_refs.sh baja
+      # los 7 proyectos de referencia en sus commits fijados; se ejecuta con
+      # el Git Bash del runner porque es un script sh.
+      - name: Fetch reference repos
+        shell: pwsh
+        run: |
+          & "C:\Program Files\Git\bin\bash.exe" tools/fetch_refs.sh
+      # El layout del juego levantado: make_release.py solo necesita
+      # generated/v143/layout.json (y layout.h, su cabecera gemela) para
+      # compilar libtotkrt.a; el C generado y exefs/romfs solo los pide
+      # --prove, que este workflow no corre. Los dos archivos viven en
+      # ci/layout-v143/ (solo direcciones y tamanos, texto plano).
+      - name: Fetch game layout (v143)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path generated/v143 | Out-Null
+          Copy-Item ci/layout-v143/layout.json, ci/layout-v143/layout.h -Destination generated/v143
+            # Vulkan por software para la autocomprobacion final: make_release.py
+      # ejecuta el instalador y su chequeo del anfitrion exige un dispositivo
+      # Vulkan; el runner no tiene GPU. Mesa lavapipe (la compilacion MSVC de
+      # mesa-dist-win) se registra como ICD en el registro de Windows: por
+      # variable de entorno no sirve, porque make_release.py limpia el
+      # entorno antes de lanzar el instalador.
+      - name: Software Vulkan device (lavapipe)
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod "https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest"
+          $asset = $rel.assets | Where-Object { $_.name -like "*-release-msvc.7z" } | Select-Object -First 1
+          if (-not $asset) { throw "mesa-dist-win: no msvc asset in $($rel.tag_name)" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\mesa.7z"
+          7z x "$env:RUNNER_TEMP\mesa.7z" -o"$env:RUNNER_TEMP\mesa" -y | Out-Null
+          New-Item -ItemType Directory -Force -Path C:\mesa-lvp | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\mesa\x64\lvp_icd.x86_64.json" -Destination C:\mesa-lvp
+          Copy-Item "$env:RUNNER_TEMP\mesa\x64\vulkan_lvp.dll" -Destination C:\mesa-lvp
+          reg add "HKLM\SOFTWARE\Khronos\Vulkan\Drivers" /v "C:\mesa-lvp\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+      # Monta la carpeta de release con las descargas fijadas por hash (python, llvm-mingw, SDL3,
+      # ninja) y compila la libreria del runtime y el lanzador con ese llvm. Sin datos del juego:
+      # el paquete es el kit de instalacion, igual que la release oficial.
+      - name: Assemble the release folder
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
+          python tools/make_release.py --out "build/release/TotK-Setup"
+
+      # Parte la carpeta en el zip completo y los componentes (python, compilador, codigo) con su
+      # manifiesto.json: el mismo formato de autoactualizacion que el fork de Astral Chain.
+      - name: Split into self-update parts
+        shell: pwsh
+        run: python tools/make_partes.py --carpeta "build/release/TotK-Setup" --dest "build/release"
+
+      - name: Stamp the release tag
+        id: tagstamp
+        shell: pwsh
+        run: |
+          $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("Cuba Standard Time")
+          $now = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+          $stamp = $now.ToString("yyyy-MM-dd-HHmm")
+          "tag=${{ github.ref_name }}-$stamp" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      # generate_release_notes: la tarjeta de la Release lista los PR fusionados desde la anterior.
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tagstamp.outputs.tag }}
+          name: TotK-Setup — ${{ steps.tagstamp.outputs.tag }}
+          body: Paquete TotK-Setup compilado desde la rama main, sobre la base del port 0.5.1, con el perfil de color Awakened nativo en el pase de presentacion. Se instala como siempre, con tu propia copia del juego; el ejecutable se compila en tu PC durante la instalacion. El zip completo trae todo; los zips por componente y manifiesto.json son para la autoactualizacion.
+          generate_release_notes: true
+          files: |
+            build/release/TotK-Setup-main-windows.zip
+            build/release/TotK-Setup-codigo.zip
+            build/release/TotK-Setup-compilador.zip
+            build/release/TotK-Setup-python.zip
+            build/release/manifiesto.json
