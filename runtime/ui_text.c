@@ -183,6 +183,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "less of it. On game version 1.4.3 it also moves where grass blades pop in: blades "
                                  "reach the square root of the setting as far (twice as far at 400 %), and high values "
                                  "draw more far grass, which costs CPU and GPU time. Takes effect at the next start.",
+    [UI_MENU_CLARITY] = "Fog and bloom",
+    [UI_MENU_CLARITY_DESC] = "Reduces distance fog, thins out volumetric fog, and softens bloom in the open world and caves. Takes effect on next start.",
+    [UI_MENU_CLARITY_SUBTLE] = "Subtle (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Balanced (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Crystal (5x)",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
                                  "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
@@ -881,6 +886,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                  "настройка также отодвигает место, где появляются травинки: они видны на корень из "
                                  "значения дальше (вдвое дальше при 400 %), а высокие значения рисуют больше дальней "
                                  "травы и нагружают процессор и видеокарту. Действует после перезапуска.",
+    [UI_MENU_CLARITY] = "Туман и свечение",
+    [UI_MENU_CLARITY_DESC] = "Уменьшает дистанционный туман, делает объёмную дымку тоньше и смягчает свечение в открытом мире и пещерах. Применяется при следующем запуске.",
+    [UI_MENU_CLARITY_SUBTLE] = "Сдержанный (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Сбалансированный (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Прозрачный (5x)",
     [UI_MENU_DLSS_PRESET] = "Модель DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Какая модель DLSS работает. «Автоматически» следует совету NVIDIA для каждого режима: K "
                                  "для DLAA, «Качества» и «Баланса», M для «Производительности», L для «Макс. "
@@ -2046,6 +2056,11 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_AO_STRENGTH_DESC] = "Controla o escurecimento da cena. Zero desativa o efeito.",
     [UI_MENU_AO_RADIUS] = "Raio da oclusão",
     [UI_MENU_AO_RADIUS_DESC] = "Ajusta a distância em que a geometria produz oclusão de ambiente.",
+    [UI_MENU_CLARITY] = "Neblina e brilho",
+    [UI_MENU_CLARITY_DESC] = "Reduz a névoa atmosférica, afina a neblina volumétrica e suaviza o brilho (bloom) no mundo aberto e nas cavernas. Vale no próximo início.",
+    [UI_MENU_CLARITY_SUBTLE] = "Sutil (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
     [UI_MENU_CONTACT_SHADOWS] = "Sombras de contato",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequenas sombras do sol que os mapas de sombra não pegam: nos pés, sob pedras, "
                                      "na grama e em dobras. Traçadas na tela depois da iluminação. Vale no próximo "
@@ -2862,6 +2877,11 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_AO_STRENGTH_DESC] = "控制场景的变暗程度。设为零可关闭效果。",
     [UI_MENU_AO_RADIUS] = "遮蔽半径",
     [UI_MENU_AO_RADIUS_DESC] = "调整周围几何产生环境光遮蔽的距离。",
+    [UI_MENU_CLARITY] = "雾与泛光",
+    [UI_MENU_CLARITY_DESC] = "减弱远景雾，减薄体积雾，并柔化开放世界与洞穴中的泛光。下次启动时生效。",
+    [UI_MENU_CLARITY_SUBTLE] = "轻微 (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "均衡 (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "清澈 (5x)",
     [UI_MENU_CONTACT_SHADOWS] = "接触阴影",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "阴影贴图遗漏的细小太阳阴影：脚下、石头下、草丛和褶皱中。在光照之后于屏幕空间追踪。下次启动时生效。",
     [UI_MENU_PCSS] = "柔和阴影",
@@ -3148,6 +3168,11 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "Grashalme auftauchen: Sie reichen um die Wurzel des Werts weiter (bei 400 % doppelt "
                                  "so weit), und hohe Werte zeichnen mehr fernes Gras, was CPU- und GPU-Zeit kostet. "
                                  "Wirkt beim nächsten Start.",
+    [UI_MENU_CLARITY] = "Nebel und Bloom",
+    [UI_MENU_CLARITY_DESC] = "Reduziert den Distanznebel, verdünnt den volumetrischen Dunst und mildert das Bloom in der offenen Welt und in Höhlen. Wirkt beim nächsten Start.",
+    [UI_MENU_CLARITY_SUBTLE] = "Dezent (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Ausgewogen (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Kristallklar (5x)",
     [UI_MENU_DLSS_PRESET] = "DLSS-Modell",
     [UI_MENU_DLSS_PRESET_DESC] = "Welches DLSS-Modell läuft. Automatisch folgt der Empfehlung von NVIDIA je Modus: K "
                                  "für DLAA, Qualität und Ausgewogen, M für Leistung, L für Ultra-Leistung. J: etwas "
@@ -4105,6 +4130,11 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "brins d'herbe apparaissent : ils portent la racine carrée du réglage plus loin (deux "
                                  "fois plus loin à 400 %), et les valeurs élevées dessinent plus d'herbe lointaine, ce "
                                  "qui coûte du temps CPU et GPU. Prend effet au prochain démarrage.",
+    [UI_MENU_CLARITY] = "Brouillard et halo",
+    [UI_MENU_CLARITY_DESC] = "Réduit le brouillard de distance, allège la brume volumétrique et adoucit le halo dans le monde ouvert et les cavernes. Prend effet au prochain démarrage.",
+    [UI_MENU_CLARITY_SUBTLE] = "Léger (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Équilibré (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Cristallin (5x)",
     [UI_MENU_DLSS_PRESET] = "Modèle DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Le modèle DLSS utilisé. Automatique suit les conseils de NVIDIA pour chaque mode : "
                                  "K pour DLAA, Qualité et Équilibré, M pour Performance, L pour Ultra Performance. J "
@@ -5081,6 +5111,11 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "también aleja el punto donde aparecen las briznas: llegan la raíz cuadrada del valor "
                                  "más lejos (el doble a 400 %), y los valores altos dibujan más hierba lejana, lo que "
                                  "cuesta tiempo de CPU y de GPU. Se aplica en el próximo inicio.",
+    [UI_MENU_CLARITY] = "Niebla y resplandor",
+    [UI_MENU_CLARITY_DESC] = "Reduce la niebla de distancia, aclara la bruma volumétrica y suaviza el resplandor en el mundo abierto y las cuevas. Se aplica al siguiente inicio.",
+    [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
                                  "para DLAA, Calidad y Equilibrado, M para Rendimiento, L para Ultrarrendimiento. J: "
@@ -6039,6 +6074,11 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "il punto in cui compaiono i fili d'erba: arrivano la radice quadrata del valore più "
                                  "lontano (il doppio a 400 %), e valori alti disegnano più erba lontana, che costa "
                                  "tempo di CPU e GPU. Ha effetto al prossimo avvio.",
+    [UI_MENU_CLARITY] = "Nebbia e bagliore",
+    [UI_MENU_CLARITY_DESC] = "Riduce la nebbia in lontananza, dirada la foschia volumetrica e ammorbidisce il bagliore nel mondo aperto e nelle caverne. Ha effetto al prossimo avvio.",
+    [UI_MENU_CLARITY_SUBTLE] = "Leggero (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Bilanciato (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Cristallino (5x)",
     [UI_MENU_DLSS_PRESET] = "Modello DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Quale modello DLSS viene usato. Automatico segue il consiglio di NVIDIA per ogni "
                                  "modalità: K per DLAA, Qualità e Bilanciata, M per Prestazioni, L per Ultra "
@@ -7003,6 +7043,11 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "grassprieten verschijnen: ze reiken de wortel van de waarde verder (twee keer zo ver "
                                  "bij 400 %), en hoge waarden tekenen meer ver gras, wat CPU- en GPU-tijd kost. Werkt "
                                  "bij de volgende start.",
+    [UI_MENU_CLARITY] = "Mist en gloed",
+    [UI_MENU_CLARITY_DESC] = "Vermindert de afstandsmist, maakt de volumetrische nevel dunner en verzacht de gloed in de open wereld en grotten. Geldt bij de volgende start.",
+    [UI_MENU_CLARITY_SUBTLE] = "Subtiel (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Gebalanceerd (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Kristalhelder (5x)",
     [UI_MENU_DLSS_PRESET] = "DLSS-model",
     [UI_MENU_DLSS_PRESET_DESC] = "Welk DLSS-model draait. Automatisch volgt het advies van NVIDIA per modus: K voor "
                                  "DLAA, Kwaliteit en Gebalanceerd, M voor Prestaties, L voor Ultraprestaties. J: iets "
@@ -7913,6 +7958,11 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "カメラの周りのどこまで草が生えるかです (ゲームでは 62.5 m)。高くすると草原の草がより遠くまで残り、目の前で生えてく"
                                  "ることがなくなります。低くすると描かれる草が減ります。ゲームのバージョン 1.4.3 では、草の葉が現れる位置も遠ざけます: "
                                  "葉が見える距離は設定値の平方根倍になり (400% で 2 倍)、高い値では遠くの草が多く描かれ、CPU と GPU の負荷が増えます。次回の起動時に反映されます。",
+    [UI_MENU_CLARITY] = "霧とブルーム",
+    [UI_MENU_CLARITY_DESC] = "距離フォグを弱め、ボリュームフォグを薄くし、オープンワールドと洞窟のブルームを柔らかくします。次回の起動時に適用されます。",
+    [UI_MENU_CLARITY_SUBTLE] = "弱め (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "標準 (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "クリア (5x)",
     [UI_MENU_DLSS_PRESET] = "DLSS モデル",
     [UI_MENU_DLSS_PRESET_DESC] = "どの DLSS モデルを使うかです。「自動」はモードごとの NVIDIA の推奨に従います: DLAA、クオリティ、バランスでは K、パフォーマンスでは "
                                  "M、ウルトラパフォーマンスでは L。J: 動くキャラクターの後ろの残像がやや少なく、ちらつきがやや多くなります。K: "
@@ -8713,6 +8763,11 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "카메라 주변 어디까지 풀이 자라는지입니다(게임: 62.5 m). 높이면 초원의 풀이 바로 앞에서 자라나지 않고 더 멀리까지 보이며, 낮추면 풀을 덜 "
                                  "그립니다. 게임 버전 1.4.3에서는 풀잎이 갑자기 나타나는 지점도 멀어집니다: 풀잎은 설정값의 제곱근 배만큼 멀리 보이며(400%에서 2배), "
                                  "값이 높으면 먼 풀을 더 많이 그려 CPU와 GPU 시간이 더 듭니다. 다음 실행 시 적용됩니다.",
+    [UI_MENU_CLARITY] = "안개와 블룸",
+    [UI_MENU_CLARITY_DESC] = "거리 안개를 줄이고 볼류메트릭 안개를 옅게 하며, 오픈 월드와 동굴의 블룸을 부드럽게 합니다. 다음 실행 때 적용됩니다.",
+    [UI_MENU_CLARITY_SUBTLE] = "약하게 (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "균형 (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "맑게 (5x)",
     [UI_MENU_DLSS_PRESET] = "DLSS 모델",
     [UI_MENU_DLSS_PRESET_DESC] = "어느 DLSS 모델을 실행할지입니다. '자동'은 모드별 NVIDIA 권장을 따릅니다: DLAA, 품질, 균형은 K, 성능은 M, 울트라 성능은 L. "
                                  "J: 움직이는 캐릭터 뒤의 잔상이 약간 적고 깜박임이 조금 많습니다. K: 모든 모드에서 가장 선명한 모델입니다. 즉시 적용됩니다.",
@@ -9500,6 +9555,11 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                                  "1.4.3, nó còn đẩy xa chỗ các ngọn cỏ hiện ra: ngọn cỏ vươn xa gấp căn bậc hai của "
                                  "giá trị (gấp đôi ở 400 %), và giá trị cao vẽ nhiều cỏ ở xa hơn, tốn thêm thời gian "
                                  "CPU và GPU. Có hiệu lực từ lần khởi động kế tiếp.",
+    [UI_MENU_CLARITY] = "Sương mù và ánh sáng",
+    [UI_MENU_CLARITY_DESC] = "Giảm sương mù khoảng cách, làm mỏng sương thể tích và dịu ánh sáng ở thế giới mở và hang động. Có hiệu lực ở lần khởi động sau.",
+    [UI_MENU_CLARITY_SUBTLE] = "Nhẹ (1.75x)",
+    [UI_MENU_CLARITY_BALANCED] = "Cân bằng (2.4x)",
+    [UI_MENU_CLARITY_CRYSTAL] = "Trong veo (5x)",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Model DLSS nào được chạy. Tự động theo khuyến nghị của NVIDIA cho từng chế độ: K cho DLAA, "
                                  "Chất lượng và Cân bằng, M cho Hiệu năng, L cho Siêu hiệu năng. J: bớt bóng mờ phía sau "
