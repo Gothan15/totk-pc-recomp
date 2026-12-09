@@ -720,6 +720,13 @@ static void row_grass_range(void) {
     opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 6, UI_MENU_GRASS_RANGE_DESC);
 }
 
+static void row_clarity(void) {
+    static const char *const vals[] = {"off", "subtle", "balanced", "crystal"};
+    const char *const names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_CLARITY_SUBTLE),
+                                 menu_text(UI_MENU_CLARITY_BALANCED), menu_text(UI_MENU_CLARITY_CRYSTAL)};
+    opt_choice_list("TOTK_CLARITY", UI_MENU_CLARITY, vals, names, 4, UI_MENU_CLARITY_DESC);
+}
+
 static void row_gpu(void) {
     const char *vals[MAX_GPUS + 1], *names[MAX_GPUS + 1];
     char idx[MAX_GPUS][4];
@@ -867,6 +874,7 @@ static void tab_screen(float scale) {
     }
     opt_slider("TOTK_AO_STRENGTH", UI_MENU_AO_STRENGTH, 0, 300, UI_MENU_AO_STRENGTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_AO_RADIUS", UI_MENU_AO_RADIUS, 25, 300, UI_MENU_AO_RADIUS_DESC, 5, "%.0f %%");
+    row_clarity();
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines
         static const UiTextId dlss[] = {UI_MENU_DLSS_DLAA, UI_MENU_DLSS_QUALITY, UI_MENU_DLSS_BALANCED,

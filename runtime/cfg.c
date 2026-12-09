@@ -97,6 +97,7 @@ static const char *const known[] = {
     "BIND_ZL",
     "BIND_ZR",
     "BLOCK_VIEWS_3D",
+    "CLARITY",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
     "COLOR_BRIGHTNESS",
@@ -519,6 +520,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
     {"PCSS", "display"},
+    {"CLARITY", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
     {"MODS_DISABLED", "mods"},
@@ -735,6 +737,7 @@ static const CfgMeta metas[] = {
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
+    {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     // Game
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},
     {"FPS60", "1", "0|1", LIVE},
