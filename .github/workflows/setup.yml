@@ -74,6 +74,24 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path generated/v143 | Out-Null
           Copy-Item ci/layout-v143/layout.json, ci/layout-v143/layout.h -Destination generated/v143
+            # Vulkan por software para la autocomprobacion final: make_release.py
+      # ejecuta el instalador y su chequeo del anfitrion exige un dispositivo
+      # Vulkan; el runner no tiene GPU. Mesa lavapipe (la compilacion MSVC de
+      # mesa-dist-win) se registra como ICD en el registro de Windows: por
+      # variable de entorno no sirve, porque make_release.py limpia el
+      # entorno antes de lanzar el instalador.
+      - name: Software Vulkan device (lavapipe)
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod "https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest"
+          $asset = $rel.assets | Where-Object { $_.name -like "*-release-msvc.7z" } | Select-Object -First 1
+          if (-not $asset) { throw "mesa-dist-win: no msvc asset in $($rel.tag_name)" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\mesa.7z"
+          7z x "$env:RUNNER_TEMP\mesa.7z" -o"$env:RUNNER_TEMP\mesa" -y | Out-Null
+          New-Item -ItemType Directory -Force -Path C:\mesa-lvp | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\mesa\x64\lvp_icd.x86_64.json" -Destination C:\mesa-lvp
+          Copy-Item "$env:RUNNER_TEMP\mesa\x64\vulkan_lvp.dll" -Destination C:\mesa-lvp
+          reg add "HKLM\SOFTWARE\Khronos\Vulkan\Drivers" /v "C:\mesa-lvp\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
       # Monta la carpeta de release con las descargas fijadas por hash (python, llvm-mingw, SDL3,
       # ninja) y compila la libreria del runtime y el lanzador con ese llvm. Sin datos del juego:
       # el paquete es el kit de instalacion, igual que la release oficial.
