@@ -370,6 +370,11 @@
 # reflections fade toward the picture's edges. Changes while the game runs take effect at once.
 # water_reflections = off
 # surface_reflections = off
+# Screen-space light shafts (god rays) from the sun or the moon, drawn at the same point as the reflections: off,
+# light or strong. A radial gather toward the light's screen position over the bright sky, cut by silhouettes and
+# by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
+# fog is untouched. Changes while the game runs take effect at once.
+# god_rays = off
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

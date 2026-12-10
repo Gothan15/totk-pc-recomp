@@ -190,6 +190,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                          "Applies at once.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
     [UI_MENU_REFLECTIONS_OFF] = "Off",
+    [UI_MENU_GOD_RAYS] = "Light shafts",
+    [UI_MENU_GOD_RAYS_DESC] = "Shafts of light from the sun or the moon: a radial gather over the bright sky, cut by "
+                              "silhouettes and by the game's own sun visibility, added over the lit scene. Not "
+                              "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.",
+    [UI_MENU_GOD_RAYS_LIGHT] = "Light", [UI_MENU_GOD_RAYS_STRONG] = "Strong",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -5259,6 +5264,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
+    [UI_MENU_GOD_RAYS] = "Haces de luz",
+    [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.",
+    [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
     [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
