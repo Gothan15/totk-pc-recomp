@@ -586,6 +586,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "game runs. discord_app_id and discord_image in totk.ini choose the application.",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
+    [UI_MENU_GROUP_FRAME] = "Frame rate",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
     [UI_MENU_GROUP_TEXMEM] = "Textures and memory", [UI_MENU_GROUP_FIXES] = "Render fixes",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Diagnostics",
@@ -5791,6 +5792,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "la aplicación.",
     [UI_MENU_ADV_WARNING] = "Estos ajustes son para pruebas y resolución de problemas. Cámbialos solo si sabes por "
                             "qué.",
+    [UI_MENU_GROUP_FRAME] = "Fotogramas",
     [UI_MENU_GROUP_SCHED] = "Planificación",
     [UI_MENU_GROUP_SHADERS] = "Shaders y pipelines",
     [UI_MENU_GROUP_TEXMEM] = "Texturas y memoria",
