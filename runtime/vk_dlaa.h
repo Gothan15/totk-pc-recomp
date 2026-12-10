@@ -28,6 +28,7 @@ int vk_dlaa_resolving(void);
 // frame (vk_dlaa_frame).
 typedef struct VkExec VkExec;
 typedef struct VkExecJob VkExecJob;
+typedef struct VkExecTarget VkExecTarget;
 void vk_dlaa_pass(VkExec *ex);
 // The same decision for a chunked replay's scan, in replay order: 1 with the record due before this pass (j), which
 // vk_dlaa_exec makes on the chunk that holds the op (vk_exec.c run_job).
