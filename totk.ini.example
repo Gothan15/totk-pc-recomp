@@ -370,11 +370,6 @@
 # reflections fade toward the picture's edges. Changes while the game runs take effect at once.
 # water_reflections = off
 # surface_reflections = off
-# Screen-space light shafts (god rays) from the sun or the moon, drawn at the same point as the reflections: off,
-# light or strong. A radial gather toward the light's screen position over the bright sky, cut by silhouettes and
-# by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
-# fog is untouched. Changes while the game runs take effect at once.
-# god_rays = off
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated
@@ -383,10 +378,6 @@
 # Clearer air: off (the game's own fog and bloom), subtle (1.75x fog distance), balanced (2.4x) or crystal (5x).
 # Fog fades further away, the volumetric haze thins and bloom softens; caves get gentler values. Read at start.
 # clarity = off
-# Darker nights: off, light (0.7x) or strong (0.45x) brightness in the open world's night palettes: their light,
-# fog and cloud colours and intensities, as palette mods write them. Scripted palettes (cutscenes and events) keep
-# their authored look. Read at start.
-# dark_nights = off
 
 # The temporal upscaler for the 3D scene: off (the game's own scaling and FXAA), dlss (NVIDIA DLSS, on NVIDIA RTX GPUs
 # with the DLSS model from NVIDIA's DLSS SDK next to the executable: Windows nvngx_dlss.dll next to totk.exe; Linux
@@ -443,9 +434,9 @@
 # Anti-Lag 2 (VK_AMD_anti_lag: Mesa RADV, AMD's Windows driver) on a GPU without Reflex. On a GPU with neither the
 # setting does nothing. Frames are held to the frame limit the pacer uses. Read at start.
 # reflex = off
-# Anti-aliasing after the post effects: off, fxaa (the game's own FXAA) or smaa (SMAA 1x in its place, sharper on fine
-# detail). With an upscaler on, the game's FXAA stands. Changes while the game runs take effect at once.
-# fxaa = fxaa
+# The game's own FXAA after the post effects; with DLAA on it is not needed. Changes while the game runs take effect at
+# once.
+# fxaa = 1
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your

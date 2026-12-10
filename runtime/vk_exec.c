@@ -28,7 +28,6 @@
 #include "vk.h"
 #include "vk_dlaa.h"
 #include "vk_exec.h"
-#include "vk_smaa.h"
 
 #define WEAK __attribute__((weak))
 #define CALL_DEPTH 8
@@ -1157,7 +1156,7 @@ static int state_op(VkExec *ex, uint32_t op, const void *a) {
     return 1;
 }
 
-// A record the scan planned for this point (vk_contact_plan, vk_dlaa_plan, vk_dlaa_hud_plan, vk_smaa_plan): recorded before the op
+// A record the scan planned for this point (vk_contact_plan, vk_dlaa_plan, vk_dlaa_hud_plan): recorded before the op
 // that triggers it, the draw's pass begun after it as in prepare_draw. The records share their module's pipelines and
 // state, so they go in the scan's order; chunks are taken in order, so the chunk of an earlier record is being recorded or done. DLSS's
 // evaluation reads what the scene's draws noted on the chunks before it (the camera block, the jitter used, the
@@ -1176,9 +1175,7 @@ static void run_job(VkExec *ex) {
     if (j.kind == VK_JOB_DLSS) chunks_wait(j.chunk);
     while (__atomic_load_n(&job_turn, __ATOMIC_ACQUIRE) != turn) plat_yield();
     vk_exec_pass_end(ex);
-    if (j.kind == VK_JOB_SMAA) {
-        vk_smaa_exec(ex, &j);
-    } else if (j.kind != VK_JOB_CONTACT) {
+    if (j.kind != VK_JOB_CONTACT) {
         vk_dlaa_exec(ex, &j);
     } else {
         // The scan resolved the scene, its depth and the lighting target without creating entries (vk_texture_revive):
@@ -1756,7 +1753,6 @@ static void scan_draw(VkExec *s, uint32_t op, const void *a, const op_hdr *h) {
     scan_pass(s, h);
     VkExecJob j;
     if (vk_dlaa_fg_on && vk_dlaa_hud_plan(s, &j)) scan_job(s, &j, h);
-    if (vk_smaa_plan(s, &j)) scan_job(s, &j, h);
     vk_dlaa_scan_draw(s);
 }
 
