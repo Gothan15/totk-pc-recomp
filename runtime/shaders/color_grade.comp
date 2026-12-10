@@ -3,41 +3,32 @@
 // image the FSR 1 pass or the blit then scales to the window. Brightness, contrast around mid-grey, saturation against
 // Rec. 709 luma, then a power curve: the order and ranges of STS78721's colour profiles (issue #136).
 //
-// Fork addition (grade mode 1, COLOR_PRESET = awakened): before the four adjustments the pass runs the colour chain of
+// Fork addition (grade mode, COLOR_PRESET = awakened): before the four adjustments the pass runs the colour chain of
 // the Awakened ReShade preset with its values baked in, in the preset's own order: Technicolor2, Tonemap and
 // LiftGammaGain (the three from SweetFX by CeeJay.dk, ported formula for formula), and after the adjustments the
 // preset's vignette and a dither that stands in for its Deband. The spatial effects of the preset (SSDO, Clarity,
 // sharpening) are not part of this pass. The chain runs on the same single dispatch, so the profile costs what the
 // plain adjustment costs.
-//
-// Fork addition (grade mode 2, COLOR_PRESET = naturalfrio): the BotW Awakened-lite 0.9 preset with the Natural Frio
-// values, ported effect for effect in the preset's own order: Deband, Technicolor2, Clarity, Tonemap, LiftGammaGain
-// and Vignette. Deband (by Niklas Haas, ReShade port by JPulowski) and Clarity (by Ioxa) are spatial, so this mode
-// runs in two stages around the blur cascade of runtime/shaders/color_blur.comp: stage 1 writes Deband and
-// Technicolor2 to an intermediate image, the cascade blurs that image's luma, and stage 2 (this shader, binding 2 =
-// the blurred luma) applies Clarity and the rest of the chain. The four adjustments sit between LiftGammaGain and
-// the vignette, as in grade mode 1; at the preset's own values they are the identity, so the tone is the preset's.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
-layout(binding = 2) uniform sampler2D blursrc;   // grade mode 2, stage 2: the blurred luma (r16f, quarter size)
 layout(push_constant) uniform P {
     ivec2 offset;   // the crop rectangle's corner in src
     ivec2 size;     // its size, the size of dst
     vec4 adj;       // brightness (added), contrast, saturation, gamma (exponent)
-    int grade;      // 1: run the Awakened chain around the adjustments; 2: run the Natural Frio chain
-    int stage;      // grade mode 2 only: 1 = Deband + Technicolor2 into the intermediate, 2 = the rest from it
+    int grade;      // 1: run the Awakened chain around the adjustments
 } pc;
 
-// SweetFX Technicolor2 (Strength and Brightness are the same in both presets that use it here).
-vec3 technicolor2(vec3 c, vec3 color_strength, float saturation) {
+// SweetFX Technicolor2 with the preset's values (Strength 0.812, ColorStrength below, Brightness 0.5,
+// Saturation 0.704).
+vec3 technicolor2(vec3 c) {
     c = clamp(c, 0.0, 1.0);
     vec3 temp = 1.0 - c;
     vec3 target = temp.grg;
     vec3 target2 = temp.bbr;
     vec3 temp2 = c * target;
     temp2 *= target2;
-    temp = temp2 * color_strength;
+    temp = temp2 * vec3(0.094118, 0.007843, 0.184314);
     temp2 *= 0.5;
     target = temp.grg;
     target2 = temp.bbr;
@@ -45,12 +36,13 @@ vec3 technicolor2(vec3 c, vec3 color_strength, float saturation) {
     temp += temp2;
     temp2 = temp - target2;
     c = mix(c, temp2, 0.812);
-    c = mix(vec3(dot(c, vec3(0.333))), c, saturation);
+    c = mix(vec3(dot(c, vec3(0.333))), c, 0.704);
     return c;
 }
 
-// SweetFX Tonemap. The presets' Defog is 0, so the defog term is just the clamp it applies.
-vec3 sweetfx_tonemap(vec3 c, float saturation) {
+// SweetFX Tonemap with the preset's values (Exposure 0.064, Gamma 1.174, Bleach 0.035, Saturation 0.132). The
+// preset's Defog is 0, so the defog term is just the clamp it applies.
+vec3 sweetfx_tonemap(vec3 c) {
     c = clamp(c, 0.0, 1.0);
     c *= pow(2.0, 0.064);
     c = pow(c, vec3(1.174));
@@ -63,21 +55,21 @@ vec3 sweetfx_tonemap(vec3 c, float saturation) {
     vec3 mixRGB = A2 * newColor;
     c += (1.0 - A2) * mixRGB;
     vec3 diffcolor = c - vec3(dot(c, vec3(1.0 / 3.0)));
-    c = (c + diffcolor * saturation) / (1.0 + diffcolor * saturation);
+    c = (c + diffcolor * 0.132) / (1.0 + diffcolor * 0.132);
     return c;
 }
 
-// SweetFX LiftGammaGain.
-vec3 lift_gamma_gain(vec3 c, vec3 lift, vec3 gamma, vec3 gain) {
-    c = c * (1.5 - 0.5 * lift) + 0.5 * lift - 0.5;
+// SweetFX LiftGammaGain with the preset's values (Lift 0.978, Gamma below, Gain below).
+vec3 lift_gamma_gain(vec3 c) {
+    c = c * (1.5 - 0.5 * vec3(0.978)) + 0.5 * vec3(0.978) - 0.5;
     c = clamp(c, 0.0, 1.0);
-    c *= gain;
-    c = pow(abs(c), 1.0 / gamma);
+    c *= vec3(0.992, 1.0, 1.0);
+    c = pow(abs(c), 1.0 / vec3(0.982, 0.972, 0.978));
     return clamp(c, 0.0, 1.0);
 }
 
-// SweetFX Vignette, type 0 (Amount -1.024, Radius 1.62, Slope 4, Ratio 0.152, centre 0.5, 0.5: the values of both
-// presets that use it here). The x distance is scaled by width / height, as the original scales it by
+// SweetFX Vignette, type 0, with the preset's values (Amount -1.024, Radius 1.62, Slope 4, Ratio 0.152,
+// centre 0.5, 0.5). The x distance is scaled by width / height, as the original scales it by
 // BUFFER_RCP_HEIGHT / BUFFER_RCP_WIDTH.
 vec3 vignette(vec3 c, ivec2 p) {
     vec2 d = (vec2(p) + 0.5) / vec2(pc.size) - 0.5;
@@ -87,116 +79,14 @@ vec3 vignette(vec3 c, ivec2 p) {
     return c * (1.0 + pow(dist, 4.0 * 0.5) * -1.024001);
 }
 
-// Deband (haasn's algorithm, ReShade version 3 by JPulowski) with the Natural Frio preset's values: 2 iterations,
-// range 24, standard-deviation threshold 0.007, Weber threshold 0.040, both analyses on, depth detection off (the
-// preset's banding depth is inert with it off). ReShade seeds the per-pixel angle with a per-frame random uniform;
-// here the seed is fixed (the m.z term is 1.0), which keeps the port's picture still between frames. The distance
-// loop of the original recomputes the sample distance per iteration and only the last one is used; that is kept.
-float deband_permute(float x) { return mod((34.0 * x + 1.0) * x, 289.0); }
-
-vec3 deband(vec3 ori, ivec2 p) {
-    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
-    vec3 m = vec3(uv + 1.0, 1.0);
-    float h = deband_permute(deband_permute(deband_permute(m.x) + m.y) + m.z);
-    float dir = fract(deband_permute(h) / 41.0) * 6.2831853;
-    vec2 o = vec2(cos(dir), sin(dir));
-    vec2 pt = vec2(0.0);
-    for (int i = 1; i <= 2; ++i) {
-        float dist = fract(h / 41.0) * 24.0 * float(i);
-        pt = dist / vec2(pc.size);
-        h = deband_permute(h);
-    }
-    vec3 ref[4];
-    ref[0] = texture(src, uv + pt * o).rgb;
-    ref[1] = texture(src, uv - pt * o).rgb;
-    ref[2] = texture(src, uv + pt * vec2(-o.y, o.x)).rgb;
-    ref[3] = texture(src, uv + pt * vec2(o.y, -o.x)).rgb;
-    vec3 mean = (ori + ref[0] + ref[1] + ref[2] + ref[3]) * 0.2;
-    vec3 k = abs(ori - mean);
-    for (int j = 0; j < 4; ++j) k += abs(ref[j] - mean);
-    k = k * 0.2 / max(mean, vec3(1e-6));
-    vec3 sd = vec3(0.0);
-    for (int j = 0; j < 4; ++j) sd += pow(ref[j] - ori, vec3(2.0));
-    sd = sqrt(sd * 0.25);
-    // the original's map is per channel: Weber (k <= 0.040 * iterations) and standard deviation
-    // (sd <= 0.007 * iterations) both have to pass, per channel
-    bvec3 banding = bvec3(k.x <= 0.080 && sd.x <= 0.014, k.y <= 0.080 && sd.y <= 0.014, k.z <= 0.080 && sd.z <= 0.014);
-    vec3 blurred = (ref[0] + ref[1] + ref[2] + ref[3]) * 0.25;
-    float grid_position = fract(dot(uv, (vec2(pc.size) * vec2(1.0 / 16.0, 10.0 / 36.0)) + 0.25));
-    float dither_shift = 0.25 * (1.0 / 255.0);
-    vec3 dither_shift_rgb = vec3(dither_shift, -dither_shift, dither_shift);
-    dither_shift_rgb = mix(2.0 * dither_shift_rgb, -2.0 * dither_shift_rgb, grid_position);
-    return mix(ori, blurred + dither_shift_rgb, vec3(banding));
-}
-
-// Clarity (by Ioxa, version 1.5) with the Natural Frio preset's values: radius 3, offset 2, hard light blend,
-// strength 0.345, dark intensity 0.4, light intensity 0, blend-if dark 67 and light 205. The blurred luma comes
-// from the cascade (runtime/shaders/color_blur.comp); what is left here is its last vertical blur, sampled off the
-// quarter-size texture with the original's offsets (in full-size pixels, times the offset of 2), and the blend.
-// The luma weights are the original's (they sum to 1). A black pixel has no chroma to keep; the original divides
-// by its luma regardless, here it is guarded.
-float clarity_blurred_luma(ivec2 p) {
-    const float offs[15] = {0.0, 1.4953705027, 3.4891992113, 5.4830312105, 7.4768683759, 9.4707125766, 11.4645656736,
-                            13.4584295168, 15.4523059431, 17.4461967743, 19.4401038149, 21.43402885, 23.4279736431,
-                            25.4219399344, 27.4159294386};
-    const float wts[15] = {0.0443266667, 0.0872994708, 0.0820892038, 0.0734818355, 0.0626171681, 0.0507956191,
-                           0.0392263968, 0.0288369812, 0.0201808877, 0.0134446557, 0.0085266392, 0.0051478359,
-                           0.0029586248, 0.0016187257, 0.0008430913};
-    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
-    float step = 2.0 / float(pc.size.y);
-    float color = texture(blursrc, uv).r * wts[0];
-    for (int i = 1; i < 15; ++i) {
-        color += texture(blursrc, uv + vec2(0.0, offs[i] * step)).r * wts[i];
-        color += texture(blursrc, uv - vec2(0.0, offs[i] * step)).r * wts[i];
-    }
-    return color;
-}
-
-vec3 clarity(vec3 orig, float blurred) {
-    float luma = dot(orig, vec3(0.32786885, 0.655737705, 0.0163934436));
-    vec3 chroma = luma > 0.0 ? orig / luma : vec3(1.0);
-    float sharp = 1.0 - blurred;
-    sharp = (luma + sharp) * 0.5;
-    float sharp_min = smoothstep(0.0, 1.0, sharp);
-    float sharp_max = sharp_min;
-    sharp_min = mix(sharp, sharp_min, 0.4);
-    sharp_max = mix(sharp, sharp_max, 0.0);
-    sharp = mix(sharp_min, sharp_max, step(0.5, sharp));
-    // hard light, the preset's blend mode 2
-    sharp = mix(2.0 * luma * sharp, 1.0 - 2.0 * (1.0 - luma) * (1.0 - sharp), step(0.5, sharp));
-    const float bd = 67.0 / 255.0 + 0.0001, bl = 205.0 / 255.0 - 0.0001;
-    float mixv = dot(orig, vec3(1.0 / 3.0));
-    float mask = smoothstep(bd - bd * 0.2, bd + bd * 0.2, mixv);
-    mask = mix(mask, 0.0, smoothstep(bl - bl * 0.2, bl + bl * 0.2, mixv));
-    sharp = mix(luma, sharp, mask);
-    vec3 c = vec3(mix(luma, sharp, 0.345));
-    c *= chroma;
-    return clamp(c, 0.0, 1.0);
-}
-
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
     vec3 c = texelFetch(src, p + pc.offset, 0).rgb;
-    if (pc.grade == 2 && pc.stage == 1) {
-        // Natural Frio, first half: Deband, then Technicolor2 with the preset's ColorStrength and Saturation.
-        c = deband(c, p);
-        c = technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
-        imageStore(dst, p, vec4(c, 1.0));
-        return;
-    }
-    if (pc.grade == 2 && pc.stage == 2) {
-        // Natural Frio, second half: Clarity over the blurred luma, then Tonemap (Saturation -0.05) and
-        // LiftGammaGain with the preset's values, the four adjustments, and the vignette.
-        c = clarity(c, clarity_blurred_luma(p));
-        c = sweetfx_tonemap(c, -0.05);
-        c = lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995), vec3(0.985, 1.0, 1.045));
-    }
     if (pc.grade == 1) {
-        // the Awakened preset's values
-        c = technicolor2(c, vec3(0.094118, 0.007843, 0.184314), 0.704);
-        c = sweetfx_tonemap(c, 0.132);
-        c = lift_gamma_gain(c, vec3(0.978), vec3(0.982, 0.972, 0.978), vec3(0.992, 1.0, 1.0));
+        c = technicolor2(c);
+        c = sweetfx_tonemap(c);
+        c = lift_gamma_gain(c);
     }
     c += pc.adj.x;
     c = (c - 0.5) * pc.adj.y + 0.5;
@@ -210,6 +100,5 @@ void main() {
         h = (h >> 13) ^ h;
         c += (float(h & 0xffu) / 255.0 - 0.5) / 255.0;
     }
-    if (pc.grade == 2) c = vignette(c, p);
     imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
 }

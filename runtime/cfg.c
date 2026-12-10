@@ -111,7 +111,6 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
-    "DARK_NIGHTS",
     "DEMOTE",
     "DESC_TEMPLATE",
     "DESWIZZLE",
@@ -195,7 +194,6 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
-    "GOD_RAYS",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
@@ -529,11 +527,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"RESHADE_DEPTH", "display"},
     {"WATER_PHYSICS", "display"},
     {"WATER_REFLECTIONS", "display"},
-    {"GOD_RAYS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
-    {"DARK_NIGHTS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
     {"MODS_DISABLED", "mods"},
@@ -720,7 +716,7 @@ static const CfgMeta metas[] = {
     {"DLAA_EFFECTS_AFTER", "0", "0|1", LIVE},
     {"DLSS_CHAR_MASK", "65", "0|35|65|100", LIVE},
     {"REFLEX", "off", "off|auto|on|boost", RESTART},
-    {"FXAA", "fxaa", "off|fxaa|smaa", LIVE},
+    {"FXAA", "1", "0|1", LIVE},
     {"LOD_STEADY", "0", "0|1", RESTART},   // sets steady
     {"ASPECT", "fit", "fit|stretch", LIVE},
     {"MOVIE_ASPECT", "keep", "keep|stretch", LIVE},
@@ -728,7 +724,7 @@ static const CfgMeta metas[] = {
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
-    {"COLOR_PRESET", "default", "default|vivid|clarity|custom|awakened|naturalfrio", LIVE},
+    {"COLOR_PRESET", "default", "default|vivid|clarity|custom|awakened", LIVE},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},
     {"COLOR_CONTRAST", "100", "70..150", LIVE},
     {"COLOR_SATURATION", "100", "50..200", LIVE},
@@ -747,7 +743,6 @@ static const CfgMeta metas[] = {
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
-    {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
@@ -755,7 +750,6 @@ static const CfgMeta metas[] = {
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
-    {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
