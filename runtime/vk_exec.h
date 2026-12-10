@@ -68,8 +68,9 @@ typedef struct {
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
 // decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
 // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), or frame generation's copy of the picture before the HUD (vk_dlaa.c:
-// vk_dlaa_hud_plan, vk_dlaa_exec). The chunk that holds the op records it.
-enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD };
+// vk_dlaa_hud_plan, vk_dlaa_exec), or SMAA's passes over the scene in the game's FXAA's place (vk_smaa.c:
+// vk_smaa_plan, vk_smaa_exec). The chunk that holds the op records it.
+enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SMAA };
 enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO };
 typedef struct {
     int mode;
@@ -366,6 +367,9 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j);
 // vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
 // projection in pc[0..2]). Nothing when both settings are off.
 void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
+// vk_godrays.c: the light shafts, recorded by vk_contact_exec after the reflections from the same job (scene, depth,
+// the sun target and the projection and light direction in pc[0..6]). Nothing when the setting is off.
+void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);
