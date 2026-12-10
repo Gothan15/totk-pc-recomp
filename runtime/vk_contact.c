@@ -56,6 +56,7 @@
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "vk_exec.h"
+#include "vk_fx_times.h"
 
 static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO"};
 static const char *const ao_qualities[] = {"low", "medium", "high", "ultra"};
@@ -665,6 +666,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
                                                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
                                  : VK_NULL_HANDLE;
+    VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_CONTACT);
     // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_exec.c barrier_to): the
     // G-buffer's linear depth and scene colour are such images once a draw sampled them in their own pass, and the march
     // binds them in GENERAL. A memory barrier alone left them in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT.
@@ -705,6 +707,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     vkCmdDispatch(cb, (j->scene.width + 7) / 8, (j->scene.height + 7) / 8, 1);
     vk_texture_storage_written(j->scene.img);   // the march wrote the scene colour: a fence write-back snapshot made before is stale
     mem_barrier(cb);   // and what follows sees the darkened colour
+    vk_fx_times_end(cb, fx);
     ex->recorded += 6;
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }

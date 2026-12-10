@@ -25,6 +25,7 @@
 #include "vk.h"
 #include "vk_dlaa.h"
 #include "vk_exec.h"
+#include "vk_fx_times.h"
 #include "vk_rec.h"
 #include "ssr_spv.h"
 
@@ -234,6 +235,7 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
     VkImageView nv = vk_exec_target_view(nrm->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, nrm->base_layer, 1, 0);
     if (!dv || !cv || !nv) return;
+    VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_SSR);
     // A full barrier that also takes the G-buffer's images out of the feedback layout (vk_contact_exec says why).
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
@@ -272,6 +274,7 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
     // 4. the picture back into the game's scene colour
     blit(cb, k->out, 0, 0, w, h, scene->image, 0, scene->base_layer, w, h, VK_FILTER_NEAREST);
     vk_texture_storage_written(scene->img);   // as the contact march does: a fence write-back snapshot made before is stale
+    vk_fx_times_end(cb, fx);
     ex->recorded += 9 + 2 * (int)last;
     if (!S.runs++)
         rt_log("ssr: reflections on a %ux%u scene (projection %.3f %.3f, far %g)", w, h, pc[0], pc[1], pc[2]);

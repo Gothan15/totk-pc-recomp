@@ -29,6 +29,7 @@
 #include "ui/menu.h"
 #include "vk.h"
 #include "vk_fg.h"
+#include "vk_fx_times.h"
 
 #define FRAMES 2
 #define MAX_IMAGES 16
@@ -999,7 +1000,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     // Colour adjustment (TOTK_COLOR_*, vk_color.c), or on an HDR10 swapchain the PQ encode (vk_hdr.c; the adjustment is
     // for SDR): a copy of the crop takes the game image's place below
     VkImage graded = !general ? VK_NULL_HANDLE : g_sc_hdr ? vk_hdr_encode(cb, slot, src, fmt, rect)
-                                                         : vk_color_record(cb, slot, src, fmt, rect);
+                                                         : vk_color_record(cb, slot, src, fmt, rect, pair == 1);
     const int grect[4] = {0, 0, cw, ch};
     VkImage psrc = graded ? graded : src;
     VkFormat pfmt = graded ? VK_FORMAT_R16G16B16A16_SFLOAT : fmt;
@@ -1183,6 +1184,7 @@ void gfx_window_release_vk(void) {
         vk_contact_release();
         vk_ssr_release();
         vk_godrays_release();
+        vk_fx_times_release();   // the device is idle above: its last summary, then the query pool goes
         if (g_reflex_sem) {
             vkDestroySemaphore(c->device, g_reflex_sem, NULL);
             g_reflex_sem = VK_NULL_HANDLE;
