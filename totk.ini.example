@@ -378,6 +378,10 @@
 # Clearer air: off (the game's own fog and bloom), subtle (1.75x fog distance), balanced (2.4x) or crystal (5x).
 # Fog fades further away, the volumetric haze thins and bloom softens; caves get gentler values. Read at start.
 # clarity = off
+# Darker nights: off, light (0.7x) or strong (0.45x) brightness in the open world's night palettes: their light,
+# fog and cloud colours and intensities, as palette mods write them. Scripted palettes (cutscenes and events) keep
+# their authored look. Read at start.
+# dark_nights = off
 
 # The temporal upscaler for the 3D scene: off (the game's own scaling and FXAA), dlss (NVIDIA DLSS, on NVIDIA RTX GPUs
 # with the DLSS model from NVIDIA's DLSS SDK next to the executable: Windows nvngx_dlss.dll next to totk.exe; Linux

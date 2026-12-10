@@ -111,6 +111,7 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
+    "DARK_NIGHTS",
     "DEMOTE",
     "DESC_TEMPLATE",
     "DESWIZZLE",
@@ -530,6 +531,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
+    {"DARK_NIGHTS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
     {"MODS_DISABLED", "mods"},
@@ -750,6 +752,7 @@ static const CfgMeta metas[] = {
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
+    {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},

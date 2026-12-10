@@ -727,6 +727,13 @@ static void row_clarity(void) {
     opt_choice_list("TOTK_CLARITY", UI_MENU_CLARITY, vals, names, 4, UI_MENU_CLARITY_DESC);
 }
 
+static void row_dark_nights(void) {
+    static const char *const vals[] = {"off", "light", "strong"};
+    const char *const names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DARK_NIGHTS_LIGHT),
+                                 menu_text(UI_MENU_DARK_NIGHTS_STRONG)};
+    opt_choice_list("TOTK_DARK_NIGHTS", UI_MENU_DARK_NIGHTS, vals, names, 3, UI_MENU_DARK_NIGHTS_DESC);
+}
+
 static void row_gpu(void) {
     const char *vals[MAX_GPUS + 1], *names[MAX_GPUS + 1];
     char idx[MAX_GPUS][4];
@@ -875,6 +882,7 @@ static void tab_screen(float scale) {
     opt_slider("TOTK_AO_STRENGTH", UI_MENU_AO_STRENGTH, 0, 300, UI_MENU_AO_STRENGTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_AO_RADIUS", UI_MENU_AO_RADIUS, 25, 300, UI_MENU_AO_RADIUS_DESC, 5, "%.0f %%");
     row_clarity();
+    row_dark_nights();
     if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines
