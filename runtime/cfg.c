@@ -182,6 +182,7 @@ static const char *const known[] = {
     "FSR_SHARPNESS",
     "FULLSCREEN",
     "FXAA",
+    "FX_TIMES",
     "GAMEPLAY_DISTANCE_SENSITIVITY",
     "GAMEPLAY_ITEM_AD",
     "GAMEPLAY_ITEM_SENSITIVITY",

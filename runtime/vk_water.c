@@ -7,6 +7,7 @@
 #include "host.h"
 #include "vk.h"
 #include "vk_exec.h"
+#include "vk_fx_times.h"
 #include "vk_rec.h"
 #include "water_surface_spv.h"
 #include "water_field.h"
@@ -274,6 +275,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     if (!valid) return;
     struct WaveFrame *frame = wave_frame(j, world_us);
     if (!frame) return;
+    VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_WATER);
     // A full barrier that also takes the G-buffer's images out of the feedback layout (vk_contact_exec says why).
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
@@ -323,6 +325,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     // Publish the shaded surface and its matching depth to subsequent passes.
     blit(cb, k->out, 0, 0, w, h, scene->image, 0, scene->base_layer, w, h, VK_FILTER_NEAREST);
     vk_texture_storage_written(scene->img);   // as the contact march does: a fence write-back snapshot made before is stale
+    vk_fx_times_end(cb, fx);
     ex->recorded += 9;
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }

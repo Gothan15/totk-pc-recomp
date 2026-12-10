@@ -27,6 +27,7 @@
 #include "color_blur_spv.h"
 #include "color_grade_spv.h"
 #include "host.h"
+#include "vk_fx_times.h"
 
 #define SLOTS 8
 
@@ -255,7 +256,7 @@ static void record_blur(VkCommandBuffer cb, VkImageView src_view, const CImg *ou
     vkCmdDispatch(cb, (out->w + 7) / 8, (out->h + 7) / 8, 1);
 }
 
-VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4]) {
+VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated) {
     if (!adjusting()) return VK_NULL_HANDLE;
     VkCtx *c = vk_ctx();
     if (!C.tried) init(c);
@@ -269,6 +270,16 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
         C.src_view[slot] = VK_NULL_HANDLE;
         return VK_NULL_HANDLE;
     }
+    uint32_t w = (uint32_t)crop[2], h = (uint32_t)crop[3];
+    if (C.grade == 2) {
+        uint32_t hw = w / 2 ? w / 2 : 1, hh = h / 2 ? h / 2 : 1, qw = w / 4 ? w / 4 : 1, qh = h / 4 ? h / 4 : 1;
+        if (!ensure_cimg(c, &C.mid, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
+            !ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
+            !ensure_cimg(c, &C.bb, hw, hh, VK_FORMAT_R16_SFLOAT) ||
+            !ensure_cimg(c, &C.bc, qw, qh, VK_FORMAT_R16_SFLOAT))
+            return VK_NULL_HANDLE;
+    }
+    VkFxTime fx = vk_fx_times_begin(cb, generated ? VK_FX_COLOR_GENERATED : VK_FX_COLOR_REAL);
     const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     // the game's writes to src are visible; last frame's reads of the output are done (UNDEFINED: its old content goes)
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -276,13 +287,6 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0);
     } else {
-        uint32_t w = (uint32_t)crop[2], h = (uint32_t)crop[3];
-        uint32_t hw = w / 2 ? w / 2 : 1, hh = h / 2 ? h / 2 : 1, qw = w / 4 ? w / 4 : 1, qh = h / 4 ? h / 4 : 1;
-        if (!ensure_cimg(c, &C.mid, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
-            !ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
-            !ensure_cimg(c, &C.bb, hw, hh, VK_FORMAT_R16_SFLOAT) ||
-            !ensure_cimg(c, &C.bc, qw, qh, VK_FORMAT_R16_SFLOAT))
-            return VK_NULL_HANDLE;
         // stage 1 into the intermediate, the cascade over its luma, stage 2 into the output
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1);
@@ -307,6 +311,7 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
     barrier(cb, C.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
             VK_ACCESS_2_MEMORY_READ_BIT);
+    vk_fx_times_end(cb, fx);
     return C.img;
 }
 

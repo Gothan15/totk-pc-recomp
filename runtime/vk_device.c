@@ -15,6 +15,7 @@
 #include "vk_fg.h"
 #include "vk_ffx.h"
 #include "vk_fsr3.h"
+#include "vk_fx_times.h"
 
 static VkCtx g_vk;
 static int g_ready;
@@ -521,6 +522,7 @@ static void destroy_all(void) {
     gfx_window_release_vk();
     if (g_vk.device) vkDeviceWaitIdle(g_vk.device);
     if (g_ready) vk_contact_release();
+    if (g_vk.device) vk_fx_times_release();   // already released with the window, unless that never started
     if (g_vk.device) vk_fg_release();
     if (g_vk.device) fsr3_release();
     if (g_vk.device) vk_ffx_release();
