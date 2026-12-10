@@ -320,6 +320,12 @@ int clarity_pack_build(const char *rel, int cave, const void *in, size_t n, cons
                                                            // malloc'd; 0 = off or cannot (logged)
 int clarity_patch_table(void *data, size_t n, int preset, int cave);   // a BYML v7 palette table; --probe-clarity
 int clarity_get_f32(const void *data, size_t n, const char *path, float *v);   // a float field of that table; probe
+// ---- dark nights (dark_nights.c): TOTK_DARK_NIGHTS
+int dark_nights_level(void);                               // 0 off, 1 light, 2 strong
+int dark_nights_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                           void **out, size_t *out_n);     // the EnvPalette pack with darker night palettes,
+                                                           // malloc'd; 0 = off or cannot (logged)
+int dark_nights_patch_table(void *data, size_t n, int level);   // a BYML v7 palette table; --probe-dark-nights
 // ---- game resolution (resolution.c): TOTK_OUTPUT_RES, TOTK_RENDER_SCALE
 uint64_t res_grass_heap_extra_kib(void);                   // TOTK_GRASS_RANGE: added to the HeapDef grass heap; 0 = none
 uint64_t res_grass_heap_extra_bytes(void);                 // the same, added to the application pool, 2 MiB steps
@@ -434,6 +440,7 @@ int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: fro
 // process exit code.
 int probe_cfg(void);                                       // cfg_probe.c
 int probe_clarity(void);                                   // clarity_probe.c
+int probe_dark_nights(void);                               // dark_nights_probe.c
 int probe_dpi(void);                                       // dpi_probe_win.c (Windows only)
 int probe_mods(void);                                      // mods_probe.c
 void discord_init(void);                                   // discord_rpc.c: the Rich Presence thread, game runs only

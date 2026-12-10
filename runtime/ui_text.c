@@ -204,6 +204,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CLARITY_SUBTLE] = "Subtle (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Balanced (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Crystal (5x)",
+    [UI_MENU_DARK_NIGHTS] = "Darker nights",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.",
+    [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
+    [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
                                  "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
@@ -5249,6 +5253,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
+    [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.",
+    [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
+    [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
                                  "para DLAA, Calidad y Equilibrado, M para Rendimiento, L para Ultrarrendimiento. J: "

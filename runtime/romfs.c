@@ -1103,6 +1103,32 @@ static void clarity_overlay(void) {
     free(dic);
 }
 
+// The open world's night palettes with TOTK_DARK_NIGHTS (dark_nights.c), after clarity's overlay, so the two
+// compose: the base is the pack as served by then (a mod's palette, or clarity's patch of it), else the RomFS
+// original; the dictionary is the RomFS's own.
+static void dark_nights_overlay(void) {
+    static const char keeps[] = "the nights keep the game's brightness";
+    const char *value = cfg_get("TOTK_DARK_NIGHTS");
+    if (!dark_nights_level()) {
+        if (value && *value && strcmp(value, "off"))
+            rt_log("dark nights: TOTK_DARK_NIGHTS=%s is not off, light or strong; the nights keep the game's brightness",
+                   value);
+        return;
+    }
+    Overlay *dic_base;
+    size_t dn;
+    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
+    if (!dic) return;
+    Overlay *base;
+    size_t n;
+    void *in = read_served(ENVPAL, &base, &n, keeps), *out = NULL;
+    size_t out_n = 0;
+    int ok = in && dark_nights_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
+    free(in);
+    if (ok) serve_generated(ENVPAL, base, out, out_n, "dark nights", "darker night palettes", keeps);
+    free(dic);
+}
+
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;
 // the one the settings asked for at start, the one overlay_init loaded (NULL: the game's own prompts) and why the first
 // did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu.cpp prompts_note).
@@ -1336,6 +1362,7 @@ static void overlay_init(void) {
     heapdef_overlay();
     camera_overlay();
     clarity_overlay();
+    dark_nights_overlay();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     for (size_t k = 1; k < noverlay; k++)   // overlay_contest left one per file; the generated ones replace in place
