@@ -56,7 +56,8 @@ int menu_cursor_dialogue(void);
 // A menu screen (not the ability wheel, a D-pad strip or the map) has the game's focus box, whichever device was used
 // last: input.c turns the scroll wheel into steps of its focus. 0 with the menu cursor off.
 int menu_cursor_menu(void);
-// A D-pad strip's screen (ShortCut_00) is open; it has no focus box while held. 0 with the menu cursor off.
+// A D-pad strip's screen (ShortCut_00) is open, or the chest's full-pouch strip (TreasureFullShortCut_00);
+// neither has a focus box. 0 with the menu cursor off.
 int menu_cursor_strip(void);
 // The Purah Pad's camera is open: its frame and pointer without the map the Scope has. 0 with the menu cursor off.
 int menu_cursor_camera(void);

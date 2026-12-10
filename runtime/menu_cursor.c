@@ -186,9 +186,11 @@ static void layout_name(uint64_t scr, char *out, size_t n) {
 // background (Weeping of the Empire's engine/runtime/totk_menu_cursor.cpp census tells them apart the same way).
 // The dialogue window (DIALOGUE_SCREEN) has no focus box either: the scan remembers its screen for dialogue_shown, and
 // the ability wheel's and the D-pad strips' screens for menu_cursor_shortcut.
-// A D-pad strip has no focus box either while it is held open: *strip is ShortCut_00 being open. *camera is the
-// Purah Pad's camera (the ability wheel's camera): the frame and its pointer CameraPointer_00 open without AppMap_00,
-// which the Scope has with them.
+// A D-pad strip has no focus box either while it is held open: *strip is ShortCut_00 being open, or the chest's
+// full-pouch strip (TreasureFullShortCut_00: the same slide list, opened by the chest's event instead of held,
+// its guide reading "Select [RS]"), which the wheel steps the same way. *camera is the Purah Pad's camera (the
+// ability wheel's camera): the frame and its pointer CameraPointer_00 open without AppMap_00, which the Scope
+// has with them.
 // TOTK_MENU_CURSOR_LOG=1 logs the open screens whenever the set changes.
 enum { SM_COUNT = 0x8, SM_SCREENS = 0x10 };
 #define DIALOGUE_SCREEN "MessageDialog_00"   // the box a character's lines and the game's messages are shown in
@@ -211,7 +213,7 @@ static int settings(void) {
 }
 
 #define DIALOGUE_GAP_MS 500                  // how long after the box closed a click is still the dialogue's
-static volatile uint64_t dialogue_scr, wheel_scr, strip_scr;
+static volatile uint64_t dialogue_scr, wheel_scr, strip_scr, treasure_scr;
 static int map_open(int *strip, int *camera) {
     uint64_t sm = screen_mgr();
     if (!sm) return 0;
@@ -235,6 +237,7 @@ static int map_open(int *strip, int *camera) {
         pointer |= !strcmp(nm, "CameraPointer_00");
         if (!strcmp(nm, "ShortCutMainItem_00")) __atomic_store_n(&wheel_scr, scr, __ATOMIC_RELAXED);
         if (!strcmp(nm, "ShortCut_00")) { *strip = 1; __atomic_store_n(&strip_scr, scr, __ATOMIC_RELAXED); }
+        if (!strcmp(nm, "TreasureFullShortCut_00")) { *strip = 1; __atomic_store_n(&treasure_scr, scr, __ATOMIC_RELAXED); }
         if (!verbose) continue;
         for (const char *c = nm; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
         if (len < sizeof list - 64) len += (size_t)snprintf(list + len, sizeof list - len, "%s%s", len ? " " : "", nm);
@@ -353,8 +356,8 @@ static void move_focus(const Focus *f, uint64_t node) {
 // Screens with a focus box that are gameplay, not menus: the L ability wheel, the D-pad strips, Autobuild's list, the
 // Purah Pad's camera and the map (the stick moves its own cursor there)
 static int gameplay_screen(const char *nm) {
-    static const char *const names[] = {"ShortCutMainItem_00", "ShortCut_00", "AutoBuilder_00", "CameraPointer_00",
-                                        "AppMap_00"};
+    static const char *const names[] = {"ShortCutMainItem_00", "ShortCut_00", "TreasureFullShortCut_00",
+                                        "AutoBuilder_00", "CameraPointer_00", "AppMap_00"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
         if (!strcmp(nm, names[i])) return 1;
     return 0;
@@ -532,8 +535,8 @@ void menu_cursor_poll(uint64_t *buttons) {
     }
 }
 
-// The open screens once, for an open ability wheel or D-pad strip: each one found is cached for screen_cached_open.
-// 1: one of them is open.
+// The open screens once, for an open ability wheel, D-pad strip or the chest's strip: each one found is cached
+// for screen_cached_open. 1: one of them is open.
 static int scan_shortcut_screens(void) {
     uint64_t sm = screen_mgr();
     if (!sm) return 0;
@@ -548,25 +551,31 @@ static int scan_shortcut_screens(void) {
         layout_name(scr, nm, sizeof nm);
         if (!strcmp(nm, "ShortCutMainItem_00")) { __atomic_store_n(&wheel_scr, scr, __ATOMIC_RELAXED); found = 1; }
         else if (!strcmp(nm, "ShortCut_00")) { __atomic_store_n(&strip_scr, scr, __ATOMIC_RELAXED); found = 1; }
+        else if (!strcmp(nm, "TreasureFullShortCut_00")) { __atomic_store_n(&treasure_scr, scr, __ATOMIC_RELAXED); found = 1; }
     }
     return found;
 }
-// The L ability wheel or a D-pad strip (materials, weapons, shields, bows) is open: 1 / 0, -1 with the menu cursor off
-// (the screens are not read). input.c asks while L or the D-pad is held, before it gives the mouse to their selectors:
+// The L ability wheel, a D-pad strip (materials, weapons, shields, bows) or the chest's full-pouch strip is open:
+// 1 / 0, -1 with the menu cursor off (the screens are not read). input.c asks while L or the D-pad is held,
+// before it gives the mouse to their selectors:
 // L also soothes the horse and turns menu tabs, the D-pad does other things too.
 int menu_cursor_shortcut(void) {
     if (!enabled()) return -1;
     Focus f = focus_now();
     char nm[48] = "";
     if (f.screen) layout_name(f.screen, nm, sizeof nm);
-    if (f.screen && (!strcmp(nm, "ShortCutMainItem_00") || !strcmp(nm, "ShortCut_00"))) return 1;
-    // On 1.4.3 the wheel (ShortCutMainItem_00) and the strips (ShortCut_00) open without the focus box, so their
-    // screens are read directly: the cached ones first, and while one of the two was never found (or was forgotten),
-    // a scan of the open screens at most every 20 ms, so the first open after a load is seen without waiting for
-    // menu_cursor_poll's 100 ms scan.
-    if (screen_cached_open("ShortCutMainItem_00", &wheel_scr) || screen_cached_open("ShortCut_00", &strip_scr))
+    if (f.screen && (!strcmp(nm, "ShortCutMainItem_00") || !strcmp(nm, "ShortCut_00") ||
+                     !strcmp(nm, "TreasureFullShortCut_00")))
         return 1;
-    if (!__atomic_load_n(&wheel_scr, __ATOMIC_RELAXED) || !__atomic_load_n(&strip_scr, __ATOMIC_RELAXED)) {
+    // On 1.4.3 the wheel (ShortCutMainItem_00), the strips (ShortCut_00) and the chest's strip
+    // (TreasureFullShortCut_00) open without the focus box, so their screens are read directly: the cached ones
+    // first, and while one of them was never found (or was forgotten), a scan of the open screens at most every
+    // 20 ms, so the first open after a load is seen without waiting for menu_cursor_poll's 100 ms scan.
+    if (screen_cached_open("ShortCutMainItem_00", &wheel_scr) || screen_cached_open("ShortCut_00", &strip_scr) ||
+        screen_cached_open("TreasureFullShortCut_00", &treasure_scr))
+        return 1;
+    if (!__atomic_load_n(&wheel_scr, __ATOMIC_RELAXED) || !__atomic_load_n(&strip_scr, __ATOMIC_RELAXED) ||
+        !__atomic_load_n(&treasure_scr, __ATOMIC_RELAXED)) {
         static volatile uint64_t scan_at;
         uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scan_at, __ATOMIC_RELAXED);
         if (!prev || now - prev >= 20) {
