@@ -127,6 +127,13 @@ static struct {
     uint64_t frame_id, last_prep_ns, made;
     // settings read at start (vk_fg_init)
     int hdr, test, debug, times;
+    int dt_mode;                    // TOTK_FG_DT: 0 raw (default), 1 ema, 2 step (dt_pick)
+    float dt_ema;                   // the ema mode's running value, 0 before its first sample
+    // TOTK_FG_TIMES: the measured prepare interval against the game's simulation step, window and run (dt_log)
+    struct {
+        uint64_t n, gaps, bucket[6];   // |measured - step| under 1, 2, 3, 5, 10 ms, and the rest
+        double sum, sq, step_sum, step_sq, diff_sum, diff_sq;
+    } dt_win, dt_run;
     uint64_t shot_at;               // TOTK_FG_SHOT: the first present shot, or (shot_w) the first after that world time
     int64_t shot_w;
     char shot_dir[260];
@@ -355,6 +362,10 @@ static void start(void) {
     g.test = knob_int("TOTK_FG_TEST");
     g.debug = knob_int("TOTK_FG_DEBUG");
     g.times = !cfg_get("TOTK_FG_TIMES") || knob_int("TOTK_FG_TIMES");
+    const char *dtm = cfg_get("TOTK_FG_DT");
+    g.dt_mode = dtm && !strcmp(dtm, "ema") ? 1 : dtm && !strcmp(dtm, "step") ? 2 : 0;
+    if (dtm && *dtm && strcmp(dtm, "raw") && !g.dt_mode)
+        rt_log("fg: TOTK_FG_DT = %s is not raw, ema or step: raw", dtm);
     const char *sh = cfg_get("TOTK_FG_SHOT");
     if (sh && (sh[0] == 'w' || sh[0] == 'W')) g.shot_w = (int64_t)(atof(sh + 1) * 1e6);
     else g.shot_at = (uint64_t)knob_int("TOTK_FG_SHOT");
@@ -366,10 +377,11 @@ static void start(void) {
                                     TSLOTS * FG_T_N, 0};
         if (vkCreateQueryPool(c->device, &qi, NULL, &g.qp) != VK_SUCCESS) g.qp = VK_NULL_HANDLE;
     }
-    rt_log("fg: FSR 3 frame interpolation contexts created at %ux%u (FidelityFX SDK 1.1.4)%s%s", w, h,
+    rt_log("fg: FSR 3 frame interpolation contexts created at %ux%u (FidelityFX SDK 1.1.4)%s%s%s", w, h,
            g.test == 1 ? "; TOTK_FG_TEST=1: the generated frame is shown in place of the game's"
            : g.test == 2 ? "; TOTK_FG_TEST=2: the picture before the HUD is shown in place of the game's" : "",
-           g.debug ? "; TOTK_FG_DEBUG: the SDK's debug view" : "");
+           g.debug ? "; TOTK_FG_DEBUG: the SDK's debug view" : "",
+           g.dt_mode == 1 ? "; TOTK_FG_DT=ema" : g.dt_mode == 2 ? "; TOTK_FG_DT=step" : "");
 }
 
 extern "C" void vk_fg_init(void) {
@@ -630,6 +642,49 @@ static VkFormat unorm_of(VkFormat f) {  // (the bytes as written: an sRGB image 
     return f == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM : f == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : f;
 }
 
+// The frameTimeDelta both SDK calls get (prepare's the SDK ignores; the dispatch's is the one it weighs history by).
+// Measured between prepares it is wall time on the replay thread: with replay workers the prepare runs after variable
+// chunk contention, so a stall gives one long dt and the catch-up frames short ones, while the game simulated smoothed
+// steps (frame_rate.c) and the motion vectors belong to that step. TOTK_FG_DT picks what the SDK is told instead:
+// raw, the measured interval (the default, as before); ema, an exponential average of it (alpha 0.2); step, the
+// simulation step itself (frame_step_now_s). A pause of 30-99 ms passes through raw and ema as it is; at 100 ms and
+// over, and on the first frame, every mode falls back to 16.67 ms and the ema reseeds. vk_dlaa.c fsr_evaluate applies
+// the same knob to the scene upscaler's delta, with an ema of its own.
+static float dt_pick(double dt) {
+    double step = frame_step_now_s() * 1000.0;
+    if (!(dt > 0.0 && dt < 100.0)) {
+        g.dt_ema = 0;
+        if (g.times && dt >= 100.0) g.dt_win.gaps++, g.dt_run.gaps++;
+        return 16.67f;
+    }
+    if (g.times) {   // how far the measured interval strays from the step the motion vectors belong to (dt_log)
+        double diff = dt - step, a = fabs(diff);
+        int b = a < 1 ? 0 : a < 2 ? 1 : a < 3 ? 2 : a < 5 ? 3 : a < 10 ? 4 : 5;
+        for (int i = 0; i < 2; i++) {
+            auto &s = i ? g.dt_run : g.dt_win;
+            s.n++, s.bucket[b]++, s.sum += dt, s.sq += dt * dt, s.step_sum += step, s.step_sq += step * step,
+                s.diff_sum += diff, s.diff_sq += diff * diff;
+        }
+    }
+    g.dt_ema = g.dt_ema ? g.dt_ema + 0.2f * ((float)dt - g.dt_ema) : (float)dt;
+    if (g.dt_mode == 1) return g.dt_ema;
+    if (g.dt_mode == 2 && step > 0.0 && step < 100.0) return (float)step;
+    return (float)dt;
+}
+
+static void dt_log(const char *what) {
+    auto &s = !strcmp(what, "over the run") ? g.dt_run : g.dt_win;
+    if (!s.n) return;
+    double n = (double)s.n, mean = s.sum / n, step = s.step_sum / n, diff = s.diff_sum / n;
+    auto sd = [&](double sq, double m) { double v = sq / n - m * m; return v > 0 ? sqrt(v) : 0.0; };
+    rt_log("fg dt %s: mode %s, measured %.3f+-%.3f ms, sim step %.3f+-%.3f ms, diff %+.3f+-%.3f ms, |diff| under "
+           "1/2/3/5/10 ms and over: %llu/%llu/%llu/%llu/%llu/%llu (%llu frames, %llu gaps of 100 ms and over)", what,
+           g.dt_mode == 1 ? "ema" : g.dt_mode == 2 ? "step" : "raw", mean, sd(s.sq, mean), step, sd(s.step_sq, step),
+           diff, sd(s.diff_sq, diff), (unsigned long long)s.bucket[0], (unsigned long long)s.bucket[1],
+           (unsigned long long)s.bucket[2], (unsigned long long)s.bucket[3], (unsigned long long)s.bucket[4],
+           (unsigned long long)s.bucket[5], (unsigned long long)s.n, (unsigned long long)s.gaps);
+}
+
 // ---------------------------------------------------------------- the frame
 extern "C" int vk_fg_prepare(VkCommandBuffer cb, const VkFgScene *s) {
     g.prepared = false;
@@ -666,7 +721,7 @@ extern "C" int vk_fg_prepare(VkCommandBuffer cb, const VkFgScene *s) {
     uint64_t now = kern_now_ns();
     double dt = g.last_prep_ns ? (double)(now - g.last_prep_ns) / 1e6 : 0.0;
     g.last_prep_ns = now;
-    g.dt_ms = dt > 0.0 && dt < 100.0 ? (float)dt : 16.67f;
+    g.dt_ms = dt_pick(dt);   // raw, ema or the sim step (TOTK_FG_DT); the dispatch reads the same g.dt_ms
     g.near_m = s->near_m, g.far_m = s->far_m, g.fov_y = s->fov_y;
     // a frame at another scene size than the last: last frame's dilated depth and vectors are of the other size, and
     // the interpolation starts over from this one
@@ -1110,6 +1165,7 @@ extern "C" void vk_fg_frame(void) {
         rt_log("fg cpu last frames: of it recorder drains %.3f ms, the SDK's recording %.3f ms (prepare %.3f ms) a frame "
                "(means)", g.drain_ns / 1e6 / n, g.sdk_ns / 1e6 / n, g.prep_ns / 1e6 / n);
         g.drain_run += g.drain_ns, g.sdk_run += g.sdk_ns, g.prep_run += g.prep_ns, g.drain_ns = g.sdk_ns = g.prep_ns = 0;
+        if (g.times) dt_log("last frames"), memset(&g.dt_win, 0, sizeof g.dt_win);
         from = g.ncpu;
         memset(g.gpu, 0, sizeof g.gpu), g.timed = 0;
         g.gens_logged = g.gens;
@@ -1124,6 +1180,7 @@ extern "C" void vk_fg_exit_log(void) {
            "frames prepared without one", (unsigned long long)g.gens, (unsigned long long)g.resets,
            (unsigned long long)g.resized, (unsigned long long)g.skipped);
     if (g.timed_run) times_log("over the run", g.gpu_run, g.timed_run);
+    if (g.times) dt_log("over the run");
     cpu_log("over the run", 0);
     rt_log("fg cpu over the run: of it recorder drains %.3f ms, the SDK's recording %.3f ms (prepare %.3f ms) a frame "
            "(means)", (g.drain_run + g.drain_ns) / 1e6 / g.ncpu, (g.sdk_run + g.sdk_ns) / 1e6 / g.ncpu,

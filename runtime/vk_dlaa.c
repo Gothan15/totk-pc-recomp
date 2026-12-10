@@ -1472,12 +1472,28 @@ static int fsr_evaluate(VkExec *ex, struct Size *e, const VkExecTarget *t, const
     uint64_t now = plat_now_ns();
     double dt = D.last_eval_ns ? (now - D.last_eval_ns) / 1e6 : 0;
     D.last_eval_ns = now;
+    // The delta FSR weighs its history by, under the same TOTK_FG_DT knob as frame generation's (vk_fg.cpp dt_pick,
+    // read once here): raw, the measured interval between evaluations on the replay thread (the default); ema, an
+    // exponential average of it (alpha 0.2, its own, reseeded after a gap); step, the simulation step the motion
+    // vectors belong to. At 100 ms and over, and on the first evaluation, every mode falls back to 16.67 ms.
+    static int dt_mode = -1;
+    static float dt_ema;
+    if (dt_mode < 0) {
+        const char *m = cfg_get("TOTK_FG_DT");
+        dt_mode = m && !strcmp(m, "ema") ? 1 : m && !strcmp(m, "step") ? 2 : 0;
+    }
+    float dt_ms;
+    if (!(dt > 0 && dt < 100)) dt_ema = 0, dt_ms = 16.67f;
+    else {
+        dt_ema = dt_ema ? dt_ema + 0.2f * ((float)dt - dt_ema) : (float)dt;
+        double step = frame_step_now_s() * 1000.0;
+        dt_ms = dt_mode == 1 ? dt_ema : dt_mode == 2 && step > 0 && step < 100 ? (float)step : (float)dt;
+    }
     // FSR's own sharpening (fsr_sharpness, live): the game's sharpening is part of its FXAA, which FSR's frames go
     // without (vk_dlaa_skip_draw), so without it FSR's picture is softer than the game's own
     int sharp = cfg_int("TOTK_FSR_SHARPNESS");
     sharp = sharp < 0 ? 0 : sharp > 100 ? 100 : sharp;
     float far_m = cam->infinite || cam->far_m <= cam->near_m ? 1e5f : cam->far_m;
-    float dt_ms = dt > 0 && dt < 100 ? (float)dt : 16.67f;
     uint64_t c0 = timed ? kern_now_ns() : 0;
     int ok;
     if (D.fsr == UPSCALER_FSR4) {
