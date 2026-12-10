@@ -32,6 +32,7 @@
 #include "smaa_tables.h"
 #include "smaa_weights_spv.h"
 #include "vk.h"
+#include "vk_dlaa.h"
 #include "vk_exec.h"
 #include "vk_smaa.h"
 
