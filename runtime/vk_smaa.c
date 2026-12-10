@@ -34,6 +34,7 @@
 #include "vk.h"
 #include "vk_dlaa.h"
 #include "vk_exec.h"
+#include "vk_fx_times.h"
 #include "vk_smaa.h"
 
 enum { PASS_EDGES, PASS_WEIGHTS, PASS_BLEND, PASS_N };
@@ -292,6 +293,8 @@ static void record(VkExec *ex, const VkExecTarget *t) {
                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         S.laid_out = 1;
     }
+    // After the one-time table upload and layout transitions above: the steady-state passes and the copy back.
+    VkFxTime fx = vk_fx_times_begin(cb, VK_FX_SMAA);
     float pc[4] = {1.0f / (float)t->width, 1.0f / (float)t->height, (float)t->width, (float)t->height};
     uint32_t gw = (t->width + 7) / 8, gh = (t->height + 7) / 8;
 
@@ -352,6 +355,7 @@ static void record(VkExec *ex, const VkExecTarget *t) {
     image_barrier(cb, S.img[2], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
                   VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);   // the blend output rests in GENERAL for the next frame
+    vk_fx_times_end(cb, fx);
     ex->recorded += 10;
     vk_exec_draw_new_cb(ex);   // the passes bound pipelines and descriptors of their own
 }

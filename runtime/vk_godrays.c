@@ -37,6 +37,7 @@
 #include "host.h"
 #include "vk.h"
 #include "vk_exec.h"
+#include "vk_fx_times.h"
 #include "vk_rec.h"
 
 #define TAPS_CAL 0.35f   // the accumulation's calibration: the weighted mean of the mask, scaled to a shaft
@@ -237,6 +238,7 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
     VkImageView uv = vk_exec_target_view(sun->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, sun->base_layer, 1, 0);
     if (!sv || !dv || !uv) return;
+    VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_GODRAYS);
     // A full barrier that also takes the G-buffer's images out of the feedback layout (vk_contact_exec says why).
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
@@ -284,6 +286,7 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
                      .dstOffsets = {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}}};
     vkCmdBlitImage(cb, k->out, VK_IMAGE_LAYOUT_GENERAL, scene->image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
     vk_texture_storage_written(scene->img);   // as the march does: a fence write-back snapshot made before is stale
+    vk_fx_times_end(cb, fx);
     ex->recorded += 8;
     if (!S.runs++)
         rt_log("god rays: shafts on a %ux%u scene, the light toward %.3f %.3f %.3f (view space), level %s", w, h, lx, ly,
