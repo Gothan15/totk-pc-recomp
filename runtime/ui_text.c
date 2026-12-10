@@ -131,7 +131,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
     [UI_MENU_COLOR_AWAKENED] = "Awakened",
-    [UI_MENU_COLOR_NATURALFRIO] = "Natural Cold",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every colour; 0 leaves it.",
     [UI_MENU_COLOR_CONTRAST] = "Contrast",
     [UI_MENU_COLOR_CONTRAST_DESC] = "Spreads colours away from mid-grey (above 100 %) or towards it; 100 % leaves them.",
@@ -190,11 +189,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                          "Applies at once.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
     [UI_MENU_REFLECTIONS_OFF] = "Off",
-    [UI_MENU_GOD_RAYS] = "Light shafts",
-    [UI_MENU_GOD_RAYS_DESC] = "Shafts of light from the sun or the moon: a radial gather over the bright sky, cut by "
-                              "silhouettes and by the game's own sun visibility, added over the lit scene. Not "
-                              "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.",
-    [UI_MENU_GOD_RAYS_LIGHT] = "Light", [UI_MENU_GOD_RAYS_STRONG] = "Strong",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -210,10 +204,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CLARITY_SUBTLE] = "Subtle (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Balanced (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Crystal (5x)",
-    [UI_MENU_DARK_NIGHTS] = "Darker nights",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.",
-    [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
-    [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
                                  "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
@@ -235,10 +225,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
     [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
-    [UI_MENU_AA] = "Anti-aliasing",
-    [UI_MENU_AA_DESC] = "Edge smoothing at the end of the frame: off, the game's own FXAA, or SMAA 1x, which keeps fine "
-                        "detail sharper than FXAA. With an upscaler on, the game's FXAA stands.",
-    [UI_MENU_SMAA] = "SMAA",
     [UI_MENU_REFLEX] = "Low Latency",
     [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
@@ -5196,7 +5182,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_CLARITY] = "Claridad",
     [UI_MENU_COLOR_CUSTOM] = "Personalizado",
     [UI_MENU_COLOR_AWAKENED] = "Awakened",
-    [UI_MENU_COLOR_NATURALFRIO] = "Natural Frío",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brillo",
     [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Se suma a cada color; 0 lo deja igual.",
     [UI_MENU_COLOR_CONTRAST] = "Contraste",
@@ -5265,13 +5250,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
-    [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.",
-    [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
-    [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
-    [UI_MENU_GOD_RAYS] = "Haces de luz",
-    [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.",
-    [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
                                  "para DLAA, Calidad y Equilibrado, M para Rendimiento, L para Ultrarrendimiento. J: "
@@ -5301,10 +5279,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
                           "DLAA no hace falta.",
-    [UI_MENU_AA] = "Antialiasing",
-    [UI_MENU_AA_DESC] = "El suavizado de bordes al final del fotograma: desactivado, el FXAA del propio juego o SMAA 1x, "
-                        "que conserva los detalles finos más nítidos que el FXAA. Con un escalador activo queda el FXAA del juego.",
-    [UI_MENU_SMAA] = "SMAA",
     [UI_MENU_REFLEX] = "Baja latencia",
     [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
