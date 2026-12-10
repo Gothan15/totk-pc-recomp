@@ -28,12 +28,17 @@ int vk_dlaa_resolving(void);
 // frame (vk_dlaa_frame).
 typedef struct VkExec VkExec;
 typedef struct VkExecJob VkExecJob;
+typedef struct VkExecTarget VkExecTarget;
 void vk_dlaa_pass(VkExec *ex);
 // The same decision for a chunked replay's scan, in replay order: 1 with the record due before this pass (j), which
 // vk_dlaa_exec makes on the chunk that holds the op (vk_exec.c run_job).
 int vk_dlaa_plan(const VkExec *ex, VkExecJob *j);
 void vk_dlaa_exec(VkExec *ex, const VkExecJob *j);
 void vk_dlaa_frame(void);
+// SMAA (vk_smaa.c): the scene the upscaler's tracking followed, for a frame with no upscaler or frame generation:
+// 1 once the scene has ended at the bloom chain, with the light target it ended on and whether an upscaler already
+// wrote its picture (up: the scaling evaluation; fsr: FSR in place).
+int vk_dlaa_scene_ended(const VkExecTarget **lit, int *up, int *fsr);
 // Frame generation (vk_dlaa.c, "frame generation"): vk_dlaa_hud before each draw once its pass has begun
 // (vk_exec_draw.c prepare_draw, while vk_dlaa_fg_on; it leaves a chunk's draws alone), vk_dlaa_sub_end at the end of
 // each submission's replay with no pass open (vk_exec.c vk_exec_record). A chunked replay's scan asks vk_dlaa_hud_plan
