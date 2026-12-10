@@ -503,7 +503,8 @@ static uint64_t frame_now(void) {
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int waves = vk_water_wanted();
     int ssr = vk_ssr_wanted();
-    if (!waves && !ssr && !vk_reshade_depth_on() && !C.strength && (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
+    if (!waves && !ssr && !vk_godrays_wanted() && !vk_reshade_depth_on() && !C.strength &&
+        (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
         return 0;
     }
@@ -533,7 +534,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
             return 0;
         }
-        if (C.strength && is_lighting(ex)) {
+        if ((C.strength || vk_godrays_wanted()) && is_lighting(ex)) {
             C.sun = ex->color[0], C.sun_frame = frame_now();
             C.aux[0] = aux_target(ex, 0), C.aux[1] = aux_target(ex, 3);
             if (ssr && !C.gbuf_logged) {   // once: what the reflections found, for a report from another GPU or update
@@ -570,7 +571,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !waves && !ssr) return 0;
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !waves && !ssr && !vk_godrays_wanted())
+        return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
     } else {
@@ -681,6 +683,7 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
     vk_water_exec(ex, j);
     vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
+    vk_godrays_exec(ex, j);   // the shafts come last: they add light over everything this point has composed
 }
 
 // The sequential replay's hooks; a chunk leaves the marches to the scan.

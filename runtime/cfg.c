@@ -194,6 +194,7 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
+    "GOD_RAYS",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
@@ -527,6 +528,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"RESHADE_DEPTH", "display"},
     {"WATER_PHYSICS", "display"},
     {"WATER_REFLECTIONS", "display"},
+    {"GOD_RAYS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
@@ -743,6 +745,7 @@ static const CfgMeta metas[] = {
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},

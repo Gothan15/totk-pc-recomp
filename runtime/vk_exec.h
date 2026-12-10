@@ -366,6 +366,9 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j);
 // vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
 // projection in pc[0..2]). Nothing when both settings are off.
 void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
+// vk_godrays.c: the light shafts, recorded by vk_contact_exec after the reflections from the same job (scene, depth,
+// the sun target and the projection and light direction in pc[0..6]). Nothing when the setting is off.
+void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);
