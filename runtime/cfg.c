@@ -148,6 +148,7 @@ static const char *const known[] = {
     "EXIT_BUTTONS",
     "FEEDBACK",
     "FG_DEBUG",
+    "FG_DRAWN",
     "FG_DT",
     "FG_OBJECTS",
     "FG_SHOT",
