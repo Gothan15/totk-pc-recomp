@@ -306,8 +306,10 @@ void main() {
     float z = metres(d);
     if (z > 80.0) return;
     vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
-    // The contact shadow only attenuates pixels that receive direct sunlight.
-    float vis = pc.proj.w > 0.0 && pc.opt.y > 0.5 ? textureLod(sun_vis, uv, 0.0).a : 1.0;
+    // The contact shadow only attenuates pixels that receive direct sunlight. With no lighting pass bound this
+    // frame (pc.opt.y == 0) the visibility is 0, not 1: the pass still runs for the AO, which does not need the
+    // sun, and a visibility of 1 would darken every pixel whose march meets the roof or rock overhead.
+    float vis = pc.proj.w > 0.0 && pc.opt.y > 0.5 ? textureLod(sun_vis, uv, 0.0).a : 0.0;
     // Some caves get a sun visibility of 1 all the same (the Rauru Settlement Ruins well), so where rock covers
     // most of the enclosure cube's upward face within reach, the visibility fades out before the march uses it.
     if (pc.depth.y > 0.5) {

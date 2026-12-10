@@ -29,7 +29,10 @@
 // shadow and everywhere underground (found by comparing frame dumps of a sunny path and a cave). The march's darkening
 // is scaled by it, so a contact shadow takes away direct sunlight and leaves the ambient light and textures alone;
 // darkening the whole colour turned caves flat, where nearly every ray toward the sun meets the rock overhead. A frame
-// without that pass gets no contact shadows (vk_contact_exec). TOTK_CONTACT_DEBUG=2 shows the visibility in grey.
+// without that pass gets no contact shadows, but the AO in the same dispatch does not need the sun and still runs
+// (march): skipping the whole pass there made the AO flicker off in the frames where the lighting pass went
+// unrecognised. When the visibility returns, the contact strength ramps back over a few frames instead of popping.
+// TOTK_CONTACT_DEBUG=2 shows the visibility in grey.
 //
 // The same planning serves reshade_depth (vk_reshade.c): at the composite the linear depth is final for the frame, and
 // vk_contact_exec hands it to vk_reshade_record, also with the contact shadows off (strength 0).
@@ -81,6 +84,10 @@ static struct {
     uint64_t sun_frame;                // gfx_counters.frames when sun was taken: it serves that frame only
     int sun_missing;                   // the last march had no sun visibility
     unsigned sun_frames, sun_lines;    // marches since the visibility was last found or lost; log lines written
+    float sun_ramp;                    // contact strength scale after the visibility returns: 0, then +1/4 per march
+    uint64_t light_miss_frame;         // the last lighting-like pass is_lighting turned down, for the loss log line
+    unsigned light_miss_ncolor, light_miss_w, light_miss_h, light_miss_level;
+    int light_miss_format;
     VkExecTarget encl;                 // the enclosure cube (is_enclosure), last seen at frame encl_frame; no img: none
     uint64_t encl_frame;
     VkExecTarget water_class;           // object classes from the current G-buffer
@@ -547,6 +554,13 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             }
             return 0;
         }
+        // A pass with several targets that is not the lighting pass is_lighting wants: remembered so the log line
+        // for a lost sun visibility can say what the frame offered instead (target count, size, first format).
+        if (C.scene.image && ex->pass_ncolor >= 4) {
+            C.light_miss_frame = frame_now();
+            C.light_miss_ncolor = ex->pass_ncolor, C.light_miss_w = ex->pass_w, C.light_miss_h = ex->pass_h;
+            C.light_miss_format = (int)ex->color[0].format, C.light_miss_level = ex->color[0].level;
+        }
         if (is_composite(ex)) {
             C.pending = C.c4 != 0;
             return 0;
@@ -618,20 +632,36 @@ static void march(VkExec *ex, const VkExecJob *j) {
                                  : VK_NULL_HANDLE;
     // No sun visibility this frame: no contact shadows. Darkening every pixel instead made rooms and caves dark, where
     // every march toward the sun meets the roof or rock, and the march's streaks drew thin dark lines on the walls. The
-    // log says when the visibility goes missing and when it comes back.
+    // AO sharing this dispatch does not need the sun, so with an AO mode on the pass still runs at contact strength 0
+    // (the shader reads the visibility as 0 with none bound): returning here took the AO away too, and where the
+    // lighting pass went unrecognised on alternate frames the AO flickered off with it. The log says when the
+    // visibility goes missing and when it comes back, and what the frame offered in its place.
     if ((sun != VK_NULL_HANDLE) == C.sun_missing) {
-        if (C.sun_lines < 200) {
+        if (C.sun_lines < 200 && (C.strength || vk_godrays_wanted())) {
             C.sun_lines++;
-            if (sun)
+            if (sun) {
                 rt_log("vk: contact shadows: sun visibility back after %u frames", C.sun_frames);
-            else
-                rt_log("vk: contact shadows: no sun visibility after %u frames, contact shadows off until it returns",
-                       C.sun_frames);
+            } else if (j->sun.img) {
+                rt_log("vk: contact shadows: no sun visibility after %u frames (the lighting target's view could not "
+                       "be created), contact shadows off until it returns", C.sun_frames);
+            } else if (C.light_miss_ncolor) {
+                rt_log("vk: contact shadows: no sun visibility after %u frames (last lighting-like pass, %lld frames "
+                       "ago: %u targets %ux%u, first format %d level %u; the scene is %ux%u and is_lighting wants 8 "
+                       "RGBA8 targets at half size), contact shadows off until it returns", C.sun_frames,
+                       (long long)frame_now() - (long long)C.light_miss_frame, C.light_miss_ncolor, C.light_miss_w,
+                       C.light_miss_h, C.light_miss_format, C.light_miss_level, j->scene.width, j->scene.height);
+            } else {
+                rt_log("vk: contact shadows: no sun visibility after %u frames (no lighting-like pass seen before the "
+                       "composite), contact shadows off until it returns", C.sun_frames);
+            }
         }
         C.sun_missing = !sun, C.sun_frames = 0;
     }
     C.sun_frames++;
-    if (!sun) return;
+    // The contact strength ramps back over four marches when the visibility returns, so an alternating loss fades
+    // the shadows instead of popping them; a march with no visibility holds it at 0.
+    C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : 0.0f;
+    if (!sun && j->pc[14] <= 0.0f) return;   // no AO to serve either: nothing for this dispatch to do
     VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
                                                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
                                  : VK_NULL_HANDLE;
@@ -644,20 +674,21 @@ static void march(VkExec *ex, const VkExecJob *j) {
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
     pcv[12] = pcv[3] > 0.0f ? (float)C.debug : 0.0f;
+    pcv[3] *= C.sun_ramp;   // 0 with no sun visibility: the dispatch then serves the AO alone
     pcv[13] = sun ? 1.0f : 0.0f;
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
-    if (!C.logged && pcv[3] > 0.0f) {
+    if (!C.logged && j->pc[3] > 0.0f) {
         C.logged = 1;
         rt_log("vk: contact shadows on a %ux%u scene, sun toward %.3f %.3f %.3f (view space), near %g, far %g; %s",
                j->scene.width, j->scene.height, pcv[4], pcv[5], pcv[6], pcv[16], pcv[2],
-               sun ? "sunlit pixels only" : "no sun visibility found: every pixel");
+               sun ? "sunlit pixels only" : "no sun visibility found: AO only, contact shadows held off");
     }
     if (up && !C.logged_up) {
         C.logged_up = 1;
         rt_log("vk: contact shadows: the game's enclosure cube found; none under rock overhead");
     }
     VkDescriptorImageInfo ii = {C.sampler, in, VK_IMAGE_LAYOUT_GENERAL}, oi = {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL},
-                          si = {C.sampler, sun, VK_IMAGE_LAYOUT_GENERAL},
+                          si = {C.sampler, sun ? sun : in, VK_IMAGE_LAYOUT_GENERAL},   // not read without a sun view
                           ui = {C.sampler, up ? up : in, VK_IMAGE_LAYOUT_GENERAL};     // not read without an up view
     VkWriteDescriptorSet w[4] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
