@@ -128,11 +128,44 @@ vec4 xegtao_edges(ivec2 px, float center) {
     return clamp(1.25 - min(abs(delta), abs(adjusted)) / max(center * 0.011, 1e-9), 0.0, 1.0);
 }
 
-float xegtao_horizon(ivec2 q, vec3 p, vec3 view_dir, float radius, float open_horizon) {
+// The reference main pass never reads raw depth: XeGTAO_PrefilterDepths first builds a mip chain whose texels
+// are XeGTAO_DepthMIPFilter weighted averages of the 2x2 block below (the farthest depth counts fully, nearer
+// ones fade over 0.615 of 0.75 times the effect radius), and the main pass samples the mip whose texel covers
+// the step's footprint, mipLevel = clamp(log2(step length) - 3.3, 0, levels), DepthMIPSamplingOffset 3.3. This
+// port has no prefilter pass, so a step that lands far from its pixel summarises its footprint here instead:
+// four taps spread over the footprint, combined with the filter's own weights. Reading one raw texel per step
+// left every pixel whose step landed on the same texel with the same horizon, and the max over a handful of such
+// shared horizons is the square tiling XeGTAO showed on smooth surfaces at every quality level; HBAO+ averages
+// many taps and stayed clean.
+float xegtao_footprint_depth(ivec2 q, float centre, int level, float radius) {
+    int h = 1 << (level - 1);
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    ivec2 at[4] = ivec2[4](q + ivec2(-h, -h), q + ivec2(h, -h), q + ivec2(-h, h), q + ivec2(h, h));
+    float d[4];
+    for (int i = 0; i < 4; i++) {
+        float raw = texelFetch(lin_depth, clamp(at[i], ivec2(0), last), 0).x;
+        d[i] = raw > 0.0 && raw < 0.999 ? metres(raw) : centre;   // a tap with no surface adds no mass either way
+    }
+    float farthest = max(max(d[0], d[1]), max(d[2], d[3]));
+    float sum = 0.0, weighted = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float w = clamp(1.626 - (farthest - d[i]) / (0.46125 * radius), 0.0, 1.0);
+        weighted += w * d[i];
+        sum += w;
+    }
+    return weighted / sum;
+}
+
+float xegtao_horizon(ivec2 q, vec3 p, vec3 view_dir, float radius, float open_horizon, float dist_px) {
     if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.size.xy)))) return open_horizon;
     float depth = texelFetch(lin_depth, q, 0).x;
     if (!(depth > 0.0 && depth < 0.999)) return open_horizon;
-    vec3 delta = view_pos((vec2(q) + 0.5) * pc.size.zw, metres(depth)) - p;
+    float z = metres(depth);
+    // A step far from the pixel covers a footprint of depth, not one texel: read it summarised, at the mip the
+    // reference would sample for this step length (rounded to a level; a fused pass has no chain to blend over).
+    int level = dist_px > 1.0 ? clamp(int(log2(dist_px) - 3.3 + 0.5), 0, 4) : 0;
+    if (level > 0) z = xegtao_footprint_depth(q, z, level, radius);
+    vec3 delta = view_pos((vec2(q) + 0.5) * pc.size.zw, z) - p;
     float dist = length(delta);
     if (dist <= 0.001 || dist >= radius) return open_horizon;
     float weight = clamp((radius - dist) / (0.615 * radius), 0.0, 1.0);
@@ -171,8 +204,9 @@ float xegtao_sample(ivec2 px, vec3 p, vec3 normal) {
             float jitter = fract(noise.y + float(slice + step * xe_steps) * 0.61803399);
             float t = (float(step) + jitter) / float(xe_steps);
             ivec2 delta = ivec2(round(offset * (t * t + 1.3 / min(128.0, pixels))));
-            horizon.x = max(horizon.x, xegtao_horizon(px + delta, p, view_dir, radius, open_horizon.x));
-            horizon.y = max(horizon.y, xegtao_horizon(px - delta, p, view_dir, radius, open_horizon.y));
+            float dist_px = length(vec2(delta));
+            horizon.x = max(horizon.x, xegtao_horizon(px + delta, p, view_dir, radius, open_horizon.x, dist_px));
+            horizon.y = max(horizon.y, xegtao_horizon(px - delta, p, view_dir, radius, open_horizon.y, dist_px));
         }
         visibility += xegtao_arc(horizon.x, cos_n, sin_n) + xegtao_arc(horizon.y, cos_n, -sin_n);
         open_visibility += xegtao_arc(open_horizon.x, cos_n, sin_n) + xegtao_arc(open_horizon.y, cos_n, -sin_n);
@@ -201,13 +235,17 @@ float xegtao_tile() {
     int i = int(gl_LocalInvocationID.y + 1) * TILE + int(gl_LocalInvocationID.x + 1);
     vec4 l = xe_edges[i - 1], r = xe_edges[i + 1], t = xe_edges[i - TILE], b = xe_edges[i + TILE];
     vec4 edge = xe_edges[i] * vec4(l.y, r.x, t.w, b.z);
+    // The reference denoise (XeGTAO_Denoise) leaks a little weight back into a pixel boxed in by edges on all
+    // sides (threshold 2.5, strength 0.5); without it such a pixel keeps its raw value, noise and all.
+    edge = clamp(edge + clamp(1.5 - dot(edge, vec4(1.0)), 0.0, 1.0) * (0.5 / 1.5), 0.0, 1.0);
     // A diagonal sample can reach the centre through either adjacent edge.
-    vec4 diag = 0.375 * vec4(edge.x * l.z + edge.z * t.x, edge.y * r.z + edge.z * t.y,
+    vec4 diag = 0.425 * vec4(edge.x * l.z + edge.z * t.x, edge.y * r.z + edge.z * t.y,
                              edge.x * l.w + edge.w * b.x, edge.y * r.w + edge.w * b.y);
     vec4 side_ao = vec4(xe_occlusion[i - 1], xe_occlusion[i + 1], xe_occlusion[i - TILE], xe_occlusion[i + TILE]);
     vec4 diag_ao = vec4(xe_occlusion[i - TILE - 1], xe_occlusion[i - TILE + 1],
                         xe_occlusion[i + TILE - 1], xe_occlusion[i + TILE + 1]);
-    return (xe_occlusion[i] + dot(edge, side_ao) + dot(diag, diag_ao)) / (1.0 + dot(edge + diag, vec4(1.0)));
+    // The centre counts DenoiseBlurBeta (1.2), as in the reference's final denoise pass.
+    return (1.2 * xe_occlusion[i] + dot(edge, side_ao) + dot(diag, diag_ao)) / (1.2 + dot(edge + diag, vec4(1.0)));
 }
 #else
 // HBAO+ style obscurance: distance-weighted normal elevation over 32 radial depth taps and four detail taps.
