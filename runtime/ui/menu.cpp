@@ -909,6 +909,8 @@ static void tab_screen(float scale) {
     static const UiTextId surf_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_SURFACE_REFLECTIONS_SOFT,
                                          UI_MENU_SURFACE_REFLECTIONS_SHARP};
     opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
+    static const UiTextId god_rays[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
+    opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
     static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA};
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 3, UI_MENU_AA_DESC);
     rows_color();
