@@ -68,8 +68,9 @@ typedef struct {
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
 // decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
 // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), or frame generation's copy of the picture before the HUD (vk_dlaa.c:
-// vk_dlaa_hud_plan, vk_dlaa_exec). The chunk that holds the op records it.
-enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD };
+// vk_dlaa_hud_plan, vk_dlaa_exec), or SMAA's passes over the scene in the game's FXAA's place (vk_smaa.c:
+// vk_smaa_plan, vk_smaa_exec). The chunk that holds the op records it.
+enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SMAA };
 enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO };
 typedef struct {
     int mode;

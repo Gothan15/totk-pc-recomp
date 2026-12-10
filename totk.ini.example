@@ -434,9 +434,9 @@
 # Anti-Lag 2 (VK_AMD_anti_lag: Mesa RADV, AMD's Windows driver) on a GPU without Reflex. On a GPU with neither the
 # setting does nothing. Frames are held to the frame limit the pacer uses. Read at start.
 # reflex = off
-# The game's own FXAA after the post effects; with DLAA on it is not needed. Changes while the game runs take effect at
-# once.
-# fxaa = 1
+# Anti-aliasing after the post effects: off, fxaa (the game's own FXAA) or smaa (SMAA 1x in its place, sharper on fine
+# detail). With an upscaler on, the game's FXAA stands. Changes while the game runs take effect at once.
+# fxaa = fxaa
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your

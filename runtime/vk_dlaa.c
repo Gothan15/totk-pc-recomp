@@ -29,6 +29,7 @@
 #include "input.h"
 #include "nvn_api.h"
 #include "vk_exec.h"
+#include "vk_smaa.h"
 #include "vk_ffx.h"
 #include "vk_fg.h"
 #include "vk_fsr3.h"
@@ -1813,7 +1814,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
     // the scene ends earlier, and the volumetric fog's composite, a full-screen pass without depth into the light
     // target, would pass for the HUD's first
     if (D.fg && D.armed && D.ended && !D.bloom && bloom_start(ex, D.color.width)) D.bloom = 1;
-    if (!track() || D.done) return 0;
+    if ((!track() && vk_smaa_mode() != 2) || D.done) return 0;   // SMAA follows the scene too, without planning records
     // The G-buffer: several colour targets with a D32F depth of at least DLAA_SCENE_MIN_W wide. Only the light target drawn after it
     // arms the frame; at night the game draws into the light target alone with the scene depth before the G-buffer too,
     // and DLAA then ran at a small pass ahead of the whole scene, which reached the screen jittered.
@@ -1870,6 +1871,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
         int first = !D.armed;
         D.color = D.lit = *c, D.depth = *z, D.armed = 1, D.nodepth = VK_NULL_HANDLE;
         if (!first) return 0;   // with frame generation alone too, for the motion depth
+        if (!track()) return 0;   // following the scene for SMAA alone: no record of the upscaler's is due
         *j = (VkExecJob){.kind = VK_JOB_DLSS_MASK, .scene = *c};   // the lit scene, before the transparents (reactive mask)
         return 1;
     }
@@ -1887,6 +1889,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
         res_sizes(o, s);
         if (dl_active() && D.color.width < o[0]) return 0;   // wait for the scaling pass
         D.done = 1;
+        if (!track()) return 0;   // following the scene for SMAA alone: no record of the upscaler's is due
         *j = (VkExecJob){.kind = VK_JOB_DLSS};   // DLAA in place; without DLSS frame generation's motion, at any size
         return 1;
     }
@@ -1896,10 +1899,18 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
     if (ex->pass_ncolor == 1 && c->image && !z->image && scene_color(c->format) && c->width > D.color.width &&
         c->width == o[0] && c->height == o[1] && c->samples <= 1 && !c->is3d) {
         D.done = 1;
+        if (!track()) return 0;   // following the scene for SMAA alone: no record of the upscaler's is due
         *j = (VkExecJob){.kind = VK_JOB_DLSS, .scene = *c};
         return 1;
     }
     return 0;
+}
+
+// What SMAA reads of the scene this frame (vk_smaa_plan): the scene ended at the bloom chain, on this light target.
+int vk_dlaa_scene_ended(const VkExecTarget **lit, int *up, int *fsr) {
+    if (!D.armed || !D.ended || !D.bloom) return 0;
+    *lit = &D.lit, *up = D.up, *fsr = D.done && !D.up && D.fsr;
+    return 1;
 }
 
 // ---------------------------------------------------------------- frame generation (vk_fg.cpp)
@@ -2190,7 +2201,7 @@ void vk_dlaa_frame(void) {
             return;
         }
     }
-    if (!track()) return;
+    if (!track() && vk_smaa_mode() != 2) return;   // SMAA's frames reset the scene's tracking too (vk_smaa_plan reads it)
     static unsigned fx_seen;   // the cfg_version read, + 1 (0: never)
     static int fx_after;
     if (fx_seen != cfg_version() + 1) fx_seen = cfg_version() + 1, fx_after = cfg_bool("TOTK_DLAA_EFFECTS_AFTER");
@@ -2211,7 +2222,8 @@ void vk_dlaa_frame(void) {
 // TotK's FXAA is two full-screen passes after the bloom, just before the HUD: one copies the scene target into a
 // scratch target, the other draws the anti-aliased result back over the scene (found by diffing frame dumps with the
 // game's own switch, ModelSceneExtensionParam EnableFXAA, on and off). With fxaa = 0 the draws of that second pass's
-// fragment shader are skipped, so the scene reaches the HUD as it was. Shaders are known by the FNV-1a hash of their
+// fragment shader are skipped, so the scene reaches the HUD as it was. With fxaa = smaa they are skipped too and
+// vk_smaa.c runs SMAA 1x over the scene target in their place (a chunked replay plans it in its scan, vk_smaa_plan). Shaders are known by the FNV-1a hash of their
 // SPIR-V, as vk_dump.c names them; a translator change gives new hashes and the switch then does nothing.
 // With a scene smaller than the output (the game's own 5/6 render scale, or a DLSS mode) the same shader draws the
 // scaled picture into the output-sized target, in a pass without the depth attachment the in-place FXAA has: there it
@@ -2270,14 +2282,19 @@ static uint64_t spirv_hash(const GfxShader *s) {
 int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
     static uint64_t frame_read = ~0ull;
     static int fxaa = 1;
+    static int mode = 1;   // the FXAA setting's mode (vk_smaa_mode): 0 off, 1 the game's FXAA, 2 SMAA
     // fxaa = 0 reports once whether it found the game's FXAA draw: the first skip, or a minute of frames (3600) with
     // none, which is what a translator change that moves FXAA_FS looks like on every GPU, with or without DLSS
     static uint64_t fx_off_frames;
     static int fx_found, fx_reported;
     uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     if (f != frame_read) {   // once a frame: the menu switches it live
-        frame_read = f, fxaa = cfg_bool("TOTK_FXAA");
-        if (!fxaa && !fx_found && !fx_reported && ++fx_off_frames == 3600) {
+        frame_read = f, mode = vk_smaa_mode();
+        // an upscaler's picture is already anti-aliased, and SMAA that could not be made leaves the frame to the
+        // game's FXAA: both read as the FXAA in what follows
+        if (mode == 2 && (dl_active() || !vk_smaa_ready())) mode = 1;
+        fxaa = mode == 1;
+        if (mode == 0 && !fx_found && !fx_reported && ++fx_off_frames == 3600) {
             fx_reported = 1;
             rt_log("dlaa: fxaa = 0 found no draw of the game's FXAA in %llu frames (its fragment shader is not in "
                    "FXAA_FS): the FXAA stays on", (unsigned long long)fx_off_frames);
@@ -2324,6 +2341,14 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
     }
     if (!known) return 0;
     if (!ex->depth.image) return D.up;   // the scaling pass, which DLSS replaced
+    if (mode == 2) {   // SMAA in the FXAA's place, over the scene target this draw would have drawn into
+        if (!fx_found) {
+            fx_found = 1;
+            rt_log("dlaa: SMAA replaces the game's FXAA (fragment shader %016llx)", (unsigned long long)h);
+        }
+        if (!ex->chunked && vk_smaa_fits(&ex->color[0])) vk_smaa_run(ex, &ex->color[0]);
+        return 1;
+    }
     if (!fxaa && !fx_found) {
         fx_found = 1;
         rt_log("dlaa: fxaa = 0 skips the game's FXAA (fragment shader %016llx)", (unsigned long long)h);

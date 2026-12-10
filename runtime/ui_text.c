@@ -225,6 +225,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
     [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
+    [UI_MENU_AA] = "Anti-aliasing",
+    [UI_MENU_AA_DESC] = "Edge smoothing at the end of the frame: off, the game's own FXAA, or SMAA 1x, which keeps fine "
+                        "detail sharper than FXAA. With an upscaler on, the game's FXAA stands.",
+    [UI_MENU_SMAA] = "SMAA",
     [UI_MENU_REFLEX] = "Low Latency",
     [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
@@ -5278,6 +5282,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
                           "DLAA no hace falta.",
+    [UI_MENU_AA] = "Antialiasing",
+    [UI_MENU_AA_DESC] = "El suavizado de bordes al final del fotograma: desactivado, el FXAA del propio juego o SMAA 1x, "
+                        "que conserva los detalles finos más nítidos que el FXAA. Con un escalador activo queda el FXAA del juego.",
+    [UI_MENU_SMAA] = "SMAA",
     [UI_MENU_REFLEX] = "Baja latencia",
     [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
