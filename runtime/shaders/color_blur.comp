@@ -1,0 +1,39 @@
+#version 450
+// One separable pass of the luma blur behind the Natural Frio preset's Clarity (runtime/vk_color.c): the kernel is
+// Clarity's radius-3 kernel (by Ioxa), applied horizontally or vertically (the step says which) at the output's own
+// resolution, sampling the input with the linear sampler. The cascade runs it half size, half size, quarter size;
+// the last vertical pass lives in shaders/color_grade.comp, where the blend happens. When luma_in is set the input
+// is the colour intermediate and each tap is reduced to Clarity's luma first (blurring the colour and taking the
+// luma afterwards is the same sum); otherwise the input is already luma in .r. Tap distances are in full-size
+// pixels times Clarity's offset of 2, as in the original: step is that distance for an offset of 1, in UV.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, r16f) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    ivec2 size;    // the output's size
+    vec2 step;     // one kernel offset step, in UV: (2 / full width, 0) or (0, 2 / full height)
+    int luma_in;   // 1: the input is colour, reduce each tap to luma
+} pc;
+
+float tap(vec2 uv) {
+    vec4 c = texture(src, uv);
+    return pc.luma_in == 1 ? dot(c.rgb, vec3(0.32786885, 0.655737705, 0.0163934436)) : c.r;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, pc.size))) return;
+    const float offs[15] = {0.0, 1.4953705027, 3.4891992113, 5.4830312105, 7.4768683759, 9.4707125766, 11.4645656736,
+                            13.4584295168, 15.4523059431, 17.4461967743, 19.4401038149, 21.43402885, 23.4279736431,
+                            25.4219399344, 27.4159294386};
+    const float wts[15] = {0.0443266667, 0.0872994708, 0.0820892038, 0.0734818355, 0.0626171681, 0.0507956191,
+                           0.0392263968, 0.0288369812, 0.0201808877, 0.0134446557, 0.0085266392, 0.0051478359,
+                           0.0029586248, 0.0016187257, 0.0008430913};
+    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
+    float v = tap(uv) * wts[0];
+    for (int i = 1; i < 15; ++i) {
+        v += tap(uv + offs[i] * pc.step) * wts[i];
+        v += tap(uv - offs[i] * pc.step) * wts[i];
+    }
+    imageStore(dst, p, vec4(v, 0.0, 0.0, 1.0));
+}
