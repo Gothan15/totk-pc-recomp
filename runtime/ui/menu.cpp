@@ -727,6 +727,13 @@ static void row_clarity(void) {
     opt_choice_list("TOTK_CLARITY", UI_MENU_CLARITY, vals, names, 4, UI_MENU_CLARITY_DESC);
 }
 
+static void row_dark_nights(void) {
+    static const char *const vals[] = {"off", "light", "strong"};
+    const char *const names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DARK_NIGHTS_LIGHT),
+                                 menu_text(UI_MENU_DARK_NIGHTS_STRONG)};
+    opt_choice_list("TOTK_DARK_NIGHTS", UI_MENU_DARK_NIGHTS, vals, names, 3, UI_MENU_DARK_NIGHTS_DESC);
+}
+
 static void row_gpu(void) {
     const char *vals[MAX_GPUS + 1], *names[MAX_GPUS + 1];
     char idx[MAX_GPUS][4];
@@ -807,11 +814,11 @@ static const char *present_note(void) {
 static void rows_color(void) {
     static const struct { const char *name, *b, *c, *s, *g; } presets[] = {
         {"default", "0", "100", "100", "1"}, {"vivid", "0", "115", "135", "0.95"}, {"clarity", "2", "110", "115", "1"},
-        {"awakened", "0", "100", "100", "1"}};
+        {"awakened", "0", "100", "100", "1"}, {"naturalfrio", "0", "100", "100", "1"}};
     static const UiTextId names[] = {UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
-                                     UI_MENU_COLOR_CUSTOM, UI_MENU_COLOR_AWAKENED};
+                                     UI_MENU_COLOR_CUSTOM, UI_MENU_COLOR_AWAKENED, UI_MENU_COLOR_NATURALFRIO};
     opt_group(UI_MENU_COLOR);
-    if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 5, UI_MENU_COLOR_PRESET_DESC)) {
+    if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 6, UI_MENU_COLOR_PRESET_DESC)) {
         const char *p = cfg_value("TOTK_COLOR_PRESET");
         for (const auto &e : presets)
             if (!strcmp(p, e.name)) {
@@ -875,6 +882,7 @@ static void tab_screen(float scale) {
     opt_slider("TOTK_AO_STRENGTH", UI_MENU_AO_STRENGTH, 0, 300, UI_MENU_AO_STRENGTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_AO_RADIUS", UI_MENU_AO_RADIUS, 25, 300, UI_MENU_AO_RADIUS_DESC, 5, "%.0f %%");
     row_clarity();
+    row_dark_nights();
     if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines
@@ -903,7 +911,8 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
     static const UiTextId god_rays[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
-    opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
+    static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA};
+    opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 3, UI_MENU_AA_DESC);
     rows_color();
     opt_group(UI_MENU_HDR_GROUP);
     opt_toggle("TOTK_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
