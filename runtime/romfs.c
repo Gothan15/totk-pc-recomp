@@ -1129,6 +1129,32 @@ static void dark_nights_overlay(void) {
     free(dic);
 }
 
+// The open world's palette pack with the native fog turned off (vk_fog.c), when TOTK_VOL_FOG replaces it
+// with our volumetric fog. After clarity's and dark nights' overlays, so it composes over both: clarity's
+// bloom and the darkened night colours stay, the fog distances, Y-fog and volume mask go. The cave pack is
+// untouched: caves keep their authored fog, and our pass fades out under rock.
+static void vol_fog_overlay(void) {
+    static const char keeps[] = "the native fog stays";
+    const char *value = cfg_get("TOTK_VOL_FOG");
+    if (!vol_fog_replaces_native()) {
+        if (value && *value && strcmp(value, "vanilla"))
+            rt_log("volumetric fog: TOTK_VOL_FOG=%s is not vanilla, light or strong; the native fog stays", value);
+        return;
+    }
+    Overlay *dic_base;
+    size_t dn;
+    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
+    if (!dic) return;
+    Overlay *base;
+    size_t n;
+    void *in = read_served(ENVPAL, &base, &n, keeps), *out = NULL;
+    size_t out_n = 0;
+    int ok = in && vol_fog_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
+    free(in);
+    if (ok) serve_generated(ENVPAL, base, out, out_n, "volumetric fog", "native fog off", keeps);
+    free(dic);
+}
+
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;
 // the one the settings asked for at start, the one overlay_init loaded (NULL: the game's own prompts) and why the first
 // did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu.cpp prompts_note).
@@ -1363,6 +1389,7 @@ static void overlay_init(void) {
     camera_overlay();
     clarity_overlay();
     dark_nights_overlay();
+    vol_fog_overlay();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     for (size_t k = 1; k < noverlay; k++)   // overlay_contest left one per file; the generated ones replace in place

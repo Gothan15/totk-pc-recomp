@@ -1,4 +1,5 @@
 // GPU timestamps for the host effects (TOTK_FX_TIMES=1, default off): contact shadows/AO, water, SSR, god rays,
+// volumetric fog,
 // SMAA and the present colour pass (the game's picture and frame generation's generated picture separately).
 // A begin/end pair brackets the commands an effect records; the results are read back later, without waiting,
 // and a summary line (mean/max per effect) is logged about every ten seconds. With the knob off, begin returns
@@ -12,6 +13,7 @@ enum {
     VK_FX_WATER,
     VK_FX_SSR,
     VK_FX_GODRAYS,
+    VK_FX_FOG,
     VK_FX_SMAA,
     VK_FX_COLOR_REAL,
     VK_FX_COLOR_GENERATED,

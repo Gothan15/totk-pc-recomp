@@ -320,6 +320,10 @@ int clarity_pack_build(const char *rel, int cave, const void *in, size_t n, cons
                                                            // malloc'd; 0 = off or cannot (logged)
 int clarity_patch_table(void *data, size_t n, int preset, int cave);   // a BYML v7 palette table; --probe-clarity
 int clarity_get_f32(const void *data, size_t n, const char *path, float *v);   // a float field of that table; probe
+// ---- volumetric fog (vk_fog.c): TOTK_VOL_FOG
+int vol_fog_replaces_native(void);                         // light or strong: the native fog is turned off at start
+int vol_fog_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
+                       size_t *out_n);                     // the EnvPalette pack with the native fog off (clarity.c)
 // ---- dark nights (dark_nights.c): TOTK_DARK_NIGHTS
 int dark_nights_level(void);                               // 0 off, 1 light, 2 strong
 int dark_nights_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,

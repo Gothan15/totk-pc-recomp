@@ -30,6 +30,11 @@ static const EnvMul env_mul[] = {
     {1.75f, 1.25f, 0.58f, 0.65f, 0.72f},
     {2.4f, 1.5f, 0.42f, 0.52f, 0.50f},
     {5.0f, 2.5f, 0.15f, 0.25f, 0.35f},
+    // Index 4 is not a clarity preset: it is the native fog turned off for the volumetric fog that replaces
+    // it (vk_fog.c, vol_fog_pack_build). The distances go a thousandfold out, beyond any view the game
+    // draws, and the Y-fog and the volume mask are zeroed; bloom keeps the game's value, as clarity's own
+    // patch under it left it.
+    {1000.0f, 1000.0f, 0.0f, 0.0f, 1.0f},
 };
 static const CaveMul cave_mul[] = {
     {1.0f, 1.0f, 1.0f},
@@ -37,13 +42,13 @@ static const CaveMul cave_mul[] = {
     {2.0f, 0.52f, 0.55},
     {3.0f, 0.30f, 0.40},
 };
-static const char *const preset_names[] = {"off", "subtle", "balanced", "crystal"};
+static const char *const preset_names[] = {"off", "subtle", "balanced", "crystal", "fog off"};
 
 // The preset the settings name now; 0 (off) for "off" and for a value the menu cannot write.
 int clarity_preset(void) {
     const char *v = cfg_value("TOTK_CLARITY");
     if (!v) return 0;
-    for (int i = 1; i < (int)(sizeof preset_names / sizeof *preset_names); i++)
+    for (int i = 1; i < 4; i++)   // index 4 is the fog-off patch, not a clarity preset
         if (!strcmp(v, preset_names[i])) return i;
     return 0;
 }
@@ -249,9 +254,8 @@ static int clarity_patch_pack(void *data, size_t n, int preset, int cave, int *t
 
 // The decompressed pack with its tables patched and compressed again with the game's dictionary: malloc'd bytes in
 // *out. 0 keeps the game's pack, with the reason in the log.
-int clarity_pack_build(const char *rel, int cave, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
-                       void **out, size_t *out_n) {
-    int preset = clarity_preset();
+static int pack_build_preset(const char *rel, int cave, int preset, const void *in, size_t n, const void *zsdic,
+                             size_t zsdic_n, void **out, size_t *out_n) {
     *out = NULL;
     if (!preset) return 0;
     int ok = 0;
@@ -305,4 +309,17 @@ done:
     ZSTD_freeDDict(dd);
     ZSTD_freeCDict(cd);
     return ok;
+}
+
+int clarity_pack_build(const char *rel, int cave, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                       void **out, size_t *out_n) {
+    return pack_build_preset(rel, cave, clarity_preset(), in, n, zsdic, zsdic_n, out, out_n);
+}
+
+// The open world's palette pack with the native fog turned off (preset 4 above), for the volumetric fog
+// that replaces it (vk_fog.c). Served after clarity's overlay, so clarity's bloom survives and its fog
+// distances are overridden. The cave pack is never passed here: caves keep their authored fog.
+int vol_fog_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
+                       size_t *out_n) {
+    return pack_build_preset(rel, 0, 4, in, n, zsdic, zsdic_n, out, out_n);
 }
