@@ -51,6 +51,15 @@ typedef struct VkExecTarget {
     uint8_t scale;                       // VkTexImage.scale
 } VkExecTarget;
 
+// The host effects after the lighting composite (contact shadows, water, reflections, god rays) can write the
+// B10G11R11 scene colour in place when its image was made with storage usage (vk_scene_storage_wanted,
+// vk_contact.c: contact shadows, a Vulkan AO mode or one of those effects on at the start). Without it they
+// write a work image and blit it back, which is also what an effect switched on in play does until a restart.
+static inline int vk_exec_scene_in_place(const VkExecTarget *scene) {
+    return scene->img && scene->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !scene->level &&
+           (scene->img->usage & VK_IMAGE_USAGE_STORAGE_BIT);
+}
+
 // TOTK_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
 typedef struct {
     uint64_t passes, draws_seen, draws, clears, copies, dispatches, submits;

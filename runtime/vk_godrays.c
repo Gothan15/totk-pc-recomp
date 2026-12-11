@@ -13,16 +13,19 @@
 //
 // The record, in order:
 //   1. vk_exec_barrier: the scene colour and the depth are final at this point, and out of the feedback layout.
-//   2. godrays.comp at half the scene's size: each pixel walks 32 steps toward the light's screen position and
-//      gathers the mask there — the scene colour above 0.55, kept only where the linear depth is the far plane
-//      (open sky), scaled by the lighting target's alpha, the main light's visibility, so a light the game puts
-//      in shadow or underground casts nothing. Stored into the half-size shafts image (RGBA16F).
-//   3. godrays_blend.comp at the scene's size: the shafts, bilinearly upsampled, added over the scene colour
-//      into the full-size work image (RGBA16F).
-//   4. The work image blitted back into the game's scene colour, and vk_texture_storage_written said, as the
-//      march and the reflections do.
-// The game's scene colour is never written in place (it has no storage usage unless contact shadows were on at
-// start, and this setting switches while the game runs); the work images only grow, as the reflections' do.
+//   2. godrays_mask.comp at half the scene's size: the mask the walk gathers — the scene colour above 0.55, kept
+//      only where the linear depth is the far plane (open sky), scaled by the lighting target's alpha, the main
+//      light's visibility, so a light the game puts in shadow or underground casts nothing. Stored into the
+//      half-size mask image (B10G11R11), once per pixel instead of at every step of the walk.
+//   3. godrays.comp at half the scene's size: each pixel walks toward the light's screen position, a step count
+//      by the walk's length, gathering the mask with one bilinear read per step. Stored into the half-size
+//      shafts image (RGBA16F).
+//   4. godrays_blend.comp at the scene's size: the shafts, bilinearly upsampled, added over the scene colour —
+//      in place when it has storage usage (vk_exec_scene_in_place), else into the full-size work image
+//      (RGBA16F), which is then blitted back. vk_texture_storage_written is said either way, as the march and
+//      the reflections do. The setting switches while the game runs; switched on in play with no storage usage
+//      on the scene images, the work image serves until a restart. The work images only grow, as the
+//      reflections' do.
 // No temporal history: the radial integral is smooth from frame to frame, so there is nothing to accumulate and
 // nothing to ghost. Frames with no usable light (no direction in the block, the light behind the camera, no
 // lighting target this frame, night underground where the visibility is 0) record nothing, and with the setting
@@ -33,6 +36,7 @@
 
 #include "cfg.h"
 #include "godrays_blend_spv.h"
+#include "godrays_mask_spv.h"
 #include "godrays_spv.h"
 #include "host.h"
 #include "vk.h"
@@ -48,12 +52,12 @@ static struct {
     int logged;
     PFN_vkCmdPushDescriptorSetKHR push;
     VkSampler nearest, linear;
-    struct { VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkPipeline pipe; } acc, blend;
+    struct { VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkPipeline pipe; } mask, acc, blend, blend_scene;
     struct Work {
         uint32_t w, h;           // the scene size the images cover (they only grow)
-        VkImage shafts, out;
-        VmaAllocation shafts_mem, out_mem;
-        VkImageView shafts_view, out_view;
+        VkImage mask, shafts, out;
+        VmaAllocation mask_mem, shafts_mem, out_mem;
+        VkImageView mask_view, shafts_view, out_view;
     } work;
     uint64_t runs;
 } S = {.ok = -1};
@@ -65,17 +69,17 @@ void vk_godrays_frame(void) {
 
 int vk_godrays_wanted(void) { return S.ok != 0 && S.level > 0; }
 
-static int image2d(uint32_t w, uint32_t h, VkImageUsageFlags usage, VkImage *img, VmaAllocation *mem,
-                   VkImageView *view) {
+static int image2d(uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage, VkImage *img,
+                   VmaAllocation *mem, VkImageView *view) {
     const VkCtx *c = vk_ctx();
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-                            .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {w, h, 1}, .mipLevels = 1,
+                            .format = format, .extent = {w, h, 1}, .mipLevels = 1,
                             .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = usage, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
     if (vmaCreateImage(c->vma, &ii, &ai, img, mem, NULL) != VK_SUCCESS) return 0;
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = *img,
-                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     return vkCreateImageView(c->device, &vi, NULL, view) == VK_SUCCESS;
 }
@@ -136,7 +140,7 @@ static int init(void) {
                                 VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
                                 VK_FORMAT_FEATURE_BLIT_DST_BIT;
     VkFormatFeatureFlags scene = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-                                 VK_FORMAT_FEATURE_BLIT_DST_BIT;
+                                 VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
     if ((rgba.optimalTilingFeatures & work) != work || (r11.optimalTilingFeatures & scene) != scene) {
         rt_log("god rays: off: the device cannot store into, filter or blit the float formats they work in");
         return 0;
@@ -149,17 +153,24 @@ static int init(void) {
                               .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0};
     VkSamplerCreateInfo sl = sn;
     sl.magFilter = sl.minFilter = VK_FILTER_LINEAR;
-    static const VkDescriptorType acc_t[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+    static const VkDescriptorType mask_t[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+    static const VkDescriptorType acc_t[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
     static const VkDescriptorType blend_t[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+    static const VkDescriptorType blend_scene_t[] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                                     VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
     if (!S.push || vkCreateSampler(c->device, &sn, NULL, &S.nearest) != VK_SUCCESS ||
         vkCreateSampler(c->device, &sl, NULL, &S.linear) != VK_SUCCESS ||
-        !make_pipe(c, S.acc.dsl = make_dsl(c, acc_t, 4), 32, godrays_spv, sizeof godrays_spv, &S.acc.layout,
+        !make_pipe(c, S.mask.dsl = make_dsl(c, mask_t, 4), 16, godrays_mask_spv, sizeof godrays_mask_spv,
+                   &S.mask.layout, &S.mask.pipe) ||
+        !make_pipe(c, S.acc.dsl = make_dsl(c, acc_t, 2), 32, godrays_spv, sizeof godrays_spv, &S.acc.layout,
                    &S.acc.pipe) ||
         !make_pipe(c, S.blend.dsl = make_dsl(c, blend_t, 3), 20, godrays_blend_spv, sizeof godrays_blend_spv,
-                   &S.blend.layout, &S.blend.pipe)) {
+                   &S.blend.layout, &S.blend.pipe) ||
+        !make_pipe(c, S.blend_scene.dsl = make_dsl(c, blend_scene_t, 2), 20, godrays_blend_scene_spv,
+                   sizeof godrays_blend_scene_spv, &S.blend_scene.layout, &S.blend_scene.pipe)) {
         rt_log("god rays: off: their passes could not be set up");
         return 0;
     }
@@ -169,8 +180,10 @@ static int init(void) {
 static void work_free(void *arg) {
     struct Work *k = arg;
     const VkCtx *c = vk_ctx();
+    if (k->mask_view) vkDestroyImageView(c->device, k->mask_view, NULL);
     if (k->shafts_view) vkDestroyImageView(c->device, k->shafts_view, NULL);
     if (k->out_view) vkDestroyImageView(c->device, k->out_view, NULL);
+    if (k->mask) vmaDestroyImage(c->vma, k->mask, k->mask_mem);
     if (k->shafts) vmaDestroyImage(c->vma, k->shafts, k->shafts_mem);
     if (k->out) vmaDestroyImage(c->vma, k->out, k->out_mem);
     free(k);
@@ -186,18 +199,21 @@ static int work_for(VkExec *ex, uint32_t w, uint32_t h) {
     struct Work *old = malloc(sizeof *old);
     VkImageUsageFlags xfer = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!old ||
-        !image2d((n.w + 1) / 2, (n.h + 1) / 2, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, &n.shafts,
-                 &n.shafts_mem, &n.shafts_view) ||
-        !image2d(n.w, n.h, VK_IMAGE_USAGE_STORAGE_BIT | xfer, &n.out, &n.out_mem, &n.out_view)) {
+        !image2d((n.w + 1) / 2, (n.h + 1) / 2, VK_FORMAT_B10G11R11_UFLOAT_PACK32,
+                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, &n.mask, &n.mask_mem, &n.mask_view) ||
+        !image2d((n.w + 1) / 2, (n.h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT,
+                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, &n.shafts, &n.shafts_mem, &n.shafts_view) ||
+        !image2d(n.w, n.h, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | xfer, &n.out, &n.out_mem,
+                 &n.out_view)) {
         if (old) *old = n, work_free(old);
         return 0;
     }
     *old = *k, *k = n;
     if (old->out) vk_completion_add(ex->fence, work_free, old);
     else free(old);
-    VkImageMemoryBarrier2 ib[2];
-    VkImage im[2] = {k->shafts, k->out};
-    for (int i = 0; i < 2; i++)
+    VkImageMemoryBarrier2 ib[3];
+    VkImage im[3] = {k->mask, k->shafts, k->out};
+    for (int i = 0; i < 3; i++)
         ib[i] = (VkImageMemoryBarrier2){.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
                                         .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                         .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -206,7 +222,7 @@ static int work_for(VkExec *ex, uint32_t w, uint32_t h) {
                                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = im[i],
                                         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 2,
+    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 3,
                            .pImageMemoryBarriers = ib};
     vkCmdPipelineBarrier2(ex->cb, &di);
     ex->recorded++;
@@ -224,6 +240,7 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
     if (sun_u < -2.0f || sun_u > 3.0f || sun_v < -2.0f || sun_v > 3.0f) return;   // far off-axis: nothing to gather
     float fade = inv / 0.25f;
     if (fade > 1.0f) fade = 1.0f;
+    if (fade < 0.02f) return;   // the light too far off-axis for the shafts to show (the lz gate above is stricter)
     uint32_t w = scene->width, h = scene->height;
     if (!work_for(ex, w, h)) {
         rt_log("god rays: off: no memory for a %ux%u scene", w, h);
@@ -237,60 +254,99 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, depth->base_layer, 1, 0);
     VkImageView uv = vk_exec_target_view(sun->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, sun->base_layer, 1, 0);
-    if (!sv || !dv || !uv) return;
+    int in_place = vk_exec_scene_in_place(scene);
+    VkImageView ov = in_place ? vk_exec_target_view(scene->img, scene->format, VK_IMAGE_VIEW_TYPE_2D,
+                                                    VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1, 0)
+                              : k->out_view;
+    if (!sv || !dv || !uv || !ov) return;
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_GODRAYS);
     // A full barrier that also takes the G-buffer's images out of the feedback layout (vk_contact_exec says why).
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
     uint32_t hw = (w + 1) / 2, hh = (h + 1) / 2;
-    // 1. the accumulation, at half the scene's size
-    VkDescriptorImageInfo ai[4] = {{S.linear, sv, VK_IMAGE_LAYOUT_GENERAL},
+    // 1. the mask, at half the scene's size, once per pixel
+    VkDescriptorImageInfo mi[4] = {{S.linear, sv, VK_IMAGE_LAYOUT_GENERAL},
                                    {S.nearest, dv, VK_IMAGE_LAYOUT_GENERAL},
                                    {S.linear, uv, VK_IMAGE_LAYOUT_GENERAL},
-                                   {VK_NULL_HANDLE, k->shafts_view, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet aw[4];
+                                   {VK_NULL_HANDLE, k->mask_view, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet mw[4];
     for (uint32_t i = 0; i < 4; i++)
-        aw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
+        mw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
                                        .descriptorCount = 1,
                                        .descriptorType = i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                                               : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                       .pImageInfo = &mi[i]};
+    float mpc[4] = {(float)w, (float)h, (float)hw, (float)hh};
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.mask.pipe);
+    rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.mask.layout, 0, 4, mw);
+    vkCmdPushConstants(cb, S.mask.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof mpc, mpc);
+    vkCmdDispatch(cb, (hw + 7) / 8, (hh + 7) / 8, 1);
+    mem_barrier(cb);
+    // 2. the accumulation, at half the scene's size, one mask read per step
+    VkDescriptorImageInfo ai[2] = {{S.linear, k->mask_view, VK_IMAGE_LAYOUT_GENERAL},
+                                   {VK_NULL_HANDLE, k->shafts_view, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet aw[2];
+    for (uint32_t i = 0; i < 2; i++)
+        aw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
+                                       .descriptorCount = 1,
+                                       .descriptorType = i < 1 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                        .pImageInfo = &ai[i]};
     float apc[8] = {sun_u, sun_v, fade, TAPS_CAL, (float)w, (float)h, (float)hw, (float)hh};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.acc.pipe);
-    rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.acc.layout, 0, 4, aw);
+    rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.acc.layout, 0, 2, aw);
     vkCmdPushConstants(cb, S.acc.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof apc, apc);
     vkCmdDispatch(cb, (hw + 7) / 8, (hh + 7) / 8, 1);
     mem_barrier(cb);
-    // 2. the blend, at the scene's size, into the work image
-    VkDescriptorImageInfo bi[3] = {{S.nearest, sv, VK_IMAGE_LAYOUT_GENERAL},
-                                   {S.linear, k->shafts_view, VK_IMAGE_LAYOUT_GENERAL},
-                                   {VK_NULL_HANDLE, k->out_view, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet bw[3];
-    for (uint32_t i = 0; i < 3; i++)
-        bw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
-                                       .descriptorCount = 1,
-                                       .descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                                                               : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                       .pImageInfo = &bi[i]};
+    // 3. the blend, at the scene's size: in place, or into the work image
     float bpc[5] = {(float)w, (float)h, (float)((k->w + 1) / 2), (float)((k->h + 1) / 2),
                     S.level == 2 ? 1.2f : 0.6f};   // the shafts image's size, for the blend's uv mapping
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.blend.pipe);
-    rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.blend.layout, 0, 3, bw);
-    vkCmdPushConstants(cb, S.blend.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof bpc, bpc);
+    if (in_place) {
+        VkDescriptorImageInfo bi[2] = {{VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL},
+                                       {S.linear, k->shafts_view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet bw[2];
+        for (uint32_t i = 0; i < 2; i++)
+            bw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
+                                           .descriptorCount = 1,
+                                           .descriptorType = i < 1 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                                   : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                           .pImageInfo = &bi[i]};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.blend_scene.pipe);
+        rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.blend_scene.layout, 0, 2, bw);
+        vkCmdPushConstants(cb, S.blend_scene.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof bpc, bpc);
+    } else {
+        VkDescriptorImageInfo bi[3] = {{S.nearest, sv, VK_IMAGE_LAYOUT_GENERAL},
+                                       {S.linear, k->shafts_view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet bw[3];
+        for (uint32_t i = 0; i < 3; i++)
+            bw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
+                                           .descriptorCount = 1,
+                                           .descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                                                   : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                           .pImageInfo = &bi[i]};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.blend.pipe);
+        rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.blend.layout, 0, 3, bw);
+        vkCmdPushConstants(cb, S.blend.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof bpc, bpc);
+    }
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
     mem_barrier(cb);
-    // 3. the picture back into the game's scene colour
-    VkImageBlit b = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                     .srcOffsets = {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}},
-                     .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1},
-                     .dstOffsets = {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}}};
-    vkCmdBlitImage(cb, k->out, VK_IMAGE_LAYOUT_GENERAL, scene->image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
+    // 4. without storage usage on the scene colour, the picture back into it from the work image
+    if (!in_place) {
+        VkImageBlit b = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                         .srcOffsets = {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}},
+                         .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1},
+                         .dstOffsets = {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}}};
+        vkCmdBlitImage(cb, k->out, VK_IMAGE_LAYOUT_GENERAL, scene->image, VK_IMAGE_LAYOUT_GENERAL, 1, &b,
+                       VK_FILTER_NEAREST);
+    }
     vk_texture_storage_written(scene->img);   // as the march does: a fence write-back snapshot made before is stale
     vk_fx_times_end(cb, fx);
-    ex->recorded += 8;
+    ex->recorded += in_place ? 10 : 11;
     if (!S.runs++)
-        rt_log("god rays: shafts on a %ux%u scene, the light toward %.3f %.3f %.3f (view space), level %s", w, h, lx, ly,
-               lz, S.level == 2 ? "strong" : "light");
+        rt_log("god rays: shafts on a %ux%u scene, the light toward %.3f %.3f %.3f (view space), level %s, %s", w, h,
+               lx, ly, lz, S.level == 2 ? "strong" : "light",
+               in_place ? "blended in place" : "through a work image (no storage usage on the scene colour)");
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }
 
@@ -298,18 +354,26 @@ void vk_godrays_release(void) {
     VkCtx *c = vk_ctx();
     if (!c || S.ok < 0) return;
     struct Work *k = &S.work;
+    if (k->mask_view) vkDestroyImageView(c->device, k->mask_view, NULL);
     if (k->shafts_view) vkDestroyImageView(c->device, k->shafts_view, NULL);
     if (k->out_view) vkDestroyImageView(c->device, k->out_view, NULL);
+    if (k->mask) vmaDestroyImage(c->vma, k->mask, k->mask_mem);
     if (k->shafts) vmaDestroyImage(c->vma, k->shafts, k->shafts_mem);
     if (k->out) vmaDestroyImage(c->vma, k->out, k->out_mem);
+    if (S.mask.pipe) vkDestroyPipeline(c->device, S.mask.pipe, NULL);
     if (S.acc.pipe) vkDestroyPipeline(c->device, S.acc.pipe, NULL);
     if (S.blend.pipe) vkDestroyPipeline(c->device, S.blend.pipe, NULL);
+    if (S.blend_scene.pipe) vkDestroyPipeline(c->device, S.blend_scene.pipe, NULL);
     if (S.nearest) vkDestroySampler(c->device, S.nearest, NULL);
     if (S.linear) vkDestroySampler(c->device, S.linear, NULL);
+    if (S.mask.layout) vkDestroyPipelineLayout(c->device, S.mask.layout, NULL);
     if (S.acc.layout) vkDestroyPipelineLayout(c->device, S.acc.layout, NULL);
     if (S.blend.layout) vkDestroyPipelineLayout(c->device, S.blend.layout, NULL);
+    if (S.blend_scene.layout) vkDestroyPipelineLayout(c->device, S.blend_scene.layout, NULL);
+    if (S.mask.dsl) vkDestroyDescriptorSetLayout(c->device, S.mask.dsl, NULL);
     if (S.acc.dsl) vkDestroyDescriptorSetLayout(c->device, S.acc.dsl, NULL);
     if (S.blend.dsl) vkDestroyDescriptorSetLayout(c->device, S.blend.dsl, NULL);
+    if (S.blend_scene.dsl) vkDestroyDescriptorSetLayout(c->device, S.blend_scene.dsl, NULL);
     memset(&S, 0, sizeof S);
     S.ok = -1;
 }

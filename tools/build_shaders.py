@@ -23,6 +23,12 @@ TARGET = 'vulkan1.1'
 STAGES = {'.comp': 'compute', '.vert': 'vertex', '.frag': 'fragment'}
 VARIANTS = {'contact_shadow': {
     'contact_shadow_xegtao': ('XE_GTAO=1',),
+}, 'ssr': {
+    'ssr_scene': ('SCENE_DST=1',),          # the scene colour written in place instead of a work image
+}, 'godrays_blend': {
+    'godrays_blend_scene': ('SCENE_DST=1',),
+}, 'water_surface': {
+    'water_surface_scene': ('SCENE_DST=1',),
 }}
 
 
