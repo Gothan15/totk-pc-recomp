@@ -216,7 +216,7 @@ static float menu_scale(uint32_t h) {
 static void style_init(ImGuiStyle &s) {
     ImGui::StyleColorsDark(&s);
     s.WindowRounding = 8; s.FrameRounding = 5; s.GrabRounding = 5; s.TabRounding = 5; s.ChildRounding = 6;
-    s.WindowPadding = ImVec2(28, 22); s.FramePadding = ImVec2(14, 8); s.ItemSpacing = ImVec2(14, 12);
+    s.WindowPadding = ImVec2(32, 26); s.FramePadding = ImVec2(16, 10); s.ItemSpacing = ImVec2(16, 14);
     s.WindowBorderSize = 1; s.ChildBorderSize = 1; s.FrameBorderSize = 1; s.ScrollbarSize = 14;
     ImVec4 *c = s.Colors;
     ImVec4 bg(0.029f, 0.042f, 0.069f, 0.97f);          // oklch(0.148 0.016 262)
@@ -1686,6 +1686,14 @@ static void tab_mods(float scale) {
                                menu_text(UI_MENU_MODS_MOVE_HINT)};
         for (const char *part : parts)
             if (*part && k >= 0 && k < (int)sizeof desc) k += snprintf(desc + k, sizeof desc - k, "\n\n%s", part);
+        // the impact note every description ends with; a mod's is appended here, after its dynamic parts
+        if (k >= 0 && k < (int)sizeof desc)
+            snprintf(desc + k, sizeof desc - k, "\n%s",
+                     !strcmp(menu_text_lang(), "es")
+                         ? "Estabilidad: un mod puede bajar el rendimiento o colgar el juego; si algo falla, apaga "
+                           "los últimos que activaste."
+                         : "Stability: a mod can lower performance or hang the game; if something breaks, turn off "
+                           "the ones you enabled last.");
         const char *note = m->enabled && m->problem != MOD_OK ? menu_text(UI_MENU_MODS_UNUSED) : after;
         int s = opt_text_row(id, m->name, menu_text(m->enabled ? UI_MENU_ON : UI_MENU_OFF), note, desc, true);
         if (s == 2 || s == -1 || s == 1) {
@@ -1775,7 +1783,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     }
 
     // the heights the page leaves free: the description bar and the bottom row
-    float desc_h = fs * 3.4f, foot_h = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
+    float desc_h = fs * 4.9f, foot_h = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
     opt_reserve_bottom(desc_h + foot_h + st.ItemSpacing.y);
 
     float side_w = 248 * scale, body_y = ImGui::GetCursorPosY();
@@ -1785,9 +1793,9 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     // D-pad keeps its moves (the old tab bar's reason, kept). The active item carries the steel bar and its
     // modified counter in mono; a click or A on an item selects it.
     for (int k = 0; k < TAB_COUNT; k++) {
-        ImGui::SetCursorPos(ImVec2(st.WindowPadding.x, body_y + k * (fs * 1.9f + 4 * scale)));
+        ImGui::SetCursorPos(ImVec2(st.WindowPadding.x, body_y + k * (fs * 2.1f + 8 * scale)));
         ImVec2 p = ImGui::GetCursorScreenPos();
-        float iw = side_w - 16 * scale, ih = fs * 1.9f;
+        float iw = side_w - 16 * scale, ih = fs * 2.1f;
         ImGui::PushID(k);
         ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
         bool clicked = ImGui::InvisibleButton("##section", ImVec2(iw, ih), ImGuiButtonFlags_EnableNav);
@@ -1802,7 +1810,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         if (k == g_tab)
             dl->AddRectFilled(ImVec2(p.x, p.y + 6 * scale), ImVec2(p.x + 3 * scale, p.y + ih - 6 * scale),
                               IM_COL32(155, 173, 192, 255), 1.5f * scale);
-        dl->AddText(ImVec2(p.x + 16 * scale, p.y + (ih - fs) * 0.5f),
+        dl->AddText(ImVec2(p.x + 18 * scale, p.y + (ih - fs) * 0.5f),
                     k == g_tab ? IM_COL32(219, 224, 230, 255) : IM_COL32(137, 144, 153, 255),
                     menu_text(kTabNames[k]));
         int modified = opt_page_modified(kPageIds[k]);
@@ -1822,7 +1830,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
                 ImVec2(win.x + st.WindowPadding.x + side_w, win.y + body_y + body_h), IM_COL32(36, 43, 53, 255), 1.0f);
 
     // content: the search box over the page. "/" focuses it; typing filters the page's rows by label.
-    float content_x = st.WindowPadding.x + side_w + 20 * scale;
+    float content_x = st.WindowPadding.x + side_w + 24 * scale;
     ImGui::SetCursorPos(ImVec2(content_x, body_y));
     ImGui::SetNextItemWidth(ImGui::GetWindowWidth() - content_x - st.WindowPadding.x);
     if (!typing && !g_modal && ImGui::IsKeyPressed(ImGuiKey_Slash, false)) ImGui::SetKeyboardFocusHere();
@@ -1856,10 +1864,38 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     dl->AddLine(ImVec2(win.x + st.WindowPadding.x, win.y + desc_y - st.ItemSpacing.y * 0.5f),
                 ImVec2(win.x + ImGui::GetWindowWidth() - st.WindowPadding.x, win.y + desc_y - st.ItemSpacing.y * 0.5f),
                 IM_COL32(36, 43, 53, 255), 1.0f);
-    ImGui::SetCursorPos(ImVec2(st.WindowPadding.x, desc_y));
-    ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - st.WindowPadding.x);
-    ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.82f, 1), "%s", opt_desc_shown());
-    ImGui::PopTextWrapPos();
+    // the description drawn line by line: airier leading than ImGui's text, a gap between paragraphs, and the
+    // impact note each description ends with ("Performance: ..." / "Rendimiento: ...") in steel
+    {
+        ImFont *font = ImGui::GetFont();
+        float wrap_w = ImGui::GetWindowWidth() - st.WindowPadding.x * 2, lead = fs * 1.38f;
+        float x = win.x + st.WindowPadding.x, y = win.y + desc_y;
+        ImVec4 clip(x, y, x + wrap_w, y + desc_h);
+        const char *t = opt_desc_shown();
+        while (*t && y < clip.w) {
+            const char *para_end = strchr(t, '\n');
+            if (!para_end) para_end = t + strlen(t);
+            bool note = !strncmp(t, "Performance:", 12) || !strncmp(t, "Rendimiento:", 12) ||
+                        !strncmp(t, "Stability:", 10) || !strncmp(t, "Estabilidad:", 12) ||
+                        !strncmp(t, "Performance and stability:", 26) ||
+                        !strncmp(t, "Rendimiento y estabilidad:", 26);
+            ImU32 col = note ? IM_COL32(155, 173, 192, 255) : IM_COL32(191, 199, 209, 255);
+            const char *line = t;
+            while (line < para_end && y < clip.w) {
+                const char *next = font->CalcWordWrapPositionA(1.0f, line, para_end, wrap_w);
+                if (next <= line) next = para_end;
+                dl->AddText(font, fs, ImVec2(x, y), col, line, next, 0, &clip);
+                y += lead;
+                line = next;
+                while (line < para_end && *line == ' ') line++;
+            }
+            t = *para_end ? para_end + 1 : para_end;
+            if (*t == '\n') {   // a blank line in the text: half a line of air
+                y += lead * 0.5f;
+                t++;
+            }
+        }
+    }
 
     // bottom row: the shortcuts (or the save status) on the left, the two buttons on the right
     float y = ImGui::GetWindowHeight() - st.WindowPadding.y - ImGui::GetFrameHeight();

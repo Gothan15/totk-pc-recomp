@@ -137,7 +137,7 @@ void opt_begin(const char *id, float scale) {
     avail.y -= g_bottom;
     ImGui::PushID(id);
     ImGui::BeginChild("##rows", ImVec2(avail.x, avail.y), ImGuiChildFlags_NavFlattened);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 5 * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 10 * scale));
 }
 
 void opt_end(void) {
@@ -182,7 +182,7 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     ImVec2 p = ImGui::GetCursorScreenPos();
     // h whole pixels: ImGui truncates cursor positions, which rounds a fractional height the other way above the window's
     // top (negative y), so the page grew a pixel per row scrolled out and a row scrolled to the bottom was cut off
-    float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = floorf(fs * 2.2f);
+    float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = floorf(fs * 2.5f);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));   // the row's own border shows the selection
     bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
@@ -224,13 +224,13 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImFont *font = ImGui::GetFont();
     ImFont *mono = menu_font_mono() ? menu_font_mono() : font;
-    float r = 5 * g_scale, pad = 16 * g_scale, small = fs * 0.72f;   // the panel's 0.3rem radius, at menu scale
+    float r = 5 * g_scale, pad = 18 * g_scale, small = fs * 0.72f;   // the panel's 0.3rem radius, at menu scale
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), hov || foc ? kSurface2 : kCard, r);
     dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || foc ? kSteel : kBorder, r, 0, hov || foc ? 1.5f : 1.0f);
     if (foc)   // the steel bar of the active item, as in the panel's sidebar
         dl->AddRectFilled(ImVec2(p.x, p.y + 6 * g_scale), ImVec2(p.x + 3 * g_scale, p.y + h - 6 * g_scale), kSteel,
                           1.5f * g_scale);
-    float ty = p.y + fs * 0.25f, ny = p.y + fs * 1.3f;   // the label line and the note line under it
+    float ty = p.y + fs * 0.34f, ny = p.y + fs * 1.48f;   // the label line and the note line under it
     float right = p.x + w - pad;                         // the value's right edge
     float value_left = right;
     if (v.arrows && v.value[0]) {   // < value >, drawn (the font has no arrow glyphs); a click on one steps
@@ -372,7 +372,7 @@ bool opt_toggle_text(const char *id, const char *label, const char *desc, bool o
 // A group heading in the panel's small caps: upper case, steel, with a rule to the page's edge.
 static void group_heading(const char *title) {
     if (g_filter[0]) return;   // searching: the rows stand on their own
-    ImGui::Dummy(ImVec2(0, 8 * g_scale));
+    ImGui::Dummy(ImVec2(0, 16 * g_scale));
     char up[256];
     size_t n = 0;
     for (const char *t = title; *t && n + 4 < sizeof up;) {
@@ -393,7 +393,7 @@ static void group_heading(const char *title) {
     float x1 = p.x + ImGui::GetContentRegionAvail().x, y = p.y + fs * 0.55f;
     if (x1 > p.x + tw + 14 * g_scale)
         ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + tw + 14 * g_scale, y), ImVec2(x1, y), kBorder, 1.0f);
-    ImGui::Dummy(ImVec2(0, fs * 1.25f));
+    ImGui::Dummy(ImVec2(0, fs * 1.55f));
 }
 
 void opt_group_text(const char *title) { group_heading(title); }
@@ -503,7 +503,7 @@ static void fit_text(ImDrawList *dl, float x0, float x1, float y, float h, ImU32
 
 // The label column and the three cells of a binding row of width w.
 static void bind_columns(float x, float w, float cx[3], float *cw) {
-    float lw = floorf(w * 0.34f), gap = floorf(8 * g_scale);
+    float lw = floorf(w * 0.34f), gap = floorf(10 * g_scale);
     *cw = floorf((w - lw - gap * 3) / 3);
     for (int c = 0; c < 3; c++) cx[c] = x + lw + gap + c * (*cw + gap);
 }
@@ -520,7 +520,7 @@ void opt_bind_header(UiTextId c0, UiTextId c1, UiTextId c2) {
         float tw = font->CalcTextSizeA(fs, FLT_MAX, 0, t).x;
         ImGui::GetWindowDrawList()->AddText(font, fs, ImVec2(cx[c] + (cw - tw) * 0.5f, p.y), kDim, t);
     }
-    ImGui::Dummy(ImVec2(w, fs * 1.2f));
+    ImGui::Dummy(ImVec2(w, fs * 1.45f));
 }
 
 int opt_bind_row(const char *key, const char *label, UiTextId desc, const char *const cells[3], const bool enabled[3],
@@ -528,7 +528,7 @@ int opt_bind_row(const char *key, const char *label, UiTextId desc, const char *
     if (!filter_match(label)) return -1;
     ImGui::PushID(key);
     ImVec2 p = ImGui::GetCursorScreenPos();
-    float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = floorf(fs * 1.9f), cx[3], cw;
+    float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = floorf(fs * 2.15f), cx[3], cw;
     bind_columns(p.x, w, cx, &cw);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     float r = 5 * g_scale, pad = 6 * g_scale;
