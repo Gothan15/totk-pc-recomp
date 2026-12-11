@@ -406,6 +406,47 @@ static void log_screen(const Focus *f, const char *nm, int n, float lw, float lh
 }
 
 // Once per pad read on the game thread: the pointer's hover and clicks, as pad buttons (A, B) for this read
+// Exit to Desktop below To Title Screen (exit_buttons.c): the hidden Switch 2 button (Pa_Button_05) is drawn
+// above To Title Screen (Pa_Button_04) in the System tab's slide list, so with TOTK_EXIT_BUTTONS on the two
+// buttons' places are swapped: the local translate Y (nn::ui2d::Pane +0x34, of the button root panes' parents
+// when they are siblings in the slide list, else of the roots themselves) and the global matrix's Y, so the
+// swap shows at once and the next layout calculation keeps it. Checked while the pouch is the focus screen;
+// once swapped the order reads right and nothing is written again, unless the game lays the list out afresh.
+static void exit_button_order(const Focus *f) {
+    static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    int n = nodes_of(f->screen, node, btn);
+    uint64_t root[2] = {0, 0};
+    for (int i = 0; i < n; i++) {
+        uint64_t pane = root_pane(btn[i]);
+        if (!ok_at(pane, 0xb0 + 24)) continue;
+        char nm[25];
+        memcpy(nm, (const void *)(uintptr_t)(pane + 0xb0), 24);
+        nm[24] = 0;
+        if (!strcmp(nm, "Pa_Button_04")) root[0] = pane;
+        else if (!strcmp(nm, "Pa_Button_05")) root[1] = pane;
+    }
+    if (!root[0] || !root[1] || !pane_shown(root[0]) || !pane_shown(root[1])) return;
+    float cx[2], cy[2], hw, hh;
+    pane_box(root[0], &cx[0], &cy[0], &hw, &hh);
+    pane_box(root[1], &cx[1], &cy[1], &hw, &hh);
+    if (!(cy[1] > cy[0])) return;   // layout y is up: the exit button already sits below To Title Screen
+    uint64_t at[2] = {root[0], root[1]};
+    uint64_t parent[2] = {rd64(root[0] + PANE_PARENT), rd64(root[1] + PANE_PARENT)};
+    if (parent[0] && parent[1] && parent[0] != parent[1] && ok_at(parent[0], 0x38) && ok_at(parent[1], 0x38) &&
+        rd64(parent[0] + PANE_PARENT) == rd64(parent[1] + PANE_PARENT))
+        at[0] = parent[0], at[1] = parent[1];
+    float y[2] = {rdf(at[0] + 0x34), rdf(at[1] + 0x34)};
+    if (!isfinite(y[0]) || !isfinite(y[1]) || fabsf(y[0]) > 2000 || fabsf(y[1]) > 2000 || y[0] == y[1]) return;
+    for (int i = 0; i < 2; i++) {
+        float v = y[1 - i];
+        memcpy((void *)(uintptr_t)(at[i] + 0x34), &v, 4);
+        float g = rdf(root[i] + PANE_MTX + 0x1c) + (cy[1 - i] - cy[i]);
+        memcpy((void *)(uintptr_t)(root[i] + PANE_MTX + 0x1c), &g, 4);
+    }
+    static int logged;
+    if (!logged) logged = 1, rt_log("menu_cursor: Exit to Desktop moved below To Title Screen (TOTK_EXIT_BUTTONS)");
+}
+
 void menu_cursor_poll(uint64_t *buttons) {
     static int inited, pending_a, held_l, held_r, anchored;
     static uint64_t pending_node, pending_until, hold_until, hold_bit, menu_seen;
@@ -419,6 +460,19 @@ void menu_cursor_poll(uint64_t *buttons) {
     // The map zoom of the gameplay tweaks (gameplay_tweaks.c map_zoom_allowed) acts only on the map found here, so with
     // the menu cursor off and that zoom on, the map is still looked for, as the dialogue is for dialogue_click; the
     // pointer and the menus stay off (#1376).
+    // Exit to Desktop's place in the pouch (exit_button_order) is kept whichever device is in use and with the
+    // menu cursor off: checked at most every 100 ms while the setting is on.
+    if (RT_V143 && cfg_bool("TOTK_EXIT_BUTTONS")) {
+        static uint64_t exit_at;
+        uint64_t t = plat_now_ms();
+        if (!exit_at || t - exit_at >= 100) {
+            exit_at = t;
+            Focus pf = focus_now();
+            char pnm[48] = "";
+            if (pf.screen) layout_name(pf.screen, pnm, sizeof pnm);
+            if (pf.screen && !strcmp(pnm, "Pouch_00")) exit_button_order(&pf);
+        }
+    }
     int cursor = enabled(), talk = dialogue_enabled(), zoom = !cursor && RT_V143 && gameplay_tweaks_map_zoom();
     if (!cursor && !talk && !zoom) {
         set_pointer(0);
