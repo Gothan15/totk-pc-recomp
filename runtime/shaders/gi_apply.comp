@@ -1,0 +1,110 @@
+#version 450
+// Apply pass of the approximate global illumination (runtime/vk_gi.c): each surface pixel gathers the eight
+// probes around it with trilinear weights, each probe further weighted by its confidence, by how well its
+// dominant bounce direction faces the pixel's normal, and by an occlusion term from the probe's mean hit
+// distance, so a probe buried in a hillside or across a wall contributes little. The bounce is added more
+// strongly in shade than in direct sun, where the game's lighting already dominates, and the enclosure cube
+// fades it under rock overhead so caves keep their own light. With SCENE_DST the scene colour has storage
+// usage and the addition happens in place; without it the sum goes into a work image the record blits back.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SCENE_DST
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;
+#else
+layout(binding = 0) uniform sampler2D scene;
+layout(binding = 6, rgba16f) uniform writeonly image2D outc;
+#endif
+layout(binding = 1) uniform sampler2D lin_depth;
+layout(binding = 2) uniform sampler2D sun_vis;
+layout(binding = 3) uniform sampler3D irr;
+layout(binding = 4) uniform sampler3D dir;
+layout(binding = 5) uniform sampler2D up_face;   // the game's enclosure cube, upward face
+
+layout(push_constant) uniform Params {
+    vec4 proj;    // projection x scale, y scale, far plane, near plane
+    vec4 size;    // scene width, height, strength, enclosure bound (1: up_face is real)
+    vec4 axis_x;  // inverse-view X axis (xyz), camera world x (w)
+    vec4 axis_z;  // inverse-view Z axis (xyz), camera world y (w)
+    vec4 axis_up; // inverse-view Y axis (xyz), camera world z (w)
+    vec4 origin;  // grid origin cell (xyz), probe cell size in metres (w)
+    vec4 dims;    // grid dimensions (xyz), unused (w)
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+vec3 camera() { return vec3(pc.axis_x.w, pc.axis_z.w, pc.axis_up.w); }
+
+vec3 view_pos(vec2 uv, float z) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec3 pos_at(ivec2 q) {
+    q = clamp(q, ivec2(0), ivec2(pc.size.xy) - 1);
+    return view_pos((vec2(q) + 0.5) / pc.size.xy, metres(texelFetch(lin_depth, q, 0).x));
+}
+
+vec3 normal_at(ivec2 px, vec3 p) {
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    vec3 l = pos_at(px - ivec2(1, 0)), r = pos_at(px + ivec2(1, 0));
+    vec3 d = pos_at(px - ivec2(0, 1)), u = pos_at(px + ivec2(0, 1));
+    bool take_r = px.x == 0 || (px.x < last.x && abs(r.z - p.z) < abs(p.z - l.z));
+    bool take_u = px.y == 0 || (px.y < last.y && abs(u.z - p.z) < abs(p.z - d.z));
+    vec3 n = normalize(cross(take_r ? r - p : p - l, take_u ? u - p : p - d));
+    return dot(n, p) > 0.0 ? -n : n;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    vec2 uv = (vec2(px) + 0.5) / pc.size.xy;
+#ifdef SCENE_DST
+    vec3 base = imageLoad(scene, px).rgb;
+#else
+    vec3 base = texelFetch(scene, px, 0).rgb;
+#endif
+    float z = metres(texelFetch(lin_depth, px, 0).x);
+    vec3 bounce = vec3(0.0);
+    if (z < pc.proj.z * 0.999 && z < 90.0) {
+        vec3 view = view_pos(uv, z);
+        vec3 world = camera() + pc.axis_x.xyz * view.x + pc.axis_up.xyz * view.y + pc.axis_z.xyz * view.z;
+        vec3 n_view = normal_at(px, view);
+        vec3 n = pc.axis_x.xyz * n_view.x + pc.axis_up.xyz * n_view.y + pc.axis_z.xyz * n_view.z;
+        float cell = pc.origin.w;
+        vec3 g = world / cell - pc.origin.xyz - 0.5;
+        ivec3 base_cell = ivec3(floor(g));
+        vec3 f = g - vec3(base_cell);
+        ivec3 dims = ivec3(pc.dims.xyz);
+        vec3 sum = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 8; i++) {
+            ivec3 off = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+            ivec3 texel = ivec3(mod(vec3(base_cell + off - ivec3(pc.origin.xyz)), vec3(dims)));
+            vec3 tri = mix(1.0 - f, f, vec3(off));
+            float w = tri.x * tri.y * tri.z;
+            vec4 probe = texelFetch(irr, texel, 0);
+            vec4 pdir = texelFetch(dir, texel, 0);
+            vec3 centre = (vec3(base_cell + off) + 0.5) * cell;
+            float dist = length(centre - world);
+            // Occlusion: a probe whose rays mostly hit close geometry is inside or behind something; the
+            // further this pixel is beyond that mean hit distance, the less of its light should reach here.
+            float occ = clamp(pdir.w / max(dist, 1.0), 0.15, 1.0);
+            float facing = 0.30 + 0.70 * max(dot(n, pdir.xyz), 0.0);
+            w *= probe.a * occ * facing;
+            sum += probe.rgb * w;
+            wsum += w;
+        }
+        if (wsum > 1e-4) {
+            float vis = texture(sun_vis, uv).a;
+            float shade = mix(1.0, 0.35, vis);              // bounce shows in shade; sunlit keeps the game's light
+            float fade = 1.0 - smoothstep(55.0, 90.0, z);
+            float cover = pc.size.w > 0.5 ? texture(up_face, vec2(0.5)).r : 1.0;
+            float roof = smoothstep(0.05, 0.45, cover);     // under rock overhead the probes fade out
+            bounce = (sum / wsum) * pc.size.z * shade * fade * roof;
+        }
+    }
+#ifdef SCENE_DST
+    imageStore(scene, px, vec4(base + bounce, 1.0));
+#else
+    imageStore(outc, px, vec4(base + bounce, 1.0));
+#endif
+}

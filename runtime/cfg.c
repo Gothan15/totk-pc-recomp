@@ -40,6 +40,9 @@ static const char *const known[] = {
     "ABILITY_GUARD",
     "AB_ORDER",
     "ADDR_REPORT",
+    "AMBIENT_DENSITY",
+    "AMBIENT_PARTICLES",
+    "AMBIENT_WEATHER",
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
@@ -101,11 +104,23 @@ static const char *const known[] = {
     "CLARITY",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
+    "COLOR_AUTO_EXPOSURE",
+    "COLOR_AUTO_EXPOSURE_COMP",
+    "COLOR_AUTO_EXPOSURE_SPEED",
     "COLOR_BRIGHTNESS",
+    "COLOR_CAS",
     "COLOR_CONTRAST",
+    "COLOR_EXPOSURE",
     "COLOR_GAMMA",
+    "COLOR_GRADE_SLOT",
+    "COLOR_GRADE_SLOT1",
+    "COLOR_GRADE_SLOT2",
+    "COLOR_GRADE_SLOT3",
+    "COLOR_HIGHLIGHTS",
+    "COLOR_HUE",
     "COLOR_PRESET",
     "COLOR_SATURATION",
+    "COLOR_SHADOWS",
     "CONSOLE",
     "CONTACT_DEBUG",
     "CONTACT_SHADOWS",
@@ -200,6 +215,7 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
+    "GLOBAL_ILLUMINATION",
     "GOD_RAYS",
     "GPL",
     "GPL_DRAW_BUILD",
@@ -460,6 +476,7 @@ static const char *const known[] = {
     "WB_EXACT",
     "WB_FENCE_LIMIT",
     "WB_MERGE",
+    "WET_SURFACES",
     "WINDOW_SIZE",
     "XLATE",
     "XLATE_ID",
@@ -509,6 +526,18 @@ static const struct { const char *key, *section; } sections[] = {
     {"COLOR_CONTRAST", "display"},
     {"COLOR_SATURATION", "display"},
     {"COLOR_GAMMA", "display"},
+    {"COLOR_CAS", "display"},
+    {"COLOR_EXPOSURE", "display"},
+    {"COLOR_HIGHLIGHTS", "display"},
+    {"COLOR_SHADOWS", "display"},
+    {"COLOR_HUE", "display"},
+    {"COLOR_AUTO_EXPOSURE", "display"},
+    {"COLOR_AUTO_EXPOSURE_SPEED", "display"},
+    {"COLOR_AUTO_EXPOSURE_COMP", "display"},
+    {"COLOR_GRADE_SLOT", "display"},
+    {"COLOR_GRADE_SLOT1", "display"},
+    {"COLOR_GRADE_SLOT2", "display"},
+    {"COLOR_GRADE_SLOT3", "display"},
     {"HDR", "display"},
     {"HDR_PEAK_NITS", "display"},
     {"HDR_GAME_NITS", "display"},
@@ -544,8 +573,13 @@ static const struct { const char *key, *section; } sections[] = {
     {"WATER_PHYSICS", "display"},
     {"WATER_REFLECTIONS", "display"},
     {"WATER_SURFACE", "display"},
+    {"GLOBAL_ILLUMINATION", "display"},
+    {"WET_SURFACES", "display"},
     {"GOD_RAYS", "display"},
     {"VOL_FOG", "display"},
+    {"AMBIENT_PARTICLES", "display"},
+    {"AMBIENT_DENSITY", "display"},
+    {"AMBIENT_WEATHER", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
@@ -759,6 +793,19 @@ static const CfgMeta metas[] = {
     {"COLOR_CONTRAST", "100", "70..150", LIVE},
     {"COLOR_SATURATION", "100", "50..200", LIVE},
     {"COLOR_GAMMA", "1", "0.8..1.2", LIVE},
+    // grade sliders, CAS sharpening and histogram auto exposure (vk_color.c); all default to the picture unchanged
+    {"COLOR_CAS", "0", "0..100", LIVE},
+    {"COLOR_EXPOSURE", "0", "-200..200", LIVE},          // hundredths of a stop
+    {"COLOR_HIGHLIGHTS", "0", "-100..100", LIVE},
+    {"COLOR_SHADOWS", "0", "-100..100", LIVE},
+    {"COLOR_HUE", "0", "-30..30", LIVE},                 // degrees
+    {"COLOR_AUTO_EXPOSURE", "0", "0|1", LIVE},
+    {"COLOR_AUTO_EXPOSURE_SPEED", "50", "1..100", LIVE},
+    {"COLOR_AUTO_EXPOSURE_COMP", "0", "-100..100", LIVE}, // hundredths of a stop
+    {"COLOR_GRADE_SLOT", "1", "1|2|3", LIVE},
+    {"COLOR_GRADE_SLOT1", "", NULL, LIVE},               // saved grade, comma list written by the menu
+    {"COLOR_GRADE_SLOT2", "", NULL, LIVE},
+    {"COLOR_GRADE_SLOT3", "", NULL, LIVE},
     // HDR output (vk_hdr.c): on at start (the tonemap shader is swapped as shaders load); the nits apply at once
     {"HDR", "0", "0|1", RESTART},
     {"HDR_PEAK_NITS", "1000", "400..10000", LIVE},
@@ -774,8 +821,12 @@ static const CfgMeta metas[] = {
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"GLOBAL_ILLUMINATION", "off", "off|light|strong", LIVE},   // vk_gi.c, experimental probe-grid GI
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
+    {"AMBIENT_PARTICLES", "light", "off|light|strong", LIVE},   // vk_particles.c
+    {"AMBIENT_DENSITY", "100", "0..200", LIVE},
+    {"AMBIENT_WEATHER", "auto", "auto|rain|snow|ash|off", LIVE},
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
@@ -786,6 +837,7 @@ static const CfgMeta metas[] = {
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
     {"WATER_SURFACE", "natural", "off|natural|realistic|shader", LIVE},   // vk_water.c
+    {"WET_SURFACES", "natural", "off|natural|strong", LIVE},   // vk_wet.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},
