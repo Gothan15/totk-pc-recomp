@@ -212,6 +212,22 @@ void vk_godrays_release(void);   // before the device goes away
 void vk_fog_frame(void);
 int vk_fog_wanted(void);
 void vk_fog_release(void);       // before the device goes away
+// vk_gi.c: approximate global illumination from a probe grid (TOTK_GLOBAL_ILLUMINATION), recorded from
+// vk_contact_exec before the god rays. vk_gi_frame reads the setting at each present.
+void vk_gi_frame(void);
+int vk_gi_wanted(void);
+void vk_gi_release(void);        // before the device goes away
+// vk_wet.c: wet surfaces and puddles in the rain (TOTK_WET_SURFACES).
+// vk_wet_frame reads the setting at each present; vk_wet_wanted: it is on and the pass can run.
+void vk_wet_frame(void);
+int vk_wet_wanted(void);
+void vk_wet_release(void);       // before the device goes away
+// vk_particles.c: ambient particles (TOTK_AMBIENT_PARTICLES), recorded from vk_contact_exec after the god rays.
+// vk_particles_frame reads the settings at each present; vk_particles_wanted: on, with density, and runnable.
+void vk_particles_frame(void);
+int vk_particles_wanted(void);
+void vk_particles_release(void);   // before the device goes away
+void vk_clima_release(void);     // before the device goes away (vk_clima.c)
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

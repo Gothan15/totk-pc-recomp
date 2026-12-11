@@ -390,6 +390,17 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
 // vk_fog.c: the volumetric fog, recorded by vk_contact_exec before the shafts from the same job (scene,
 // depth, sun target, enclosure cube, camera axes and the projection and light direction in pc[0..6]).
 void vk_fog_exec(VkExec *ex, const VkExecJob *j);
+void vk_gi_exec(VkExec *ex, const VkExecJob *j);
+// vk_wet.c: wet surfaces and puddles, recorded from vk_contact_exec after the reflections from the same job
+// (scene, depth, aux, sun, encl, water_axes and the projection in pc[0..6]). Nothing when the setting is off.
+void vk_wet_exec(VkExec *ex, const VkExecJob *j);
+void vk_particles_exec(VkExec *ex, const VkExecJob *j);
+// vk_clima.c: the shared weather probe, recorded by vk_contact_exec before the effects from the same job
+// (scene, depth, sun, encl, water_axes and the light direction in pc[4..6]). vk_clima_frame reads its
+// knobs at each present; the state itself is vk_clima.h.
+void vk_clima_frame(void);
+int vk_clima_wanted(void);
+void vk_clima_exec(VkExec *ex, const VkExecJob *j);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);
