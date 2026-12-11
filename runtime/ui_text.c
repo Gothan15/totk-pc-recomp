@@ -64,10 +64,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FULLSCREEN] = "Fullscreen", [UI_MENU_FULLSCREEN_DESC] = "Fills the screen with the game; F11 toggles it.",
     [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Custom",
-    [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen.",
+    [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen. Mailbox shows the newest frame at each refresh without tearing and with little delay; VSync waits for the refresh, with more delay; Immediate shows each frame as soon as it is ready, with the least delay and possible tearing.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Immediate",
     [UI_MENU_PRESENT_IN_USE] = "in use: %s",
-    [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game.",
+    [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game. Automatic picks the discrete card when there is one; choose the integrated GPU only to test it, it is much slower. Takes effect at the next start.",
     [UI_MENU_GPU_AUTO] = "Automatic",
     [UI_MENU_PERF_OVERLAY] = "Performance overlay",
     [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times with a graph, CPU, GPU and "
@@ -351,7 +351,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "Applies at once.",
     [UI_MENU_AUDIO_DEVICE_DEFAULT] = "System default",
 
-    [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Aiming with the controller's gyroscope.",
+    [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Aiming with the controller's gyroscope: tilt the controller to fine-aim the bow, the camera and Ultrahand while the right stick still turns the view. Needs a controller with a gyroscope.",
     [UI_MENU_GYRO_CALIBRATION] = "Gyro bias calibration",
     [UI_MENU_GYRO_CALIBRATION_DESC] = "Subtracts the controller's resting drift, measured with the calibrate row "
                                       "below. The measured values stay saved when this is off.",
@@ -412,7 +412,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RESTART_SAVING] = "The game is saving: Restart is possible in a moment.",
     [UI_MENU_GROUP_STICKS] = "Analog sticks",
     [UI_MENU_LSTICK_DEADZONE] = "Left stick dead zone", [UI_MENU_RSTICK_DEADZONE] = "Right stick dead zone",
-    [UI_MENU_STICK_DEADZONE_DESC] = "How far a gamepad stick moves before the game sees it. Raise it if the character or the camera moves on its own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it.",
+    [UI_MENU_STICK_DEADZONE_DESC] = "How far the left stick moves before Link does. Raise it if Link walks on his own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it.",
     [UI_MENU_STICK_DEADZONE_NOW] = "stick now: %.0f %%",
     [UI_MENU_MOUSE_MODE] = "Mouse camera",
     [UI_MENU_MOUSE_MODE_DESC] = "Direct: the camera turns by how far the mouse moves, as in a PC game, with no stick dead zone or curve. Stick emulation: the mouse acts as the right stick.",
@@ -429,9 +429,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Exit to Desktop",
     [UI_GAME_EXIT_CONFIRM] = "Exit to the desktop?\nProgress since your last save will be lost.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Exit to the desktop?",
-    [UI_GAME_EXIT_YES] = "Exit",
+    [UI_GAME_EXIT_YES] = "Exit to Desktop", [UI_GAME_EXIT_NO] = "Cancel",
     [UI_MENU_EXIT_BUTTONS] = "Exit to Desktop in the game's menus",
-    [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (above To Title Screen) and at the "
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (below To Title Screen) and at the "
         "bottom of the title menu, where a Switch 2 without the upgrade pack shows Nintendo Switch "
         "2 Edition. It asks first, then closes the game as Quit game does: progress since the last "
         "save is lost. Game version 1.4.3 only.",
@@ -621,7 +621,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LIB_PREBUILD_THREADS] = "Stage library prebuild threads",
     [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "Threads used for the prebuild; Automatic picks a number from your CPU.",
     [UI_MENU_PIPE_PREBUILD] = "Pipeline prebuild",
-    [UI_MENU_PIPE_PREBUILD_DESC] = "Builds known pipelines ahead of time.",
+    [UI_MENU_PIPE_PREBUILD_DESC] = "Builds the pipelines the game is known to need ahead of time, in the background, so they do not stall a frame when first used. Costs CPU and memory while it runs; turn it off only to compare or if it misbehaves.",
     [UI_MENU_PREWARM_XLATE] = "Translator prewarm",
     [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.",
     [UI_MENU_GPL] = "Graphics pipeline library",
@@ -631,10 +631,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "build never replaces it, and the pipeline cache file is neither read nor written. "
                                     "Faster start and no background builds, but the fast-linked shader code can render "
                                     "slower on some GPUs. Off by default; try it and compare.",
-    [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where compressed ASTC textures are decoded.",
+    [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where the Switch's compressed ASTC textures are decoded: on the GPU, by the GPU's native ASTC support when it has it, or on the CPU. Automatic picks the fastest the card offers; CPU is the slow fallback for cards without either.",
     [UI_MENU_ASTC_AUTO] = "Automatic", [UI_MENU_ASTC_GPU] = "GPU shader", [UI_MENU_ASTC_NATIVE] = "Native",
     [UI_MENU_ASTC_CPU] = "CPU",
-    [UI_MENU_MEMORY] = "GPU memory mode", [UI_MENU_MEMORY_DESC] = "How game memory is shared with the GPU.",
+    [UI_MENU_MEMORY] = "GPU memory mode", [UI_MENU_MEMORY_DESC] = "How game memory reaches the GPU. Automatic imports it on an integrated GPU and mirrors it into video memory on a discrete card; Verify checks the mirrors against the game memory and is only for diagnosing broken graphics, it is slow. Leave it on Automatic unless a bug report asks for another mode.",
     [UI_MENU_MEMORY_AUTO] = "Automatic", [UI_MENU_MEMORY_IMPORT] = "Import", [UI_MENU_MEMORY_MIRROR] = "Mirror",
     [UI_MENU_MEMORY_VERIFY] = "Verify",
     [UI_MENU_TEX_ALIAS] = "Texture aliasing", [UI_MENU_TEX_ALIAS_DESC] = "A new texture created over a live texture's memory starts with that content instead of empty.",
@@ -658,14 +658,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                          "fogged areas no longer turn darker or lighter for a frame while the camera "
                                          "moves. Off: DLSS estimates the exposure itself, as before. Applies at once.",
     [UI_MENU_BIND_SKIP] = "Skip repeated binds",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimisation: skips bindings that did not change.",
-    [UI_MENU_SHADER_MEMO] = "Shader memo", [UI_MENU_SHADER_MEMO_DESC] = "Optimisation: remembers shader lookups.",
-    [UI_MENU_PIPE_MEMO] = "Pipeline memo", [UI_MENU_PIPE_MEMO_DESC] = "Optimisation: reuses the previous draw's pipeline when its state repeats.",
-    [UI_MENU_TEX_MEMO] = "Texture binding memo", [UI_MENU_TEX_MEMO_DESC] = "Optimisation: remembers texture descriptors between draws.",
+    [UI_MENU_BIND_SKIP_DESC] = "Optimisation: when a draw binds the same buffers and textures as the one before, the repeated binding work is skipped. Turn it off only to check whether it causes wrong graphics.",
+    [UI_MENU_SHADER_MEMO] = "Shader memo", [UI_MENU_SHADER_MEMO_DESC] = "Optimisation: remembers which shader program each draw state resolved to, instead of looking it up again. Turn it off only to check whether it causes wrong graphics.",
+    [UI_MENU_PIPE_MEMO] = "Pipeline memo", [UI_MENU_PIPE_MEMO_DESC] = "Optimisation: when a draw repeats the previous draw's pipeline state, the pipeline is reused instead of looked up again. Turn it off only to check whether it causes wrong graphics.",
+    [UI_MENU_TEX_MEMO] = "Texture binding memo", [UI_MENU_TEX_MEMO_DESC] = "Optimisation: remembers the texture descriptors built for earlier draws and reuses them when the same textures repeat. Turn it off only to check whether it causes wrong graphics.",
     [UI_MENU_DESC_TEMPLATE] = "Descriptor templates",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimisation: updates descriptors in bulk.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimisation: writes a draw's descriptors in one bulk update instead of one by one. Turn it off only to check whether it causes wrong graphics.",
     [UI_MENU_PUSH_SKIP] = "Skip repeated push constants",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimisation: skips push constants that did not change.",
+    [UI_MENU_PUSH_SKIP_DESC] = "Optimisation: push constants that repeat the previous draw's are not written again. Turn it off only to check whether it causes wrong graphics.",
     [UI_MENU_SPLIT_DRAWS] = "Early GPU submission",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.",
     [UI_MENU_VK_VALIDATION] = "Validation layer",
@@ -677,21 +677,21 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C_DESC] = "Forces dynamic alpha to coverage on or off. Default: off on AMD's driver for RDNA 2 and "
                                 "older, which draws characters black with it, and on Intel's Windows driver for "
                                 "integrated GPUs, which draws coloured noise on foliage; on elsewhere.",
-    [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fixes the shader subgroup size.",
-    [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes frame timings to a file.",
+    [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Pins the shader subgroup size the translator assumes, where the driver allows it. A driver or card that reports another size can mistranslate shaders; leave it on unless a bug report asks to compare with it off.",
+    [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes per-frame timings and counters to the log for performance reports. It adds bookkeeping and a lot of log lines, so frames get slower; turn it on only while measuring.",
     [UI_MENU_FLIGHT] = "Flight recorder",
     [UI_MENU_FLIGHT_DESC] = "Keeps a short history and saves it when a frame freezes.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Freeze threshold (ms)",
-    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Frame time that counts as a freeze.",
+    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "A frame slower than this many milliseconds counts as a freeze and saves the flight recorder's history to the log. Lower catches smaller hitches and saves more often.",
     [UI_MENU_PASS_CRUMBS] = "GPU pass marks",
     [UI_MENU_PASS_CRUMBS_DESC] = "After a GPU crash, the log names the render pass that was running. Automatic: AMD only. On: also NVIDIA, at a small cost.",
     [UI_MENU_INPUT_RECORD] = "Input recording",
-    [UI_MENU_INPUT_RECORD_DESC] = "Writes your inputs to a file for bug reports.",
+    [UI_MENU_INPUT_RECORD_DESC] = "Writes every key, button and stick movement to a file, so a bug can be replayed from the recording. Turn it on only for a bug report; it records while you play.",
     [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Shows the folder with the log files.",
     [UI_MENU_COPY_INFO] = "Copy system info",
     [UI_MENU_COPY_INFO_DESC] = "Copies GPU, driver, CPU, RAM and changed settings to the clipboard.",
     [UI_MENU_COPY_INFO_DONE] = "Copied", [UI_MENU_ACTION_FAILED] = "did not work",
-    [UI_MENU_RESET] = "Reset all settings to defaults", [UI_MENU_RESET_DESC] = "Applies to every tab.",
+    [UI_MENU_RESET] = "Reset all settings to defaults", [UI_MENU_RESET_DESC] = "Puts every setting of every tab back to its default and writes totk.ini. Your mods, bindings and saved games are not touched. It asks before doing it.",
     [UI_MENU_RESET_CONFIRM] = "Reset every setting to its default?", [UI_MENU_RESET_YES] = "Reset",
     [UI_MENU_RESET_NO] = "Cancel",
 
@@ -795,6 +795,67 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "list.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u of its code patch sites are overridden by %s, which is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
+    [UI_MENU_FG_DT] = "Frame generation time delta",
+    [UI_MENU_FG_DT_DESC] = "What frame generation (and the FSR scene upscaler) is told as the frame's time delta, which it weighs its history by. Raw: the interval measured between prepares. EMA: an exponential average of it. Step: the game's simulation step, the one the motion vectors belong to. With recording threads the measured interval carries their contention, which can ghost; EMA and Step are the comparison against that. Read at start (fg_dt).",
+    [UI_MENU_FG_DT_RAW] = "Raw", [UI_MENU_FG_DT_EMA] = "EMA", [UI_MENU_FG_DT_STEP] = "Sim step",
+    [UI_MENU_FG_DRAWN] = "Generated picture waits for",
+    [UI_MENU_FG_DRAWN_DESC] = "Which submission the generated picture waits for before it is shown. This frame: the frame's own last submission, captured when its present was queued. Newest: the newest submission when the present thread takes the job, which may already be newer work. This frame can only shorten the wait; Newest is the old behaviour, for comparison runs. No effect without frame generation. Read at start (fg_drawn).",
+    [UI_MENU_FG_DRAWN_JOB] = "This frame", [UI_MENU_FG_DRAWN_ISSUED] = "Newest",
+    [UI_MENU_FG_OBJECTS] = "Frame generation object motion",
+    [UI_MENU_FG_OBJECTS_DESC] = "Frame generation's motion vectors get the per-object pass over the camera's: moving characters and objects carry their own motion. Off: the camera's motion alone, and Link, whom the camera follows, shows twice in the generated pictures. Costs recording time on the replay thread. Read at start (fg_objects).",
+    [UI_MENU_RESHADE_DEPTH] = "Depth for ReShade",
+    [UI_MENU_RESHADE_DEPTH_DESC] = "Hands ReShade a depth buffer it can use, so its depth effects work. Windows only. Read at start (reshade_depth).",
+    [UI_MENU_MOUSE_AIM_SCALE] = "Mouse aim sensitivity scale",
+    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplies the mouse camera sensitivity while aiming (bow, scope), on top of the sensitivity above. 1 keeps it the same (mouse_aim_scale).",
+    [UI_MENU_PAD_BACKGROUND] = "Controller in the background",
+    [UI_MENU_PAD_BACKGROUND_DESC] = "Whether a controller keeps working while the game window is not the active one. Automatic follows the platform. Read at start (pad_background).",
+    [UI_MENU_REPLAY_CHUNKS] = "Replay chunks",
+    [UI_MENU_REPLAY_CHUNKS_DESC] = "How many chunks a submission is split into for the recording threads. 0 picks from the recording thread count. Only with recording threads above 0. Read at start (replay_chunks).",
+    [UI_MENU_REPLAY_CHUNK_DRAWS] = "Draws per chunk",
+    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "The most draws one replay chunk records before the next chunk starts. Smaller chunks balance the recording threads better and cost more hand-offs. Only with recording threads above 0. Read at start (replay_chunk_draws).",
+    [UI_MENU_ONE_PER_CORE] = "One thread per physical core",
+    [UI_MENU_ONE_PER_CORE_DESC] = "Keeps the process on the first logical processor of each physical core, so busy threads stop sharing a core with a sibling thread. Can help or hurt; only applies when the CPU has hyperthreads. A/B alternates with the ab blocks. Read at start (one_per_core).",
+    [UI_MENU_AB] = "A/B",
+    [UI_MENU_KWORK] = "Guest thread shortcuts",
+    [UI_MENU_KWORK_DESC] = "Three shortcuts on the game's threads with the same results and less work: lock hand-offs walk only the threads waiting for the lock, host functions are found by address range, and an unchanged last-use mark is left unwritten. A/B alternates with the ab blocks. Read at start (kwork).",
+    [UI_MENU_MIRROR_LAZY] = "Lazy mirror copies",
+    [UI_MENU_MIRROR_LAZY_DESC] = "Discrete GPU, mirror memory mode: copies only the 64 KiB granules of a mirror the replay touches, each on its first use, instead of the whole pool. Count copies as Off and logs the granules On would keep. A reader that declares fewer bytes than the GPU reads gets stale VRAM. Read at start (mirror_lazy).",
+    [UI_MENU_MIRROR_LAZY_COUNT] = "Count only",
+    [UI_MENU_FX_TIMES] = "Effect GPU times in the log",
+    [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, water, SSR, god rays, SMAA, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).",
+    [UI_MENU_FG_TIMES] = "Frame generation times in the log",
+    [UI_MENU_FG_TIMES_DESC] = "Every 600 generated frames a log line gives frame generation's GPU times and the recording time. Off turns its GPU timestamps off. Read at start (fg_times).",
+    [UI_MENU_FG_CACHE] = "Frame generation view cache",
+    [UI_MENU_FG_CACHE_DESC] = "Caches frame generation's image views and skips descriptor writes that repeat the last one. Off is the comparison and isolation switch; the counters still count under the frame generation times log. Read at start (fg_cache).",
+    [UI_MENU_CORE_DIAG] = "Virtual core wait diagnosis",
+    [UI_MENU_CORE_DIAG_DESC] = "Records why ready guest threads wait for a virtual core and for how long, with a histogram in the log. Turns on extra tracking and writes many log lines; frames get slower. Read at start (core_diag).",
+    [UI_MENU_CONSOLE] = "Keep the console window",
+    [UI_MENU_CONSOLE_DESC] = "Keeps the console window of a game run and shows no loading window. Read at start (console).",
+    [UI_MENU_MODS_REBUILD] = "Rebuild mods at start",
+    [UI_MENU_MODS_REBUILD_DESC] = "Automatic rebuilds a mod whose code is not built yet when the game starts. Off never starts that rebuild. Read at start (mods_rebuild).",
+    [UI_MENU_QUICKLOAD_KEY_DESC] = "The key that loads the quick save again; F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves it without a key. While quick save is on, the key does nothing else (a note shows when a binding also uses it). totk.ini takes any key name of the bindings (quickload_key).",
+    [UI_MENU_RSTICK_DEADZONE_DESC] = "How far the right stick moves before the camera turns. Raise it if the camera drifts on its own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it. Too high makes small camera moves jump instead of gliding.",
+    [UI_BIND_DESC_LEFT] = "Quick-select shields; in menus, moves the focus left.",
+    [UI_BIND_DESC_UP] = "Quick-select materials to fuse or throw; in menus, moves the focus up.",
+    [UI_BIND_DESC_RIGHT] = "Quick-select weapons; in menus, moves the focus right.",
+    [UI_BIND_DESC_DOWN] = "Whistle for your horse; in menus, moves the focus down.",
+    [UI_BIND_DESC_MOVE_LEFT] = "Moves Link to the left, like pushing the left stick left. The controller's left stick always works too.",
+    [UI_BIND_DESC_MOVE_UP] = "Moves Link forward, like pushing the left stick up. The controller's left stick always works too.",
+    [UI_BIND_DESC_MOVE_RIGHT] = "Moves Link to the right, like pushing the left stick right. The controller's left stick always works too.",
+    [UI_BIND_DESC_MOVE_DOWN] = "Moves Link backward, like pushing the left stick down. The controller's left stick always works too.",
+    [UI_BIND_DESC_CAMERA_LEFT] = "Turns the camera left, like pushing the right stick left. The mouse and the controller's right stick always work too.",
+    [UI_BIND_DESC_CAMERA_UP] = "Tilts the camera up, like pushing the right stick up. The mouse and the controller's right stick always work too.",
+    [UI_BIND_DESC_CAMERA_RIGHT] = "Turns the camera right, like pushing the right stick right. The mouse and the controller's right stick always work too.",
+    [UI_BIND_DESC_CAMERA_DOWN] = "Tilts the camera down, like pushing the right stick down. The mouse and the controller's right stick always work too.",
+    [UI_MENU_AMIIBO_OPEN_DESC] = "Choose the folder with your amiibo dumps (.bin or .nfc files of 540 bytes). The folder is remembered.",
+    [UI_MENU_AMIIBO_DEFAULT_DIR_DESC] = "Go back to the amiibo folder beside the game (./amiibo) and list it again.",
+    [UI_MENU_AMIIBO_REFRESH_DESC] = "List the current folder again, after copying new dumps into it.",
+    [UI_MENU_AMIIBO_TAP_DESC] = "Put the chosen dump on the emulated NFC reader, as if you held the amiibo to the controller. The game reads it when it asks for an amiibo.",
+    [UI_MENU_AMIIBO_REMOVE_DESC] = "Take the amiibo off the reader. Do it when the game asks you to remove it, or to tap another one.",
+    [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Take the amiibo off the reader by itself a few seconds after tapping, so the game can ask for the next one.",
+    [UI_MENU_AMIIBO_HOLD_DESC] = "How long the amiibo stays on the reader before it is removed by itself. Longer if the game has not read it yet.",
+    [UI_MENU_SEARCH] = "Search settings", [UI_MENU_APPLIES_NOW] = "applies at once",
+    [UI_MENU_SHORTCUTS] = "L / R or Q / E: section   ·   /: search   ·   B or Esc: close",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -1163,7 +1224,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Выйти на рабочий стол",
     [UI_GAME_EXIT_CONFIRM] = "Выйти на рабочий стол?\nПрогресс после последнего сохранения будет потерян.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Выйти на рабочий стол?",
-    [UI_GAME_EXIT_YES] = "Выйти",
+    [UI_GAME_EXIT_YES] = "Выйти", [UI_GAME_EXIT_NO] = "Отмена",
     [UI_MENU_EXIT_BUTTONS] = "Выход на рабочий стол в меню игры",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Показывает пункт «Выйти на рабочий стол» на вкладке "
         "«Система» меню паузы (над выходом на титульный экран) "
@@ -2035,7 +2096,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Sair para a área de trabalho",
     [UI_GAME_EXIT_CONFIRM] = "Sair para a área de trabalho?\nO progresso desde o último salvamento será perdido.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Sair para a área de trabalho?",
-    [UI_GAME_EXIT_YES] = "Sair",
+    [UI_GAME_EXIT_YES] = "Sair", [UI_GAME_EXIT_NO] = "Cancelar",
     [UI_MENU_EXIT_BUTTONS] = "Sair para a área de trabalho nos menus do jogo",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Mostra Sair para a área de trabalho na aba Sistema do menu de pausa (acima de Ir para a tela "
         "de título) e no fim do menu de título, onde um Switch 2 sem o pacote de melhoria mostra "
@@ -2908,7 +2969,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "退出到桌面",
     [UI_GAME_EXIT_CONFIRM] = "要退出到桌面吗？\n上次存档之后的进度将会丢失。",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "要退出到桌面吗？",
-    [UI_GAME_EXIT_YES] = "退出",
+    [UI_GAME_EXIT_YES] = "退出", [UI_GAME_EXIT_NO] = "取消",
     [UI_MENU_EXIT_BUTTONS] = "在游戏菜单中退出到桌面",
     [UI_MENU_EXIT_BUTTONS_DESC] = "在暂停菜单“系统”页（“返回标题画面”上方）和标题菜单底部显示“退出到桌面”，即未购买升级包的 "
         "Switch 2 显示 Nintendo Switch 2 Edition 的位置。先确认，再像“退出游戏”一样关闭游戏：上次存档之后的进度会丢失。仅限游戏版本 "
@@ -3582,7 +3643,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Zum Desktop",
     [UI_GAME_EXIT_CONFIRM] = "Zum Desktop beenden?\nFortschritt seit dem letzten Speichern geht verloren.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Zum Desktop beenden?",
-    [UI_GAME_EXIT_YES] = "Beenden",
+    [UI_GAME_EXIT_YES] = "Beenden", [UI_GAME_EXIT_NO] = "Abbrechen",
     [UI_MENU_EXIT_BUTTONS] = "Zum Desktop in den Spielmenüs",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Zeigt „Zum Desktop“ im Reiter „System“ des Pausenmenüs (über „Zum Titelbildschirm“) "
         "und unten im Titelmenü, wo eine Switch 2 ohne Upgrade-Paket Nintendo Switch 2 Edition zeigt. "
@@ -4563,7 +4624,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Quitter vers le bureau",
     [UI_GAME_EXIT_CONFIRM] = "Quitter vers le bureau ?\nLa progression depuis la dernière sauvegarde sera perdue.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Quitter vers le bureau ?",
-    [UI_GAME_EXIT_YES] = "Quitter",
+    [UI_GAME_EXIT_YES] = "Quitter", [UI_GAME_EXIT_NO] = "Annuler",
     [UI_MENU_EXIT_BUTTONS] = "Quitter vers le bureau dans les menus du jeu",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Affiche « Quitter vers le bureau » dans l'onglet Système du menu pause (au-dessus du retour "
         "à l'écran titre) et en bas du menu titre, là où une Switch 2 sans le pack d'amélioration "
@@ -5133,13 +5194,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "Tamaño de la ventana del juego fuera de la pantalla completa.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personalizado",
     [UI_MENU_PRESENT] = "Presentación",
-    [UI_MENU_PRESENT_DESC] = "Cómo llegan a la pantalla los fotogramas terminados.",
+    [UI_MENU_PRESENT_DESC] = "Cómo llegan a la pantalla los fotogramas terminados. Mailbox muestra el fotograma más nuevo en cada refresco sin cortes y con poco retraso; VSync espera al refresco, con más retraso; Inmediato muestra cada fotograma en cuanto está listo, con el menor retraso y posibles cortes.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Inmediato",
     [UI_MENU_PRESENT_IN_USE] = "en uso: %s",
     [UI_MENU_GPU] = "Tarjeta gráfica",
-    [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego.",
+    [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego. Automático elige la tarjeta discreta si la hay; elige la GPU integrada solo para probarla, es mucho más lenta. Se aplica al siguiente inicio.",
     [UI_MENU_GPU_AUTO] = "Automática",
     [UI_MENU_PERF_OVERLAY] = "Indicador de rendimiento",
     [UI_MENU_PERF_OVERLAY_DESC] = "Fotogramas por segundo en la esquina superior derecha. Completo añade tiempos de "
@@ -5290,6 +5351,18 @@ static const char *const text_es[UI_TEXT_COUNT] = {
         "briznas e hierba lejana, lo que cuesta tiempo de CPU y de GPU, y el límite LOD del propio juego puede "
         "recortar los valores más altos. Versiones 1.4.3 y 1.1.0 del juego; en 1.2.1 solo se mueve el mapa. Se "
         "aplica en el próximo inicio.",
+    [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
+                                       "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
+                                       "lo que está en pantalla, así que los reflejos se desvanecen hacia los bordes de la "
+                                       "imagen. Se aplica al momento.",
+    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Claro",
+    [UI_MENU_SURFACE_REFLECTIONS] = "Reflejos en superficies",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "Lo mismo en superficies lisas: piedra pulida, hielo, metal. Suave difumina "
+                                         "más el reflejo en las superficies más rugosas, Nítido refleja en todas las lisas. "
+                                         "Se aplica al momento.",
+    [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Suave", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Nítido",
+    [UI_MENU_REFLECTIONS_OFF] = "Apagado",
     [UI_MENU_CLARITY] = "Niebla y resplandor",
     [UI_MENU_CLARITY_DESC] = "Reduce la niebla de distancia, aclara la bruma volumétrica y suaviza el resplandor en el mundo abierto y las cuevas. Se aplica al siguiente inicio.",
     [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
@@ -5467,7 +5540,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                   "predeterminado del sistema hasta que vuelva. Se aplica al momento.",
     [UI_MENU_AUDIO_DEVICE_DEFAULT] = "Predeterminado del sistema",
     [UI_MENU_MOTION] = "Control por movimiento",
-    [UI_MENU_MOTION_DESC] = "Apuntar con el giroscopio del mando.",
+    [UI_MENU_MOTION_DESC] = "Apuntar con el giroscopio del mando: inclina el mando para afinar la puntería del arco, la cámara y la Ultramano mientras el stick derecho sigue girando la vista. Necesita un mando con giroscopio.",
     [UI_MENU_GYRO_CALIBRATION] = "Calibración del giroscopio",
     [UI_MENU_GYRO_CALIBRATION_DESC] = "Resta la deriva del mando en reposo, medida con la fila de calibración de "
                                       "abajo. Los valores medidos siguen guardados cuando esto está desactivado.",
@@ -5535,8 +5608,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GROUP_STICKS] = "Sticks analógicos",
     [UI_MENU_LSTICK_DEADZONE] = "Zona muerta del stick izquierdo",
     [UI_MENU_RSTICK_DEADZONE] = "Zona muerta del stick derecho",
-    [UI_MENU_STICK_DEADZONE_DESC] = "Cuánto debe moverse un stick antes de que el juego lo note. Súbela si el "
-                                    "personaje o la cámara se mueven solos: suelta el stick, lee «stick ahora» y pon "
+    [UI_MENU_STICK_DEADZONE_DESC] = "Cuánto debe moverse el stick izquierdo antes de que Link se mueva. Súbela si el "
+                                    "personaje camina solo: suelta el stick, lee «stick ahora» y pon "
                                     "la zona muerta unos puntos por encima.",
     [UI_MENU_STICK_DEADZONE_NOW] = "stick ahora: %.0f %%",
     [UI_MENU_MOUSE_MODE] = "Cámara con ratón",
@@ -5567,9 +5640,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Salir al escritorio",
     [UI_GAME_EXIT_CONFIRM] = "¿Salir al escritorio?\nSe perderá el progreso desde la última partida guardada.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "¿Salir al escritorio?",
-    [UI_GAME_EXIT_YES] = "Salir",
+    [UI_GAME_EXIT_YES] = "Salir al escritorio", [UI_GAME_EXIT_NO] = "Cancelar",
     [UI_MENU_EXIT_BUTTONS] = "Salir al escritorio en los menús del juego",
-    [UI_MENU_EXIT_BUTTONS_DESC] = "Muestra «Salir al escritorio» en la pestaña Sistema del menú de pausa (encima de la vuelta "
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Muestra «Salir al escritorio» en la pestaña Sistema del menú de pausa (debajo de la vuelta "
         "a la pantalla de título) y al final del menú de título, donde una Switch 2 sin el paquete "
         "de mejora muestra Nintendo Switch 2 Edition. Pregunta primero y luego cierra el juego como "
         "«Salir del juego»: se pierde el progreso desde la última partida guardada. Solo en la versión "
@@ -5865,7 +5938,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "Hilos usados para la precompilación; Automático elige un número según tu "
                                           "CPU.",
     [UI_MENU_PIPE_PREBUILD] = "Precompilación de pipelines",
-    [UI_MENU_PIPE_PREBUILD_DESC] = "Compila de antemano los pipelines conocidos.",
+    [UI_MENU_PIPE_PREBUILD_DESC] = "Compila de antemano y en segundo plano los pipelines que el juego va a necesitar, para que no frenen un fotograma la primera vez que se usan. Cuesta CPU y memoria mientras trabaja; apágalo solo para comparar o si da problemas.",
     [UI_MENU_PREWARM_XLATE] = "Precalentamiento del traductor",
     [UI_MENU_PREWARM_XLATE_DESC] = "Hilos que traducen los shaders conocidos al iniciar; Automático usa la mitad de "
                                    "los hilos de la CPU, 16 como máximo.",
@@ -5879,13 +5952,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                     "el código de shader del enlace rápido puede rendir menos en algunas GPU. "
                                     "Apagado por defecto; pruébalo y compara.",
     [UI_MENU_ASTC] = "Descodificación de texturas ASTC",
-    [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC.",
+    [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC de la Switch: en la GPU, con el soporte ASTC nativo de la GPU si lo tiene, o en la CPU. Automático elige lo más rápido que ofrece la tarjeta; CPU es la salida lenta para tarjetas sin ninguna de las dos.",
     [UI_MENU_ASTC_AUTO] = "Automático",
     [UI_MENU_ASTC_GPU] = "Shader de GPU",
     [UI_MENU_ASTC_NATIVE] = "Nativo",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "Modo de memoria GPU",
-    [UI_MENU_MEMORY_DESC] = "Cómo se comparte la memoria del juego con la GPU.",
+    [UI_MENU_MEMORY_DESC] = "Cómo llega la memoria del juego a la GPU. Automático la importa en una GPU integrada y la espeja en la memoria de vídeo en una tarjeta discreta; Verificar comprueba los espejos contra la memoria del juego y es solo para diagnosticar gráficos rotos, es lento. Déjalo en Automático salvo que un informe de error pida otro modo.",
     [UI_MENU_MEMORY_AUTO] = "Automático",
     [UI_MENU_MEMORY_IMPORT] = "Importar",
     [UI_MENU_MEMORY_MIRROR] = "Espejo",
@@ -5925,17 +5998,17 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                          "mientras se mueve la cámara. No: DLSS estima la exposición por sí mismo, "
                                          "como antes. Se aplica al momento.",
     [UI_MENU_BIND_SKIP] = "Omitir enlaces repetidos",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimización: omite los enlaces que no cambiaron.",
+    [UI_MENU_BIND_SKIP_DESC] = "Optimización: cuando un draw enlaza los mismos buffers y texturas que el anterior, se omite el trabajo de enlace repetido. Apágalo solo para comprobar si causa gráficos incorrectos.",
     [UI_MENU_SHADER_MEMO] = "Memoria de shaders",
-    [UI_MENU_SHADER_MEMO_DESC] = "Optimización: recuerda las búsquedas de shaders.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Optimización: recuerda a qué programa de shaders resolvió cada estado de draw, en vez de buscarlo otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.",
     [UI_MENU_PIPE_MEMO] = "Memoria de pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Optimización: reutiliza el pipeline del draw anterior cuando su estado se repite.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Optimización: cuando un draw repite el estado de pipeline del anterior, el pipeline se reutiliza en vez de buscarse otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.",
     [UI_MENU_TEX_MEMO] = "Memoria de enlaces de texturas",
-    [UI_MENU_TEX_MEMO_DESC] = "Optimización: recuerda los descriptores de texturas entre draws.",
+    [UI_MENU_TEX_MEMO_DESC] = "Optimización: recuerda los descriptores de texturas construidos para draws anteriores y los reutiliza cuando se repiten las mismas texturas. Apágalo solo para comprobar si causa gráficos incorrectos.",
     [UI_MENU_DESC_TEMPLATE] = "Plantillas de descriptores",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimización: actualiza los descriptores en bloque.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimización: escribe los descriptores de un draw en una sola actualización en bloque en vez de uno a uno. Apágalo solo para comprobar si causa gráficos incorrectos.",
     [UI_MENU_PUSH_SKIP] = "Omitir push constants repetidas",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimización: omite las push constants que no cambiaron.",
+    [UI_MENU_PUSH_SKIP_DESC] = "Optimización: las push constants que repiten las del draw anterior no se escriben otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.",
     [UI_MENU_SPLIT_DRAWS] = "Envío anticipado a la GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envía el trabajo de GPU por partes cada N draws entre pasadas para que la GPU "
                                  "empiece antes; 0 lo desactiva.",
@@ -5950,18 +6023,18 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                 "desactivado con el controlador de AMD para RDNA 2 y anteriores, que con él dibuja a "
                                 "los personajes en negro; activado en los demás.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Fijar tamaño de subgrupo",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fija el tamaño de subgrupo de los shaders.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fija el tamaño de subgrupo de shaders que asume el traductor, donde el controlador lo permite. Un controlador o tarjeta que informe otro tamaño puede traducir mal los shaders; déjalo encendido salvo que un informe de error pida comparar apagado.",
     [UI_MENU_TRACE] = "Registro de rendimiento",
-    [UI_MENU_TRACE_DESC] = "Escribe los tiempos de fotograma en un archivo.",
+    [UI_MENU_TRACE_DESC] = "Escribe tiempos y contadores por fotograma en el registro para informes de rendimiento. Añade contabilidad y muchas líneas de registro, así que los fotogramas van más lentos; enciéndelo solo mientras mides.",
     [UI_MENU_FLIGHT] = "Caja negra",
     [UI_MENU_FLIGHT_DESC] = "Guarda un historial corto y lo escribe cuando un fotograma se congela.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Umbral de congelación (ms)",
-    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Tiempo de fotograma que cuenta como congelación.",
+    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Un fotograma más lento que estos milisegundos cuenta como congelación y guarda el historial del registrador de vuelo en el registro. Más bajo caza tirones menores y guarda más a menudo.",
     [UI_MENU_PASS_CRUMBS] = "Marcas de pasadas GPU",
     [UI_MENU_PASS_CRUMBS_DESC] = "Tras un fallo de la GPU, el registro indica la pasada de renderizado que se estaba "
                                  "ejecutando. Automático: solo AMD. Sí: también NVIDIA, con un pequeño coste.",
     [UI_MENU_INPUT_RECORD] = "Grabación de entradas",
-    [UI_MENU_INPUT_RECORD_DESC] = "Escribe tus entradas en un archivo para informes de errores.",
+    [UI_MENU_INPUT_RECORD_DESC] = "Escribe cada tecla, botón y movimiento de stick en un archivo, para que un error se pueda reproducir desde la grabación. Enciéndelo solo para un informe de error; graba mientras juegas.",
     [UI_MENU_OPEN_LOG] = "Abrir carpeta de registros",
     [UI_MENU_OPEN_LOG_DESC] = "Muestra la carpeta con los archivos de registro.",
     [UI_MENU_COPY_INFO] = "Copiar información del sistema",
@@ -5969,7 +6042,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COPY_INFO_DONE] = "Copiado",
     [UI_MENU_ACTION_FAILED] = "no funcionó",
     [UI_MENU_RESET] = "Restablecer todos los ajustes",
-    [UI_MENU_RESET_DESC] = "Se aplica a todas las pestañas.",
+    [UI_MENU_RESET_DESC] = "Devuelve cada ajuste de todas las pestañas a su valor predeterminado y escribe totk.ini. Tus mods, asignaciones y partidas guardadas no se tocan. Pregunta antes de hacerlo.",
     [UI_MENU_RESET_CONFIRM] = "¿Restablecer todos los ajustes a sus valores predeterminados?",
     [UI_MENU_RESET_YES] = "Restablecer",
     [UI_MENU_RESET_NO] = "Cancelar",
@@ -6103,6 +6176,67 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Copiado",
     [UI_LW_CLOSE] = "Cerrar y salir del juego",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_FG_DT] = "Delta de tiempo de la generación de fotogramas",
+    [UI_MENU_FG_DT_DESC] = "Qué delta de tiempo se le dice a la generación de fotogramas (y al escalador FSR), con el que pondera su historial. Crudo: el intervalo medido entre preparaciones. EMA: una media exponencial de ese intervalo. Paso: el paso de simulación del juego, al que pertenecen los vectores de movimiento. Con hilos de grabación el intervalo medido carga su contención y puede dejar estelas; EMA y Paso son la comparación. Se lee al arrancar (fg_dt).",
+    [UI_MENU_FG_DT_RAW] = "Crudo", [UI_MENU_FG_DT_EMA] = "EMA", [UI_MENU_FG_DT_STEP] = "Paso de simulación",
+    [UI_MENU_FG_DRAWN] = "La imagen generada espera a",
+    [UI_MENU_FG_DRAWN_DESC] = "A qué envío espera la imagen generada antes de mostrarse. Este fotograma: el último envío del propio fotograma, capturado al encolar su presentación. El más nuevo: el envío más reciente cuando el hilo de presentación toma el trabajo, que ya puede ser trabajo posterior. Este fotograma solo puede acortar la espera; El más nuevo es el comportamiento anterior, para comparar. Sin efecto sin generación de fotogramas. Se lee al arrancar (fg_drawn).",
+    [UI_MENU_FG_DRAWN_JOB] = "Este fotograma", [UI_MENU_FG_DRAWN_ISSUED] = "El más nuevo",
+    [UI_MENU_FG_OBJECTS] = "Movimiento de objetos en la generación",
+    [UI_MENU_FG_OBJECTS_DESC] = "Los vectores de movimiento de la generación de fotogramas llevan el pase por objeto sobre el de la cámara: personajes y objetos en movimiento llevan su propio movimiento. Apagado: solo el movimiento de la cámara, y Link, a quien la cámara sigue, se ve doble en las imágenes generadas. Cuesta tiempo de grabación en el hilo de replay. Se lee al arrancar (fg_objects).",
+    [UI_MENU_RESHADE_DEPTH] = "Profundidad para ReShade",
+    [UI_MENU_RESHADE_DEPTH_DESC] = "Le da a ReShade un búfer de profundidad utilizable, para que sus efectos de profundidad funcionen. Solo Windows. Se lee al arrancar (reshade_depth).",
+    [UI_MENU_MOUSE_AIM_SCALE] = "Escala de sensibilidad al apuntar",
+    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplica la sensibilidad de la cámara con ratón al apuntar (arco, catalejo), sobre la sensibilidad de arriba. 1 la deja igual (mouse_aim_scale).",
+    [UI_MENU_PAD_BACKGROUND] = "Mando en segundo plano",
+    [UI_MENU_PAD_BACKGROUND_DESC] = "Si el mando sigue funcionando mientras la ventana del juego no es la activa. Automático sigue la plataforma. Se lee al arrancar (pad_background).",
+    [UI_MENU_REPLAY_CHUNKS] = "Chunks del replay",
+    [UI_MENU_REPLAY_CHUNKS_DESC] = "En cuántos chunks se parte un envío para los hilos de grabación. 0 elige según el número de hilos de grabación. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunks).",
+    [UI_MENU_REPLAY_CHUNK_DRAWS] = "Draws por chunk",
+    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "El máximo de draws que graba un chunk del replay antes de que empiece el siguiente. Chunks más pequeños equilibran mejor los hilos de grabación y cuestan más traspasos. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunk_draws).",
+    [UI_MENU_ONE_PER_CORE] = "Un hilo por núcleo físico",
+    [UI_MENU_ONE_PER_CORE_DESC] = "Mantiene el proceso en el primer procesador lógico de cada núcleo físico, para que los hilos ocupados dejen de compartir núcleo con un hilo hermano. Puede ayudar o perjudicar; solo aplica si la CPU tiene hiperhilos. A/B alterna con los bloques ab. Se lee al arrancar (one_per_core).",
+    [UI_MENU_AB] = "A/B",
+    [UI_MENU_KWORK] = "Atajos de los hilos del juego",
+    [UI_MENU_KWORK_DESC] = "Tres atajos en los hilos del juego con los mismos resultados y menos trabajo: los traspasos de bloqueo recorren solo los hilos que esperan el bloqueo, las funciones host se buscan por rango de direcciones y una marca de último uso sin cambios no se reescribe. A/B alterna con los bloques ab. Se lee al arrancar (kwork).",
+    [UI_MENU_MIRROR_LAZY] = "Copias perezosas de espejos",
+    [UI_MENU_MIRROR_LAZY_DESC] = "GPU discreta, modo de memoria espejo: copia solo los gránulos de 64 KiB de un espejo que el replay toca, cada uno en su primer uso, en vez del pool entero. Solo contar copia como Apagado y registra los gránulos que Encendido conservaría. Un lector que declare menos bytes de los que la GPU lee recibe VRAM vieja. Se lee al arrancar (mirror_lazy).",
+    [UI_MENU_MIRROR_LAZY_COUNT] = "Solo contar",
+    [UI_MENU_FX_TIMES] = "Tiempos GPU de efectos en el log",
+    [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, agua, SSR, god rays, SMAA, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).",
+    [UI_MENU_FG_TIMES] = "Tiempos de la generación en el log",
+    [UI_MENU_FG_TIMES_DESC] = "Cada 600 fotogramas generados una línea del log da los tiempos GPU de la generación de fotogramas y el tiempo de grabación. Apagado desactiva sus marcas de tiempo GPU. Se lee al arrancar (fg_times).",
+    [UI_MENU_FG_CACHE] = "Caché de vistas de la generación",
+    [UI_MENU_FG_CACHE_DESC] = "Cachea las vistas de imagen de la generación de fotogramas y omite escrituras de descriptores que repiten la anterior. Apagado es el interruptor de comparación y aislamiento; los contadores siguen contando en el log de tiempos de la generación. Se lee al arrancar (fg_cache).",
+    [UI_MENU_CORE_DIAG] = "Diagnóstico de espera de núcleos",
+    [UI_MENU_CORE_DIAG_DESC] = "Registra por qué los hilos del juego listos esperan un núcleo virtual y cuánto, con un histograma en el log. Activa seguimiento extra y escribe muchas líneas; los fotogramas van más lentos. Se lee al arrancar (core_diag).",
+    [UI_MENU_CONSOLE] = "Mantener la ventana de consola",
+    [UI_MENU_CONSOLE_DESC] = "Mantiene la ventana de consola de la partida y no muestra ventana de carga. Se lee al arrancar (console).",
+    [UI_MENU_MODS_REBUILD] = "Reconstruir mods al arrancar",
+    [UI_MENU_MODS_REBUILD_DESC] = "Automático reconstruye al arrancar un mod cuyo código aún no está construido. Apagado nunca inicia esa reconstrucción. Se lee al arrancar (mods_rebuild).",
+    [UI_MENU_QUICKLOAD_KEY_DESC] = "La tecla que vuelve a cargar el guardado rápido; F7 de forma predeterminada, como en Half-Life. Selecciona la celda y pulsa cualquier tecla o botón del ratón; Supr la deja sin tecla. Con el guardado rápido encendido, la tecla no hace otra cosa (una nota avisa si una asignación también la usa). totk.ini acepta cualquier nombre de tecla de las asignaciones (quickload_key).",
+    [UI_MENU_RSTICK_DEADZONE_DESC] = "Cuánto debe moverse el stick derecho antes de que gire la cámara. Súbela si la cámara se mueve sola: suelta el stick, lee \"stick ahora\" y pon la zona muerta unos puntos por encima. Demasiado alta hace que los giros pequeños de cámara salten en vez de deslizarse.",
+    [UI_BIND_DESC_LEFT] = "Selección rápida de escudos; en los menús, mueve el foco a la izquierda.",
+    [UI_BIND_DESC_UP] = "Selección rápida de materiales para fusionar o lanzar; en los menús, mueve el foco hacia arriba.",
+    [UI_BIND_DESC_RIGHT] = "Selección rápida de armas; en los menús, mueve el foco a la derecha.",
+    [UI_BIND_DESC_DOWN] = "Silbar para llamar al caballo; en los menús, mueve el foco hacia abajo.",
+    [UI_BIND_DESC_MOVE_LEFT] = "Mueve a Link a la izquierda, como empujar el stick izquierdo a la izquierda. El stick izquierdo del mando también funciona siempre.",
+    [UI_BIND_DESC_MOVE_UP] = "Mueve a Link hacia adelante, como empujar el stick izquierdo hacia arriba. El stick izquierdo del mando también funciona siempre.",
+    [UI_BIND_DESC_MOVE_RIGHT] = "Mueve a Link a la derecha, como empujar el stick izquierdo a la derecha. El stick izquierdo del mando también funciona siempre.",
+    [UI_BIND_DESC_MOVE_DOWN] = "Mueve a Link hacia atrás, como empujar el stick izquierdo hacia abajo. El stick izquierdo del mando también funciona siempre.",
+    [UI_BIND_DESC_CAMERA_LEFT] = "Gira la cámara a la izquierda, como empujar el stick derecho a la izquierda. El ratón y el stick derecho del mando también funcionan siempre.",
+    [UI_BIND_DESC_CAMERA_UP] = "Inclina la cámara hacia arriba, como empujar el stick derecho hacia arriba. El ratón y el stick derecho del mando también funcionan siempre.",
+    [UI_BIND_DESC_CAMERA_RIGHT] = "Gira la cámara a la derecha, como empujar el stick derecho a la derecha. El ratón y el stick derecho del mando también funcionan siempre.",
+    [UI_BIND_DESC_CAMERA_DOWN] = "Inclina la cámara hacia abajo, como empujar el stick derecho hacia abajo. El ratón y el stick derecho del mando también funcionan siempre.",
+    [UI_MENU_AMIIBO_OPEN_DESC] = "Elige la carpeta con tus volcados de amiibo (archivos .bin o .nfc de 540 bytes). La carpeta se recuerda.",
+    [UI_MENU_AMIIBO_DEFAULT_DIR_DESC] = "Vuelve a la carpeta amiibo junto al juego (./amiibo) y la lista de nuevo.",
+    [UI_MENU_AMIIBO_REFRESH_DESC] = "Lista de nuevo la carpeta actual, tras copiar volcados nuevos en ella.",
+    [UI_MENU_AMIIBO_TAP_DESC] = "Pone el volcado elegido en el lector NFC emulado, como si acercaras el amiibo al mando. El juego lo lee cuando pide un amiibo.",
+    [UI_MENU_AMIIBO_REMOVE_DESC] = "Retira el amiibo del lector. Hazlo cuando el juego te pida retirarlo, o para acercar otro.",
+    [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Retira el amiibo del lector por sí solo unos segundos después de acercarlo, para que el juego pueda pedir el siguiente.",
+    [UI_MENU_AMIIBO_HOLD_DESC] = "Cuánto tiempo se queda el amiibo en el lector antes de retirarse solo. Más tiempo si el juego aún no lo ha leído.",
+    [UI_MENU_SEARCH] = "Buscar ajustes", [UI_MENU_APPLIES_NOW] = "se aplica al momento",
+    [UI_MENU_SHORTCUTS] = "L / R o Q / E: sección   ·   /: buscar   ·   B o Esc: cerrar",
 };
 
 // Italian
@@ -6555,7 +6689,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Esci al desktop",
     [UI_GAME_EXIT_CONFIRM] = "Uscire al desktop?\nI progressi dall'ultimo salvataggio andranno persi.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Uscire al desktop?",
-    [UI_GAME_EXIT_YES] = "Esci",
+    [UI_GAME_EXIT_YES] = "Esci", [UI_GAME_EXIT_NO] = "Annulla",
     [UI_MENU_EXIT_BUTTONS] = "Esci al desktop nei menu del gioco",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Mostra «Esci al desktop» nella scheda Sistema del menu di pausa (sopra il ritorno alla schermata "
         "del titolo) e in fondo al menu del titolo, dove una Switch 2 senza il pacchetto di aggiornamento "
@@ -7529,7 +7663,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Naar bureaublad",
     [UI_GAME_EXIT_CONFIRM] = "Afsluiten naar het bureaublad?\nVoortgang sinds de laatste keer opslaan gaat verloren.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Afsluiten naar het bureaublad?",
-    [UI_GAME_EXIT_YES] = "Afsluiten",
+    [UI_GAME_EXIT_YES] = "Afsluiten", [UI_GAME_EXIT_NO] = "Annuleren",
     [UI_MENU_EXIT_BUTTONS] = "Naar bureaublad in de menu's van het spel",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Toont 'Naar bureaublad' op het tabblad Systeem van het pauzemenu (boven de terugkeer naar "
         "het titelscherm) en onderaan het titelmenu, waar een Switch 2 zonder upgradepakket Nintendo "
@@ -8413,7 +8547,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "デスクトップに戻る",
     [UI_GAME_EXIT_CONFIRM] = "デスクトップに戻りますか？\n最後にセーブしてからの進行状況は失われます。",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "デスクトップに戻りますか？",
-    [UI_GAME_EXIT_YES] = "終了する",
+    [UI_GAME_EXIT_YES] = "終了する", [UI_GAME_EXIT_NO] = "キャンセル",
     [UI_MENU_EXIT_BUTTONS] = "ゲームのメニューからデスクトップに戻る",
     [UI_MENU_EXIT_BUTTONS_DESC] = "ポーズメニューのシステムタブ（タイトル画面に戻る項目の上）とタイトルメニューの一番下に「デスクトップに戻る」を表示します（アップグレードパック未購入の "
         "Switch 2 で Nintendo Switch 2 Edition が表示される場所）。確認してから「ゲームを終了」と同じようにゲームを閉じます。最後のセーブ以降の進行状況は失われます。ゲームバージョン "
@@ -9229,7 +9363,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "데스크톱으로 나가기",
     [UI_GAME_EXIT_CONFIRM] = "데스크톱으로 나가시겠습니까?\n마지막 저장 이후의 진행 상황은 사라집니다.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "데스크톱으로 나가시겠습니까?",
-    [UI_GAME_EXIT_YES] = "나가기",
+    [UI_GAME_EXIT_YES] = "나가기", [UI_GAME_EXIT_NO] = "취소",
     [UI_MENU_EXIT_BUTTONS] = "게임 메뉴에서 데스크톱으로 나가기",
     [UI_MENU_EXIT_BUTTONS_DESC] = "일시 정지 메뉴의 시스템 탭(타이틀 화면으로 돌아가기 위)과 타이틀 "
         "메뉴 맨 아래에 '데스크톱으로 나가기'를 표시합니다(업그레이드 팩이 "
@@ -10027,7 +10161,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Thoát ra màn hình nền",
     [UI_GAME_EXIT_CONFIRM] = "Thoát ra màn hình nền?\nTiến trình từ lần lưu cuối sẽ bị mất.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Thoát ra màn hình nền?",
-    [UI_GAME_EXIT_YES] = "Thoát",
+    [UI_GAME_EXIT_YES] = "Thoát", [UI_GAME_EXIT_NO] = "Hủy",
     [UI_MENU_EXIT_BUTTONS] = "Thoát ra màn hình nền trong menu của game",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Hiện mục Thoát ra màn hình nền trong thẻ Hệ thống của menu tạm dừng (trên "
         "mục về màn hình tiêu đề) và ở cuối menu tiêu đề, nơi Switch 2 chưa có "
@@ -10377,17 +10511,17 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
 };
 
 // The rows with the software keyboard's texts and the game's own menus' (exit_buttons.c) only
-#define SWKBD_ONLY(name, exit, confirm, confirm_title, yes, closing, ...) \
+#define SWKBD_ONLY(name, exit, confirm, confirm_title, yes, no, closing, ...) \
     static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__), [UI_GAME_EXIT] = exit, \
                                                     [UI_GAME_EXIT_CONFIRM] = confirm, \
                                                     [UI_GAME_EXIT_CONFIRM_TITLE] = confirm_title, \
-                                                    [UI_GAME_EXIT_YES] = yes, [UI_GAME_EXIT_CLOSING] = closing}
+                                                    [UI_GAME_EXIT_YES] = yes, [UI_GAME_EXIT_NO] = no, [UI_GAME_EXIT_CLOSING] = closing}
 SWKBD_ONLY(text_pt, "Sair para o ambiente de trabalho",
            "Sair para o ambiente de trabalho?\nO progresso desde a última gravação será perdido.",
-           "Sair para o ambiente de trabalho?", "Sair", "A fechar o jogo...",
+           "Sair para o ambiente de trabalho?", "Sair", "Cancelar", "A fechar o jogo...",
            "Inserir texto",
            "Introduz um nome", "Cavalo", "OK", "Cancelar", "Comando: A = OK, B = Cancelar");
-SWKBD_ONLY(text_zh_hant, "退出至桌面", "要退出至桌面嗎？\n上次存檔之後的進度將會遺失。", "要退出至桌面嗎？", "退出",
+SWKBD_ONLY(text_zh_hant, "退出至桌面", "要退出至桌面嗎？\n上次存檔之後的進度將會遺失。", "要退出至桌面嗎？", "退出", "取消",
            "正在關閉遊戲…",
            "文字輸入", "請輸入名字", "馬兒", "確定", "取消", "手把：A 確定，B 取消");
 
