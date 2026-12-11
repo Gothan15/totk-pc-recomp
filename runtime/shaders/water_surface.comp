@@ -13,6 +13,8 @@ layout(push_constant) uniform P {
     vec4 proj;
     vec4 size;
     vec4 world_x, world_z;
+    vec4 sun_time;   // world-space direction toward the sun (xyz), world time in seconds (w)
+    vec4 params;     // surface quality: 0 native look, 1 natural, 2 realistic
 } pc;
 
 ivec2 clamp_px(ivec2 q) { return clamp(q, ivec2(0), ivec2(pc.size.xy) - 1); }
@@ -43,7 +45,7 @@ layout(binding=4,std430) buffer Surface {
     Tile tile[wp]; int shores[wp*wc];
 } waves;
 layout(binding=5,r32f) uniform writeonly image2D displaced_depth;
-struct SurfaceHit { bool valid; float d; float shade; ivec2 donor; };
+struct SurfaceHit { bool valid; float d; float shade; ivec2 donor; vec2 slope; float height; vec3 hit; };
 float wave_height(int t,vec2 xz) {
     float cell=waves.tile[t].base.w;
     vec2 g=clamp((xz-waves.tile[t].base.xy)/cell,vec2(0),vec2(wn-1.0001));
@@ -80,7 +82,7 @@ void observe_shore(ivec2 q) {
     waves.shores[t*wc+i]=material;
 }
 SurfaceHit intersect_water(ivec2 q,vec2 fp) {
-    SurfaceHit best=SurfaceHit(false,1e30,1.,q);
+    SurfaceHit best=SurfaceHit(false,1e30,1.,q,vec2(0),0.,vec3(0));
     if (texelFetch(class_tex,q,0).g>.3) return best;
     vec3 eye=camera(), vr=view_at(fp,1.);
     vec3 ray=vec3(dot(pc.world_x.xyz,vr),dot(waves.vertical.xyz,vr),dot(pc.world_z.xyz,vr));
@@ -134,7 +136,7 @@ SurfaceHit intersect_water(ivec2 q,vec2 fp) {
                 float sz=(wave_height(t,hit.xz+ex.yx)-wave_height(t,hit.xz-ex.yx))/cell;
                 if(abs(hit.y-b.z)+abs(sx)+abs(sz)<.0008) break;
                 float shade=clamp(1.-.55*dot(vec2(sx,sz),waves.flags.zw),.78,1.24);
-                best=SurfaceHit(true,d,shade,at);
+                best=SurfaceHit(true,d,shade,at,vec2(sx,sz),hit.y-b.z,hit);
                 break;
             }
             last=here; before=after;
@@ -143,13 +145,136 @@ SurfaceHit intersect_water(ivec2 q,vec2 fp) {
     return best;
 }
 
+// ---- The realistic surface (TOTK_WATER_SURFACE) -------------------------------------------------
+// The native water colour stays the base: it already carries the game's art direction, sky tint and
+// underwater grading. On top of it this builds a physical surface: multi-scale procedural detail
+// normals plus the simulated height-field slope, Schlick Fresnel toward a sky sample, a refracted
+// bed sample, depth absorption, sun glitter and shore/crest foam. Quality 1 (natural) keeps every
+// term restrained; quality 2 (realistic) adds two detail octaves and stronger glitter and foam.
+
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Slope of the procedural detail waves at a world XZ point. Directional sine octaves with the
+// deep-water phase speed, faded with distance so far water does not shimmer.
+vec2 detail_slope(vec2 xz, float dist) {
+    const vec2 dir[6] = vec2[6](vec2(0.80, 0.60), vec2(-0.51, 0.86), vec2(0.97, -0.24),
+                                vec2(-0.28, -0.96), vec2(0.64, -0.77), vec2(-0.92, -0.39));
+    const float len_[6] = float[6](7.3, 3.1, 1.45, 0.63, 0.29, 0.14);
+    const float amp[6] = float[6](0.050, 0.042, 0.034, 0.026, 0.018, 0.012);
+    float t = pc.sun_time.w;
+    vec2 s = vec2(0.0);
+    int octaves = pc.params.x > 1.5 ? 6 : 4;
+    for (int i = 0; i < octaves; i++) {
+        float k = 6.2831853 / len_[i];
+        float phase = dot(dir[i], xz) * k + t * sqrt(9.8 * k) * 0.55;
+        s += dir[i] * (cos(phase) * amp[i]);
+    }
+    float fade = exp(-dist * 0.010);
+    return s * fade;
+}
+
+// Sky colour along the reflected ray, sampled from the scene copy where the ray lands on far
+// geometry or sky. Falls back to a brightened base colour when the sample is not trustworthy.
+vec3 sky_sample(vec3 pos, vec3 refl, vec3 base, float dist) {
+    vec3 target = pos + refl * max(dist * 1.5, 40.0);
+    vec3 v = world_to_view(target - camera());
+    if (v.z < -pc.proj.w) {
+        vec2 px = to_screen(v).xy;
+        if (is_on_screen(px)) {
+            ivec2 at = ivec2(px);
+            if (dist_at(at) > dist * 1.35 + 8.0)
+                return texelFetch(scene_tex, at, 0).rgb;
+        }
+    }
+    float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+    return base * 1.25 + vec3(0.02, 0.035, 0.05) * (0.3 + lum);
+}
+
+vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, float dist) {
+    float quality = pc.params.x;
+    vec3 eye = camera();
+    vec3 view = normalize(eye - pos);
+    // The simulated slope is amplified: a few centimetres of real displacement over a 0.22 m cell
+    // is a gentle tilt, and at gameplay distance it read as nothing. The detail octaves carry the
+    // small scale, the height field carries the wake.
+    vec2 slope = sim_slope * 2.4 + detail_slope(pos.xz, dist);
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    float ndv = max(dot(n, view), 0.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+
+    // Refraction: the bed seen through the tilted surface, sampled from the scene copy. A sample
+    // that lands on something in front of the surface (a rock, the character) is rejected.
+    vec3 transmitted = base;
+    float refr_px = (quality > 1.5 ? 26.0 : 16.0) * exp(-dist * 0.008);
+    ivec2 rq = clamp_px(q + ivec2(n.xz * refr_px));
+    if (dist_at(rq) > dist - 0.6)
+        transmitted = mix(base, texelFetch(scene_tex, rq, 0).rgb, 0.55);
+
+    // Absorption: looking down through more water column tints toward deep teal; the native
+    // colour already grades the shallows, so this stays a gentle push.
+    float lum = dot(transmitted, vec3(0.2126, 0.7152, 0.0722));
+    vec3 deep = vec3(0.012, 0.075, 0.095) * (0.35 + lum * 1.6);
+    float absorb = 0.20 + 0.38 * (1.0 - abs(view.y));
+    transmitted = mix(transmitted, deep + transmitted * 0.38, absorb * 0.55);
+
+    // Crest lightening and trough darkening from the simulated height itself.
+    transmitted *= 1.0 + clamp(height, -0.15, 0.20) * 1.1;
+
+    vec3 refl = reflect(-view, n);
+    refl.y = abs(refl.y);
+    vec3 sky = sky_sample(pos, refl, base, dist);
+    vec3 colour = mix(transmitted, sky, clamp(fresnel * 1.15, 0.0, 0.92));
+
+    // Sun glitter: a tight GGX-flavoured lobe plus a broad sheen, coloured by sun elevation.
+    vec3 sun = normalize(pc.sun_time.xyz);
+    float day = clamp(sun.y * 3.0, 0.0, 1.0);
+    if (day > 0.0) {
+        vec3 h = normalize(view + sun);
+        float ndh = max(dot(n, h), 0.0);
+        float glitter = pow(ndh, quality > 1.5 ? 640.0 : 420.0) * (quality > 1.5 ? 3.2 : 2.2)
+                      + pow(ndh, 64.0) * 0.16;
+        vec3 sun_colour = mix(vec3(1.0, 0.52, 0.28), vec3(1.0, 0.95, 0.86), clamp(sun.y * 1.7, 0.0, 1.0));
+        colour += sun_colour * glitter * day * (0.25 + fresnel);
+    }
+
+    // Foam: where a near neighbour is not water at a similar depth (the shoreline), and on
+    // simulated crests. Broken up by world-space noise so it does not read as a white outline.
+    float foam = 0.0;
+    const ivec2 off[4] = ivec2[4](ivec2(3, 0), ivec2(-3, 0), ivec2(0, 3), ivec2(0, -3));
+    for (int i = 0; i < 4; i++) {
+        ivec2 at = clamp_px(q + off[i]);
+        if (!water_pixel(at) && abs(dist_at(at) - dist) < 2.0) foam = max(foam, 0.75);
+    }
+    foam = max(foam, smoothstep(0.045, 0.13, height) * clamp(length(sim_slope) * 3.0, 0.0, 1.0));
+    float breakup = hash21(floor(pos.xz * 6.0) + floor(pc.sun_time.w * 2.0));
+    foam *= 0.45 + 0.55 * breakup;
+    colour = mix(colour, vec3(0.85, 0.90, 0.92) * (0.25 + lum), clamp(foam, 0.0, 0.85) * (quality > 1.5 ? 1.0 : 0.8));
+    return colour;
+}
+
 void main() {
     ivec2 q = ivec2(gl_GlobalInvocationID.xy);
     if (q.x >= int(pc.size.x) || q.y >= int(pc.size.y)) return;
     observe_shore(q);
-    SurfaceHit surface = intersect_water(q, vec2(q) + 0.5);
+    // With no live height field the tiles are empty and the intersection can only miss; the
+    // realistic surface still shades every native water pixel procedurally.
+    SurfaceHit surface = waves.flags.x > 0.5 ? intersect_water(q, vec2(q) + 0.5)
+                                             : SurfaceHit(false, 1e30, 1., q, vec2(0), 0., vec3(0));
     float depth = surface.valid ? surface.d / pc.proj.z : texelFetch(lin_depth, q, 0).r;
-    vec3 colour = texelFetch(scene_tex, surface.valid ? surface.donor : q, 0).rgb;
+    vec3 base = texelFetch(scene_tex, surface.valid ? surface.donor : q, 0).rgb;
+    vec3 colour;
+    if (pc.params.x < 0.5) {
+        colour = base * surface.shade;   // the native look, displacement shading only
+    } else if (surface.valid) {
+        colour = shade_surface(q, base, surface.hit, surface.slope, surface.height, surface.d);
+    } else if (water_pixel(q)) {
+        float dist = dist_at(q);
+        vec3 v = view_at(vec2(q) + 0.5, dist);
+        vec3 pos = camera() + vec3(dot(pc.world_x.xyz, v), dot(waves.vertical.xyz, v), dot(pc.world_z.xyz, v));
+        colour = shade_surface(q, base, pos, vec2(0), 0.0, dist);
+    } else {
+        colour = base;
+    }
     imageStore(displaced_depth, q, vec4(depth));
-    imageStore(dst, q, vec4(colour * surface.shade, 1.0));
+    imageStore(dst, q, vec4(colour, 1.0));
 }

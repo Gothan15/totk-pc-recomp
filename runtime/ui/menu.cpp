@@ -1006,6 +1006,9 @@ static void tab_screen(float scale) {
     row_grass_blade_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
+    static const UiTextId water_surface[] = {UI_MENU_OFF, UI_MENU_WATER_SURFACE_NATURAL,
+                                             UI_MENU_WATER_SURFACE_REALISTIC};
+    opt_choice("TOTK_WATER_SURFACE", UI_MENU_WATER_SURFACE, water_surface, 3, UI_MENU_WATER_SURFACE_DESC);
     static const UiTextId water_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_WATER_REFLECTIONS_NATURAL,
                                           UI_MENU_WATER_REFLECTIONS_CLEAR};
     opt_choice("TOTK_WATER_REFLECTIONS", UI_MENU_WATER_REFLECTIONS, water_refl, 3, UI_MENU_WATER_REFLECTIONS_DESC);

@@ -64,9 +64,16 @@ static void wave_done(void *opaque) {
         water_shores(f->ids,f->map->shores);
     __atomic_store_n(&f->busy,0,__ATOMIC_RELEASE);
 }
-static struct WaveFrame *wave_frame(const VkExecJob *j,int64_t t) {
+// The realistic surface quality: 0 the native look, 1 natural, 2 realistic (TOTK_WATER_SURFACE).
+static int water_quality(void) {
+    const char *v = cfg_value("TOTK_WATER_SURFACE");
+    return !strcmp(v, "realistic") ? 2 : !strcmp(v, "off") ? 0 : 1;
+}
+
+static struct WaveFrame *wave_frame(const VkExecJob *j,int64_t t,int force) {
     static _Thread_local WaterMap snapshot;
-    if(!water_snapshot(&snapshot,t)) return NULL;
+    int active = water_snapshot(&snapshot,t);
+    if(!active && !force) return NULL;   // forced: empty tiles, the surface shades procedurally
     for(unsigned i=0;i<sizeof frames/sizeof frames[0];i++) {
         struct WaveFrame *f=&frames[i];
         if(__atomic_exchange_n(&f->busy,1,__ATOMIC_ACQ_REL)) continue;
@@ -76,7 +83,7 @@ static struct WaveFrame *wave_frame(const VkExecJob *j,int64_t t) {
         memcpy(f->ids,snapshot.ids,sizeof f->ids);
         f->feedback=t>=next_shore;
         if(f->feedback) next_shore=t+200000;
-        f->map->flags[0]=1; f->map->flags[1]=(float)f->feedback;
+        f->map->flags[0]=(float)(active>0); f->map->flags[1]=(float)f->feedback;
         for(int axis=0;axis<2;axis++) {
             const float *row=j->water_axes[axis];
             f->map->flags[axis+2]=row[0]*j->pc[4]+row[1]*j->pc[5]+row[2]*j->pc[6];
@@ -158,7 +165,7 @@ static int init(void) {
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                            .bindingCount = 6, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
     VkSamplerCreateInfo sn = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
                               .minFilter = VK_FILTER_NEAREST, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
                               .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
@@ -252,9 +259,12 @@ static void blit(VkCommandBuffer cb, VkImage src, uint32_t sl, uint32_t slayer, 
 }
 
 void vk_water_exec(VkExec *ex, const VkExecJob *j) {
-    if (!vk_water_wanted()) return;
+    int quality = water_quality();
+    if (quality == 0 && !vk_water_wanted()) return;
     int64_t world_us = frame_step_world_us();
-    if (!water_active(world_us) || !init()) return;
+    // The realistic surface shades every native water pixel, so it runs without a live height
+    // field; the native look only runs while the physics has waves to displace.
+    if ((quality == 0 && !water_active(world_us)) || !init()) return;
     const VkExecTarget *scene = &j->scene, *depth = &j->depth, *cls = &j->water_class;
     int in_place = vk_exec_scene_in_place(scene);
     if (!scene->img || !depth->img || !cls->img || scene->samples != VK_SAMPLE_COUNT_1_BIT ||
@@ -283,7 +293,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     int valid = world_us >= 0 && fabsf(xx-1) < .02f && fabsf(zz-1) < .02f && fabsf(xz) < .02f &&
                 fabsf(yy-1) < .02f && isfinite(x[3]) && isfinite(z[3]) && isfinite(up[3]);
     if (!valid) return;
-    struct WaveFrame *frame = wave_frame(j, world_us);
+    struct WaveFrame *frame = wave_frame(j, world_us, quality > 0);
     if (!frame) return;
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_WATER);
     // A full barrier that also takes the G-buffer's images out of the feedback layout (vk_contact_exec says why).
@@ -302,8 +312,20 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
                                        .descriptorType = i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                        .pImageInfo = infos[i]};
-    float pc[16] = {j->pc[0], j->pc[1], j->pc[2], 0.1f, (float)w, (float)h};
+    float pc[24] = {j->pc[0], j->pc[1], j->pc[2], 0.1f, (float)w, (float)h};
     memcpy(pc + 8, j->water_axes, 8 * sizeof(float));
+    // The sun in world space (the march's view-space direction through the inverse-view axes) and
+    // the world clock for the detail waves; a zero sun leaves the glitter off in the shader.
+    float sun[3], len = 0;
+    for (int axis = 0; axis < 3; axis++) {
+        const float *row = j->water_axes[axis];
+        sun[axis] = row[0]*j->pc[4] + row[1]*j->pc[5] + row[2]*j->pc[6];
+        len += sun[axis] * sun[axis];
+    }
+    len = len > 0 ? 1.0f / sqrtf(len) : 0;
+    pc[16] = sun[0]*len; pc[17] = sun[1]*len; pc[18] = sun[2]*len;
+    pc[19] = world_us > 0 ? (float)(world_us % 3600000000LL) * 1e-6f : 0;
+    pc[20] = (float)quality; pc[21] = pc[22] = pc[23] = 1;
     VkDescriptorBufferInfo buffer={frame->buffer,0,sizeof(WaveGpu)};
     VkDescriptorImageInfo out_z={VK_NULL_HANDLE,k->z_view,VK_IMAGE_LAYOUT_GENERAL};
     wr[4]=(VkWriteDescriptorSet){.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,.dstBinding=4,
@@ -330,7 +352,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     vk_completion_add(ex->fence,wave_done,frame);
     if (!water_logged) {
         water_logged = 1;
-        rt_log("water physics: displaced surface and linear depth at %ux%u", w, h);
+        rt_log("water: surface quality %d, displaced surface and linear depth at %ux%u", quality, w, h);
     }
     // Publish the shaded surface and its matching depth to subsequent passes: in place the surface is already
     // there, else the work image is blitted back.
