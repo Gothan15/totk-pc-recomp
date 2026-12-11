@@ -36,25 +36,39 @@ float ign(vec2 px) {   // interleaved gradient noise: a per-pixel start offset t
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
-vec3 pos_at(ivec2 q) {   // the view-space position of a pixel, clamped to the image
+// The four neighbours' raw depths, in left, right, up, down order. The normal below and XeGTAO's edge weights
+// both need exactly these texels, so the tile reads them once and shares the values instead of fetching twice.
+vec4 neighbour_depths(ivec2 px) {
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    ivec2 l = max(px - ivec2(1, 0), ivec2(0)), r = min(px + ivec2(1, 0), last);
+    ivec2 u = max(px - ivec2(0, 1), ivec2(0)), d = min(px + ivec2(0, 1), last);
+    return vec4(texelFetch(lin_depth, l, 0).x, texelFetch(lin_depth, r, 0).x,
+                texelFetch(lin_depth, u, 0).x, texelFetch(lin_depth, d, 0).x);
+}
+
+vec3 pos_from_depth(ivec2 q, float depth) {
     q = clamp(q, ivec2(0), ivec2(pc.size.xy) - 1);
-    return view_pos((vec2(q) + 0.5) * pc.size.zw, metres(texelFetch(lin_depth, q, 0).x));
+    return view_pos((vec2(q) + 0.5) * pc.size.zw, metres(depth));
 }
 
 // The surface normal from the linear depth: on each axis the neighbour nearer in depth, so an edge pixel takes the
 // slope of its own surface rather than the step to what lies behind it. Turned toward the camera. On the image border
 // the clamped neighbour is the pixel itself, a zero difference that would make the normal NaN, so the side inside the
 // image is taken there.
-vec3 normal_at(ivec2 px, vec3 p) {
+vec3 normal_from_depths(ivec2 px, vec3 p, vec4 depths) {
     ivec2 last = ivec2(pc.size.xy) - 1;
-    vec3 l = pos_at(px - ivec2(1, 0)), r = pos_at(px + ivec2(1, 0));
-    vec3 d = pos_at(px - ivec2(0, 1)), u = pos_at(px + ivec2(0, 1));
+    vec3 l = pos_from_depth(px - ivec2(1, 0), depths.x), r = pos_from_depth(px + ivec2(1, 0), depths.y);
+    vec3 d = pos_from_depth(px - ivec2(0, 1), depths.z), u = pos_from_depth(px + ivec2(0, 1), depths.w);
     bool take_r = px.x == 0 || (px.x < last.x && abs(r.z - p.z) < abs(p.z - l.z));
     bool take_u = px.y == 0 || (px.y < last.y && abs(u.z - p.z) < abs(p.z - d.z));
     vec3 dx = take_r ? r - p : p - l;
     vec3 dy = take_u ? u - p : p - d;
     vec3 n = normalize(cross(dx, dy));
     return dot(n, p) > 0.0 ? -n : n;
+}
+
+vec3 normal_at(ivec2 px, vec3 p) {
+    return normal_from_depths(px, p, neighbour_depths(px));
 }
 
 float contact_factor(ivec2 px, vec3 p, vec3 normal, float vis) {
@@ -64,14 +78,20 @@ float contact_factor(ivec2 px, vec3 p, vec3 normal, float vis) {
     // sun get a share that grows with that angle.
     float lit = smoothstep(0.0, 0.3, dot(normal, pc.light.xyz));
     if (!(lit > 0.0)) return -1.0;   // no directly lit surface to show in the contact debug view
-    // the march grows with distance, as one pixel covers more ground; thickness keeps thin blades from hiding the sky
     float z = -p.z;
+    float fade = 1.0 - smoothstep(40.0, 80.0, z);
+    // The strongest darkening this pixel could receive bounds what the march can change. Below a thousandth it
+    // cannot move the stored colour, so skip the march; the debug view still marches and shows the raw factor.
+    if (pc.opt.x <= 0.5 && pc.proj.w * fade * lit * vis <= 0.001) return 1.0;
+    // the march grows with distance, as one pixel covers more ground; thickness keeps thin blades from hiding the sky
     float len = pc.light.w * clamp(z / 10.0, 0.4, 3.0);
     float thick = 0.15 + z * 0.01;
-    const int STEPS = 16;
-    float step_len = len / float(STEPS), t = step_len * (0.25 + ign(vec2(px)));
+    // Past about 25 m one pixel covers more ground and the contact detail is coarser, so eight longer steps
+    // carry the march; nearer than that the finer sixteen-step march keeps thin contact detail.
+    int steps = z > 25.0 ? 8 : 16;
+    float step_len = len / float(steps), t = step_len * (0.25 + ign(vec2(px)));
     float occ = 0.0;
-    for (int i = 0; i < STEPS; i++, t += step_len) {
+    for (int i = 0; i < steps; i++, t += step_len) {
         vec3 q = p + pc.light.xyz * t;
         if (q.z >= -0.05) break;
         vec2 quv = to_uv(q);
@@ -79,11 +99,10 @@ float contact_factor(ivec2 px, vec3 p, vec3 normal, float vis) {
         float sz = metres(texelFetch(lin_depth, ivec2(quv * pc.size.xy), 0).x);
         float delta = -q.z - sz;   // how far the scene at that pixel is in front of the ray point
         if (delta > 0.02 + z * 0.002 && delta < thick) {
-            occ = 1.0 - float(i) / float(STEPS);   // a hit close to the pixel shadows more than one at the end
+            occ = 1.0 - float(i) / float(steps);   // a hit close to the pixel shadows more than one at the end
             break;
         }
     }
-    float fade = 1.0 - smoothstep(40.0, 80.0, z);
     return 1.0 - pc.proj.w * occ * fade * lit * vis;
 }
 
@@ -116,13 +135,11 @@ const int xe_steps = xe_quality < 2 ? 2 : 3;
 const int TILE = 10;   // 8x8 output pixels and a one-pixel halo for the filter
 shared float xe_occlusion[TILE * TILE];
 shared vec4 xe_edges[TILE * TILE];
+shared vec3 xe_normals[TILE * TILE];   // kept so main() reuses the centre normal instead of fetching it again
 
-vec4 xegtao_edges(ivec2 px, float center) {
-    ivec2 last = ivec2(pc.size.xy) - 1;
-    ivec2 l = max(px - ivec2(1, 0), ivec2(0)), r = min(px + ivec2(1, 0), last);
-    ivec2 t = max(px - ivec2(0, 1), ivec2(0)), b = min(px + ivec2(0, 1), last);
-    vec4 delta = vec4(metres(texelFetch(lin_depth, l, 0).x), metres(texelFetch(lin_depth, r, 0).x),
-                      metres(texelFetch(lin_depth, t, 0).x), metres(texelFetch(lin_depth, b, 0).x)) - center;
+vec4 xegtao_edges(vec4 neighbour_raw, float center) {
+    vec4 delta = vec4(metres(neighbour_raw.x), metres(neighbour_raw.y),
+                      metres(neighbour_raw.z), metres(neighbour_raw.w)) - center;
     vec2 slope = (delta.yw - delta.xz) * 0.5;
     vec4 adjusted = delta + vec4(slope.x, -slope.x, slope.y, -slope.y);
     return clamp(1.25 - min(abs(delta), abs(adjusted)) / max(center * 0.011, 1e-9), 0.0, 1.0);
@@ -225,10 +242,14 @@ float xegtao_tile() {
         float z = metres(d);
         xe_edges[i] = vec4(0.0);
         xe_occlusion[i] = 0.0;
+        xe_normals[i] = vec3(0.0);
         if (d > 0.0 && d < 0.999 && z <= 80.0) {
             vec3 p = view_pos((vec2(px) + 0.5) * pc.size.zw, z);
-            xe_edges[i] = xegtao_edges(px, z);
-            xe_occlusion[i] = xegtao_sample(px, p, normal_at(px, p));
+            vec4 depths = neighbour_depths(px);   // one read feeds the normal and the edge weights
+            vec3 normal = normal_from_depths(px, p, depths);
+            xe_edges[i] = xegtao_edges(depths, z);
+            xe_normals[i] = normal;
+            xe_occlusion[i] = xegtao_sample(px, p, normal);
         }
     }
     barrier();
@@ -294,10 +315,27 @@ float ambient_factor(ivec2 px, vec3 p, vec3 normal) {
 }
 #endif
 
+// The enclosure cube's upward face does not vary across the workgroup, so its sixteen coverage taps are read
+// once and shared instead of every pixel fetching the same texels. Computed before any invocation can return,
+// under a push-constant condition every invocation takes together.
+shared float enclosure_covered;
+shared float enclosure_centre;
+
 void main() {
+    if (pc.depth.y > 0.5) {
+        if (gl_LocalInvocationIndex == 0u) {
+            float covered = 0.0;
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 4; j++) covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+            enclosure_covered = covered / 16.0;
+            enclosure_centre = texelFetch(up_face, ivec2(8, 8), 0).x;
+        }
+        barrier();
+    }
 #ifdef XE_GTAO
     // All invocations must fill the shared tile, including those beyond the edge of a partial workgroup.
-    float xe = pc.opt.z > 0.0 && pc.opt.x <= 0.5 ? xegtao_tile() : 0.0;
+    bool xe_active = pc.opt.z > 0.0 && pc.opt.x <= 0.5;
+    float xe = xe_active ? xegtao_tile() : 0.0;
 #endif
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
@@ -313,12 +351,9 @@ void main() {
     // Some caves get a sun visibility of 1 all the same (the Rauru Settlement Ruins well), so where rock covers
     // most of the enclosure cube's upward face within reach, the visibility fades out before the march uses it.
     if (pc.depth.y > 0.5) {
-        float covered = 0.0;
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++) covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
-        vis *= 1.0 - smoothstep(0.25, 0.5, covered / 16.0);
+        vis *= 1.0 - smoothstep(0.25, 0.5, enclosure_covered);
         if (pc.opt.x > 2.5) {
-            imageStore(scene, px, vec4(covered / 16.0, texelFetch(up_face, ivec2(8, 8), 0).x, 0.0, 1.0));
+            imageStore(scene, px, vec4(enclosure_covered, enclosure_centre, 0.0, 1.0));
             return;
         }
     } else if (pc.opt.x > 2.5) {
@@ -331,7 +366,14 @@ void main() {
     }
     if (pc.opt.z == 0.0 && vis <= 0.0 && pc.opt.x < 0.5) return;
     vec3 p = view_pos(uv, z);
+#ifdef XE_GTAO
+    // The tile already derived this pixel's normal from the same depths; reaching here means the centre depth
+    // passed the tile's own test, so the shared value is the one normal_at would recompute.
+    vec3 normal = xe_active ? xe_normals[int(gl_LocalInvocationID.y + 1) * TILE + int(gl_LocalInvocationID.x + 1)]
+                            : normal_at(px, p);
+#else
     vec3 normal = normal_at(px, p);
+#endif
     float k = pc.proj.w > 0.0 ? contact_factor(px, p, normal, vis) : 1.0;
     if (pc.opt.x > 0.5) {
         if (k >= 0.0) imageStore(scene, px, vec4(k, k, k, 1.0));
