@@ -232,6 +232,7 @@ static const char *const known[] = {
     "GPU_INDEX",
     "GPU_NAME",
     "GRASS_BLADE_RANGE",
+    "GRASS_FAR",
     "GRASS_RANGE",
     "GYRO_AUTO_BIAS",
     "GYRO_BIAS_PAD",
@@ -583,6 +584,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_RANGE", "display"},
     {"GRASS_RANGE", "display"},
     {"GRASS_BLADE_RANGE", "display"},
+    {"GRASS_FAR", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
     {"WATER_PHYSICS", "display"},
@@ -844,6 +846,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_RANGE", "100", "50..400", RESTART},
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"GRASS_BLADE_RANGE", "auto", "auto|50|100|150|200|300|400", RESTART},
+    {"GRASS_FAR", "off", "off|carpet|deep", LIVE},   // vk_grass_far.c: far-grass carpet beyond the blade rings
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c

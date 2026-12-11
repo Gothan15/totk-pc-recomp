@@ -388,6 +388,11 @@
 # game's LOD clamp (view factor at least 0.2454) can cap the furthest values; the log gives the applied factor and
 # the first observed view factor. On 1.2.1 there is no blade-distance site, so only the map moves. Read at start.
 # grass_blade_range = auto
+# Far-grass carpet beyond the blade rings, in the manner of Voxy's distance levels: off, carpet or deep.
+# Where the real blades fade out, a procedural tuft carpet shades the green ground so grassland reads
+# continuous instead of ending in a ring; deep widens the band. One full-screen pass, an estimated
+# 0.1-0.3 ms of GPU. Applies at once.
+# grass_far = off
 # Steady detail under load: 1 skips the game's setup for lowering model and texture detail when the frame rate drops,
 # as the emulator mod "Disable LOD Quality Reduction" does (set steady); 0 (the default) leaves it. Leave it off on weak
 # PCs, where that drop keeps the frame rate up. Game versions 1.1.0, 1.2.1 and 1.4.3. Read at start.

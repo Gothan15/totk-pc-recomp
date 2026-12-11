@@ -33,6 +33,8 @@ VARIANTS = {'contact_shadow': {
     'water_surface_scene': ('SCENE_DST=1',),
 }, 'gi_apply': {
     'gi_apply_scene': ('SCENE_DST=1',),
+}, 'grass_far': {
+    'grass_far_scene': ('SCENE_DST=1',),
 }, 'wet_surface': {
     'wet_surface_scene': ('SCENE_DST=1',),
 }, 'ambient_blend': {

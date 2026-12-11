@@ -397,6 +397,7 @@ void vk_gi_exec(VkExec *ex, const VkExecJob *j);
 // (scene, depth, aux, sun, encl, water_axes and the projection in pc[0..6]). Nothing when the setting is off.
 void vk_wet_exec(VkExec *ex, const VkExecJob *j);
 void vk_particles_exec(VkExec *ex, const VkExecJob *j);
+void vk_grass_far_exec(VkExec *ex, const VkExecJob *j);   // vk_grass_far.c, after the wet ground
 // vk_dof.c: depth of field with bokeh, recorded from vk_contact_exec last of the host effects.
 void vk_dof_exec(VkExec *ex, const VkExecJob *j);
 // vk_clima.c: the shared weather probe, recorded by vk_contact_exec before the effects from the same job

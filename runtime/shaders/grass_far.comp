@@ -1,0 +1,133 @@
+#version 450
+// Far-grass carpet (runtime/vk_grass_far.c): the cheapest level of a Voxy-style hierarchy for grass.
+// Voxy (Minecraft) stores the world in a hierarchical voxel octree and draws, per region, only the one
+// level whose detail matches its distance: full blocks near, merged voxels far, culled and drawn on the
+// GPU. We cannot do that to the guest's world (the game owns its meshes and draws them), but the same
+// selection principle applies to our own layers: real blades near (the game's, extended by
+// grass_blade_range), and beyond the blade rings this pass lays a procedural carpet over ground the
+// picture already shows as green and upward-facing: world-anchored tuft noise at two scales, a wind
+// sway, and a shade/saturation modulation of the lit colour. One level per distance band, cross-faded
+// at the seams (in over the far ring's fade, out before the horizon), so the eye reads continuous
+// grassland instead of a ring that stops. It is a postprocess over the composed scene: it cannot raise
+// silhouettes against the sky or add grass where the terrain texture is not already green, and it
+// costs one full-screen dispatch with no geometry, no history and nothing to ghost under frame
+// generation. Caves and interiors fade out by the enclosure cube, as the other host effects do.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SCENE_DST
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;   // the lit scene colour, carpeted in place
+#else
+layout(binding = 0) uniform sampler2D scene;                 // the lit scene colour
+layout(binding = 4, rgba16f) uniform writeonly image2D outc; // the work image, blitted back into the scene
+#endif
+layout(binding = 1) uniform sampler2D lin_depth;  // the game's linear depth: (z - near) / (far - near)
+layout(binding = 2) uniform sampler2D class_tex;  // G-buffer target 0: object classes
+layout(binding = 3) uniform sampler2D up_face;    // the game's enclosure cube, upward face (layer 2)
+
+layout(push_constant) uniform Params {
+    vec4 proj;    // projection x scale, y scale, far plane, near plane
+    vec4 size;    // scene width, height, level (1 carpet, 2 deep), enclosure bound (0/1)
+    vec4 axis_x;  // inverse-view X axis (xyz), camera world x (w)
+    vec4 axis_z;  // inverse-view Z axis (xyz), camera world z (w)
+    vec4 axis_up; // inverse-view Y axis (xyz), time in seconds (w)
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+
+vec3 view_at(vec2 px, float z) {
+    vec2 ndc = px / pc.size.xy * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x),
+               mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y);
+}
+
+// Tuft structure at two world scales: clumps of a few metres and the fine grain inside them. The fine
+// octave is stretched along the wind so it reads as blades combed one way, and it sways slowly.
+float tufts(vec2 wxz, float dist) {
+    float sway = sin(pc.axis_up.w * 0.7 + wxz.x * 0.05 + wxz.y * 0.03) * 0.15;
+    float clump = noise2(wxz * 0.22) * 0.6 + noise2(wxz * 0.53 + 7.7) * 0.4;
+    float fine_fade = 1.0 - smoothstep(90.0, 220.0, dist);   // past this the grain is under a pixel: clumps only
+    float grain = noise2(vec2(wxz.x * 2.6 + sway, wxz.y * 6.5));
+    return mix(clump, clump * 0.65 + grain * 0.35, fine_fade);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+#ifdef SCENE_DST
+    vec3 c0 = imageLoad(scene, px).rgb;
+#else
+    vec3 c0 = texelFetch(scene, px, 0).rgb;
+#endif
+    float d = texelFetch(lin_depth, px, 0).r;
+    vec3 cls = texelFetch(class_tex, px, 0).rgb;
+    // Sky, water, characters and the gloom are never carpeted (the wet pass's exclusions).
+    if (d <= 0.0 || d >= 0.999 || cls.g > 0.3 || cls.b > 0.3 || abs(cls.r - 0.2) < 0.035) {
+#ifndef SCENE_DST
+        imageStore(outc, px, vec4(c0, 1.0));
+#endif
+        return;
+    }
+    float z = metres(d);
+    float deep = pc.size.z > 1.5 ? 1.0 : 0.0;
+    // The distance band: in over the far blade ring's own fade (96-120 m at the game's reach, sooner
+    // where blades already thin), out before the horizon. Deep reaches further, like a coarser octree
+    // level drawn for a wider ring.
+    float band = smoothstep(34.0, 72.0, z) * (1.0 - smoothstep(mix(210.0, 330.0, deep), mix(360.0, 560.0, deep), z));
+    // Only ground the picture already paints green: green excess over red and blue, tolerant of the
+    // warm light of morning and evening.
+    float green = smoothstep(0.02, 0.16, (c0.g - max(c0.r, c0.b)) / max(c0.g, 1e-4));
+    if (band * green <= 0.003) {
+#ifndef SCENE_DST
+        imageStore(outc, px, vec4(c0, 1.0));
+#endif
+        return;
+    }
+    vec2 fp = vec2(px) + 0.5;
+    vec3 p = view_at(fp, z);
+    // Upward-facing only: the depth normal's world Y, as the wet pass reads it.
+    vec3 pl = view_at(fp - vec2(1.0, 0.0), metres(texelFetch(lin_depth, px - ivec2(1, 0), 0).r));
+    vec3 pu = view_at(fp - vec2(0.0, 1.0), metres(texelFetch(lin_depth, px - ivec2(0, 1), 0).r));
+    vec3 n = normalize(cross(p - pu, p - pl));
+    if (dot(n, -p) < 0.0) n = -n;
+    float up = smoothstep(0.35, 0.8, dot(pc.axis_up.xyz, n));
+    float covered = 0.0;
+    if (pc.size.w > 0.5) {
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+        covered /= 16.0;
+    }
+    float w = band * green * up * (1.0 - smoothstep(0.25, 0.5, covered));
+    if (w <= 0.003) {
+#ifndef SCENE_DST
+        imageStore(outc, px, vec4(c0, 1.0));
+#endif
+        return;
+    }
+    vec2 wxz = vec2(dot(pc.axis_x.xyz, p) + pc.axis_x.w, dot(pc.axis_z.xyz, p) + pc.axis_z.w);
+    float t = tufts(wxz, z);
+    // Shade the tufts and push the green a little: dark roots, lit tips, the contrast real blades give
+    // a field at distance and the flat terrain texture lacks.
+    float shade = mix(0.80, 1.20, t);
+    vec3 c = c0 * shade;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(lum), c, 1.0 + 0.18 * t);
+    c = mix(c0, c, w * mix(0.55, 0.75, deep));
+#ifdef SCENE_DST
+    imageStore(scene, px, vec4(c, 1.0));
+#else
+    imageStore(outc, px, vec4(c, 1.0));
+#endif
+}
