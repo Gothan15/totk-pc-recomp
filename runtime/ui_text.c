@@ -200,6 +200,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                               "silhouettes and by the game's own sun visibility, added over the lit scene. Not "
                               "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.\nPerformance: measured about 0.32 ms of GPU time per frame; cheap.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Light", [UI_MENU_GOD_RAYS_STRONG] = "Strong",
+    [UI_MENU_GI] = "Global illumination",
+    [UI_MENU_GI_DESC] = "Experimental. Colour bounce from a grid of probes around the camera, fed by the lit "
+                        "scene: grass tints nearby stone, warm sand lifts shaded walls. Not ray tracing; only "
+                        "what the camera has seen can bounce, and light can leak around thin walls. Applies at "
+                        "once.\nPerformance and stability: experimental; budgeted under about 1 ms of GPU time "
+                        "at 1080p, Strong costs more than Light. Measure it with fx_times.",
+    [UI_MENU_GI_LIGHT] = "Light", [UI_MENU_GI_STRONG] = "Strong",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -5381,6 +5388,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GOD_RAYS] = "Haces de luz",
     [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.\nRendimiento: midió unos 0,32 ms de GPU por fotograma; barato.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
+    [UI_MENU_GI] = "Iluminación global",
+    [UI_MENU_GI_DESC] = "Experimental. Rebote de color desde una rejilla de sondas alrededor de la cámara, "
+                        "alimentada por la escena iluminada: la hierba tiñe la piedra cercana y la arena cálida "
+                        "levanta las paredes en sombra. No es ray tracing; solo rebota lo que la cámara ha visto "
+                        "y la luz puede filtrarse tras muros finos. Se aplica al momento.\nRendimiento y "
+                        "estabilidad: experimental; presupuesto de menos de 1 ms de GPU a 1080p, Fuerte cuesta "
+                        "más que Suave. Mídelo con fx_times.",
+    [UI_MENU_GI_LIGHT] = "Suave", [UI_MENU_GI_STRONG] = "Fuerte",
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
     [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
