@@ -97,6 +97,7 @@ static const char *const known[] = {
     "BIND_ZL",
     "BIND_ZR",
     "BLOCK_VIEWS_3D",
+    "CHUNK_LEAN",
     "CLARITY",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
