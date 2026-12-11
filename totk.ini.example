@@ -135,6 +135,11 @@
 # prewarm_xlate = 8
 # Vulkan graphics pipeline library, 0 or 1. Default: on.
 # gpl = 1
+# 1 keeps each graphics pipeline as the fast link of its stage libraries and never builds the optimised pipeline
+# behind it, at boot (the prebuild) and during play; the pipeline cache file is then neither read nor written.
+# Faster start and no background builds, but the fast-linked shader code can render slower on some GPUs, so it is
+# off by default here (upstream defaults it on): compare both ways on the same route. Needs gpl = 1.
+# pipe_fast_only = 0
 
 # Textures and memory.
 # ASTC texture decoding: native (the GPU's own ASTC support), gpu (a compute shader), cpu, or auto (native when the GPU
