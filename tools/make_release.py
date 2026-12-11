@@ -66,6 +66,7 @@ MAIN_ROOT = (ROOT / 'build').resolve().parent   # build/, generated/, toolchain/
 DL = MAIN_ROOT / 'toolchain' / 'release-dl'
 WORK = MAIN_ROOT / 'toolchain' / 'release-work'   # unpacked downloads
 PGO_DIR = MAIN_ROOT / 'build' / 'pgo'   # pgo-<version>.profdata + .json (tools/pgo.py merge)
+COMMITTED_PGO_DIR = ROOT / 'data' / 'pgo'   # profiles committed to the repo: what CI packages (data/pgo/README.md)
 
 MSYS2 = 'https://repo.msys2.org/mingw/ucrt64/'
 SDL_VERSION = '3.4.20'
@@ -393,7 +394,8 @@ def lifted_version():
 
 
 def profiles():
-    """{version tag: .profdata} of build/pgo (tools/pgo.py merge). A profile trained on another recomp/, or with other
+    """{version tag: .profdata} of data/pgo (committed, what CI packages) overridden per version by build/pgo
+    (tools/pgo.py merge, local). A profile trained on another recomp/, or with other
     runtime headers inlined into the generated C, than the ones shipped still works but misses the functions whose
     code changed since: warn, so the next release retrains."""
     tree = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD:recomp'], capture_output=True, text=True).stdout.strip()
@@ -401,7 +403,8 @@ def profiles():
                            text=True).stdout.strip()
     retrain = 'build without a profile; retrain (docs/pgo.md)'
     found = {}
-    for p in sorted(PGO_DIR.glob('pgo-*.profdata')):
+    # committed first, local second: a fresh local merge wins over the committed profile of the same version
+    for p in sorted(COMMITTED_PGO_DIR.glob('pgo-*.profdata')) + sorted(PGO_DIR.glob('pgo-*.profdata')):
         rec = p.with_suffix('.json')
         record = json.loads(rec.read_text(encoding='utf-8')) if rec.is_file() else {}
         if record.get('recomp_tree') != tree or dirty:
@@ -418,7 +421,7 @@ def profiles():
                   f'that inlines them may {retrain}', file=sys.stderr)
         found[p.stem.removeprefix('pgo-')] = p
     if not found:
-        print(f'make_release: no execution profile in {PGO_DIR}: installs build the game at -O1', file=sys.stderr)
+        print(f'make_release: no execution profile in {COMMITTED_PGO_DIR} or {PGO_DIR}: installs build the game at -O1', file=sys.stderr)
     return found
 
 

@@ -14,7 +14,9 @@ Each game version has its own profile, `pgo-v121.profdata` and `pgo-v143.profdat
 - `tools/pgo.py merge` writes the profile to `build\pgo\pgo-<ver>.profdata`, next to its record `pgo-<ver>.json`. The
   record holds the git tree of `recomp/` it was trained on and the digests of the runtime headers the generated C
   includes (`cpu.h`, `simd.h`, `simd_fp.h`).
-- `make_release.py` ships every profile in `build\pgo` in the release's `data\` folder. It warns when a record names
+- `make_release.py` ships every profile it finds in the release's `data\` folder: first the ones committed in
+  `data/pgo/` (the slot CI packages; see `data/pgo/README.md`), then `build\pgo`, whose profile wins per
+  version over the committed one. With neither, it warns and installs build at -O1. It warns when a record names
   another `recomp/` tree than the one released, or a header digest differs. The runtime libraries of the release
   compile with the newest version's profile.
 - The installer builds a player's game with `data\pgo-<ver>.profdata` when the release has one for that version, and

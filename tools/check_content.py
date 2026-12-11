@@ -31,6 +31,10 @@ BLOCKED_NAMES = {"main", "sdk", "rtld", "subsdk0", "subsdk1", "main.npdm"}
 GENERATED_MARKER = "TOTK_RECOMP_" + "GENERATED_FROM_GAME_CODE"
 
 # A prod.keys / title.keys line: name containing key, kek or seed, then hex.
+# A committed PGO profile (data/pgo/README.md): binary, over the size limit by nature. Only this exact
+# path pattern is exempt from the size limit; the generated-code marker is still checked.
+PGO_PROFILE = re.compile(r"^data/pgo/pgo-[^/]+\.profdata$")
+
 KEY_LINE = re.compile(
     r"^\s*[A-Za-z0-9_]*(key|kek|seed)[A-Za-z0-9_]*\s*=\s*[0-9A-Fa-f]{32,}\s*$",
     re.MULTILINE,
@@ -58,6 +62,8 @@ def problems_for(path: Path, allow_large: bool = False) -> list[str]:
     if not path.is_file():
         return found
     size = path.stat().st_size
+    if PGO_PROFILE.match(path.as_posix()):
+        allow_large = True
     if size > MAX_BYTES and allow_large:
         if GENERATED_MARKER.encode() in path.read_bytes():
             found.append("generated from game code")
