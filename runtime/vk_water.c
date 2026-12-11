@@ -17,7 +17,7 @@ static struct {
     int physical;
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
-    VkPipeline pipe;
+    VkPipeline pipe, pipe_scene;   // the work image's RGBA16F result, and the scene colour written in place
     VkSampler nearest;
     struct Work {
         uint32_t w, h;
@@ -164,23 +164,28 @@ static int init(void) {
                               .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
-    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof water_surface_spv,
-                                   .pCode = water_surface_spv};
-    VkShaderModule m = VK_NULL_HANDLE;
     if (!vk_pipeline_push_fn() || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &S.dsl) != VK_SUCCESS) goto fail;
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &S.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     if (vkCreatePipelineLayout(c->device, &li, NULL, &S.layout) != VK_SUCCESS ||
-        vkCreateSampler(c->device, &sn, NULL, &S.nearest) != VK_SUCCESS ||
-        vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS)
+        vkCreateSampler(c->device, &sn, NULL, &S.nearest) != VK_SUCCESS)
         goto fail;
-    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                                      .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
-                                      .layout = S.layout};
-    VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &S.pipe);
-    vkDestroyShaderModule(c->device, m, NULL);
-    if (r != VK_SUCCESS) goto fail;
+    const struct { const uint32_t *spv; size_t size; VkPipeline *pipe; } pipes[2] = {
+        {water_surface_spv, sizeof water_surface_spv, &S.pipe},
+        {water_surface_scene_spv, sizeof water_surface_scene_spv, &S.pipe_scene}};
+    for (int i = 0; i < 2; i++) {
+        VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = pipes[i].size,
+                                       .pCode = pipes[i].spv};
+        VkShaderModule m = VK_NULL_HANDLE;
+        if (vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS) goto fail;
+        VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                          .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                    .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
+                                          .layout = S.layout};
+        VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, pipes[i].pipe);
+        vkDestroyShaderModule(c->device, m, NULL);
+        if (r != VK_SUCCESS) goto fail;
+    }
     return S.ok = 1;
 fail:
     rt_log("water physics: could not initialize the surface pipeline");
@@ -251,9 +256,11 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     int64_t world_us = frame_step_world_us();
     if (!water_active(world_us) || !init()) return;
     const VkExecTarget *scene = &j->scene, *depth = &j->depth, *cls = &j->water_class;
+    int in_place = vk_exec_scene_in_place(scene);
     if (!scene->img || !depth->img || !cls->img || scene->samples != VK_SAMPLE_COUNT_1_BIT ||
         depth->samples != VK_SAMPLE_COUNT_1_BIT || depth->width < scene->width || depth->height < scene->height ||
-        !(scene->img->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || !(scene->img->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+        !(scene->img->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+        (!in_place && !(scene->img->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) ||
         !(depth->img->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return;
     uint32_t w = scene->width, h = scene->height;
     if (!work_for(ex, w, h)) {
@@ -266,7 +273,10 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
                                          depth->level, depth->base_layer, 1, 0);
     VkImageView cv = vk_exec_target_view(cls->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, cls->base_layer, 1, 0);
-    if (!dv || !cv) return;
+    VkImageView ov = in_place ? vk_exec_target_view(scene->img, scene->format, VK_IMAGE_VIEW_TYPE_2D,
+                                                    VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1, 0)
+                              : k->out_view;
+    if (!dv || !cv || !ov) return;
     const float *x = j->water_axes[0], *z = j->water_axes[1], *up = j->water_axes[2];
     float xx = x[0]*x[0] + x[1]*x[1] + x[2]*x[2], zz = z[0]*z[0] + z[1]*z[1] + z[2]*z[2];
     float yy = up[0]*up[0] + up[1]*up[1] + up[2]*up[2], xz = x[0]*z[0] + x[1]*z[1] + x[2]*z[2];
@@ -283,7 +293,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     VkDescriptorImageInfo si = {S.nearest, k->copy_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo di = {S.nearest, dv, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo ci = {S.nearest, cv, VK_IMAGE_LAYOUT_GENERAL};
-    VkDescriptorImageInfo oi = {VK_NULL_HANDLE, k->out_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo oi = {VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL};
     const VkDescriptorImageInfo *infos[4] = {&si, &di, &ci, &oi};
     VkWriteDescriptorSet wr[6];
     for (uint32_t i = 0; i < 4; i++)
@@ -300,7 +310,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
         .descriptorCount=1,.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,.pBufferInfo=&buffer};
     wr[5]=(VkWriteDescriptorSet){.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,.dstBinding=5,
         .descriptorCount=1,.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,.pImageInfo=&out_z};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.pipe);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, in_place ? S.pipe_scene : S.pipe);
     rec_push(vk_pipeline_push_fn(), cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 6, wr);
     vkCmdPushConstants(cb, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
@@ -322,11 +332,12 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
         water_logged = 1;
         rt_log("water physics: displaced surface and linear depth at %ux%u", w, h);
     }
-    // Publish the shaded surface and its matching depth to subsequent passes.
-    blit(cb, k->out, 0, 0, w, h, scene->image, 0, scene->base_layer, w, h, VK_FILTER_NEAREST);
+    // Publish the shaded surface and its matching depth to subsequent passes: in place the surface is already
+    // there, else the work image is blitted back.
+    if (!in_place) blit(cb, k->out, 0, 0, w, h, scene->image, 0, scene->base_layer, w, h, VK_FILTER_NEAREST);
     vk_texture_storage_written(scene->img);   // as the contact march does: a fence write-back snapshot made before is stale
     vk_fx_times_end(cb, fx);
-    ex->recorded += 9;
+    ex->recorded += in_place ? 8 : 9;
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }
 
@@ -345,6 +356,7 @@ void vk_water_release(void) {
     memset(frames,0,sizeof frames);
     next_shore=0; water_logged=0; water_reset();
     if (S.pipe) vkDestroyPipeline(c->device, S.pipe, NULL);
+    if (S.pipe_scene) vkDestroyPipeline(c->device, S.pipe_scene, NULL);
     if (S.nearest) vkDestroySampler(c->device, S.nearest, NULL);
     if (S.layout) vkDestroyPipelineLayout(c->device, S.layout, NULL);
     if (S.dsl) vkDestroyDescriptorSetLayout(c->device, S.dsl, NULL);

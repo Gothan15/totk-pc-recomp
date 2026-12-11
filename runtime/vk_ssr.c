@@ -8,12 +8,13 @@
 // classes) and 3 (normal and smoothness) with the projection, and vk_contact_exec calls vk_ssr_exec after its march.
 //
 // The passes, recorded like the replay's own commands:
-//   1. The lit scene is copied into S.copy (RGBA16F), which the rays read while the picture is rewritten.
+//   1. The lit scene is copied into S.copy (B10G11R11, the scene's own format, so the copy is exact), which the
+//      rays read while the picture is rewritten.
 //   2. For soft surfaces, three blurred mips of the copy, each a bilinear blit of the one above.
-//   3. ssr.comp writes every pixel of the scene, with its reflection mixed in where there is one, into S.out.
-//   4. S.out is blitted back into the scene colour.
-// The game's scene colour is not written in place: it has no STORAGE usage unless contact shadows were on at start,
-// and the setting here switches while the game runs.
+//   3. ssr.comp writes every pixel of the scene, with its reflection mixed in where there is one, into the scene
+//      colour itself when it has storage usage (vk_exec_scene_in_place), else into S.out (RGBA16F), which is then
+//      blitted back. The setting switches while the game runs; switched on in play with no storage usage on the
+//      scene images, the work image serves until a restart.
 // Both images only grow: TotK's dynamic resolution changes the scene's size from frame to frame, and a smaller scene
 // uses the top left of them.
 #include <math.h>
@@ -41,7 +42,7 @@ static struct {
     int no_gbuf;                 // the G-buffer lacked target 0 or 3: logged once
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
-    VkPipeline pipe;
+    VkPipeline pipe, pipe_scene;   // the work image's RGBA16F result, and the scene colour written in place
     VkSampler nearest, linear;
     struct Work {
         uint32_t w, h, mips;
@@ -66,17 +67,17 @@ void vk_ssr_frame(void) {
 
 int vk_ssr_wanted(void) { return S.ok != 0 && (S.water || S.surf); }
 
-static int image2d(uint32_t w, uint32_t h, uint32_t mips, VkImageUsageFlags usage, VkImage *img, VmaAllocation *mem,
-                   VkImageView *view) {
+static int image2d(uint32_t w, uint32_t h, uint32_t mips, VkFormat format, VkImageUsageFlags usage, VkImage *img,
+                   VmaAllocation *mem, VkImageView *view) {
     const VkCtx *c = vk_ctx();
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-                            .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {w, h, 1}, .mipLevels = mips,
+                            .format = format, .extent = {w, h, 1}, .mipLevels = mips,
                             .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = usage, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
     if (vmaCreateImage(c->vma, &ii, &ai, img, mem, NULL) != VK_SUCCESS) return 0;
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = *img,
-                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1}};
     return vkCreateImageView(c->device, &vi, NULL, view) == VK_SUCCESS;
 }
@@ -91,8 +92,10 @@ static void mem_barrier(VkCommandBuffer cb) {
     vkCmdPipelineBarrier2(cb, &di);
 }
 
-// Once, at the first frame with a setting on. The copy is filtered and blitted from and to, the result stored into and
-// blitted into the game's scene colour (R11G11B10F); a device whose formats cannot do that keeps the game's picture.
+// Once, at the first frame with a setting on. The copy (the scene's own B10G11R11) is filtered and blitted from
+// and to, the work result stored into and blitted into the game's scene colour; a device whose formats cannot do
+// that keeps the game's picture. The in-place variant needs nothing more: the scene image only carries storage
+// usage where the format can be stored into (vk_texture.c).
 static int init(void) {
     if (S.ok >= 0) return S.ok;
     S.ok = 0;
@@ -100,11 +103,10 @@ static int init(void) {
     VkFormatProperties rgba, r11;
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_R16G16B16A16_SFLOAT, &rgba);
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_B10G11R11_UFLOAT_PACK32, &r11);
-    VkFormatFeatureFlags work = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                                VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
-                                VK_FORMAT_FEATURE_BLIT_DST_BIT;
-    VkFormatFeatureFlags scene = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
-    if ((rgba.optimalTilingFeatures & work) != work || (r11.optimalTilingFeatures & scene) != scene) {
+    VkFormatFeatureFlags work = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+    VkFormatFeatureFlags copy = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+                                VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    if ((rgba.optimalTilingFeatures & work) != work || (r11.optimalTilingFeatures & copy) != copy) {
         rt_log("ssr: reflections off: the device cannot store into, filter or blit the float formats they work in");
         return 0;
     }
@@ -126,24 +128,28 @@ static int init(void) {
     VkSamplerCreateInfo sl = sn;
     sl.magFilter = sl.minFilter = VK_FILTER_LINEAR, sl.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     sl.maxLod = VK_LOD_CLAMP_NONE;
-    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof ssr_spv,
-                                   .pCode = ssr_spv};
-    VkShaderModule m = VK_NULL_HANDLE;
     if (!vk_pipeline_push_fn() || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &S.dsl) != VK_SUCCESS) goto fail;
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &S.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     if (vkCreatePipelineLayout(c->device, &li, NULL, &S.layout) != VK_SUCCESS ||
         vkCreateSampler(c->device, &sn, NULL, &S.nearest) != VK_SUCCESS ||
-        vkCreateSampler(c->device, &sl, NULL, &S.linear) != VK_SUCCESS ||
-        vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS)
+        vkCreateSampler(c->device, &sl, NULL, &S.linear) != VK_SUCCESS)
         goto fail;
-    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                                      .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
-                                      .layout = S.layout};
-    VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &S.pipe);
-    vkDestroyShaderModule(c->device, m, NULL);
-    if (r != VK_SUCCESS) goto fail;
+    const struct { const uint32_t *spv; size_t size; VkPipeline *pipe; } pipes[2] = {
+        {ssr_spv, sizeof ssr_spv, &S.pipe}, {ssr_scene_spv, sizeof ssr_scene_spv, &S.pipe_scene}};
+    for (int i = 0; i < 2; i++) {
+        VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = pipes[i].size,
+                                       .pCode = pipes[i].spv};
+        VkShaderModule m = VK_NULL_HANDLE;
+        if (vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS) goto fail;
+        VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                          .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                    .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
+                                          .layout = S.layout};
+        VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, pipes[i].pipe);
+        vkDestroyShaderModule(c->device, m, NULL);
+        if (r != VK_SUCCESS) goto fail;
+    }
     return S.ok = 1;
 fail:
     rt_log("ssr: reflections off: their pass could not be set up");
@@ -171,8 +177,10 @@ static int work_for(VkExec *ex, uint32_t w, uint32_t h) {
     struct Work *old = malloc(sizeof *old);
     VkImageUsageFlags xfer = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!old ||
-        !image2d(n.w, n.h, n.mips, VK_IMAGE_USAGE_SAMPLED_BIT | xfer, &n.copy, &n.copy_mem, &n.copy_view) ||
-        !image2d(n.w, n.h, 1, VK_IMAGE_USAGE_STORAGE_BIT | xfer, &n.out, &n.out_mem, &n.out_view)) {
+        !image2d(n.w, n.h, n.mips, VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_IMAGE_USAGE_SAMPLED_BIT | xfer, &n.copy,
+                 &n.copy_mem, &n.copy_view) ||
+        !image2d(n.w, n.h, 1, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | xfer, &n.out, &n.out_mem,
+                 &n.out_view)) {
         if (old) *old = n, work_free(old);
         return 0;
     }
@@ -234,7 +242,11 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, cls->base_layer, 1, 0);
     VkImageView nv = vk_exec_target_view(nrm->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, nrm->base_layer, 1, 0);
-    if (!dv || !cv || !nv) return;
+    int in_place = vk_exec_scene_in_place(scene);
+    VkImageView ov = in_place ? vk_exec_target_view(scene->img, scene->format, VK_IMAGE_VIEW_TYPE_2D,
+                                                    VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1, 0)
+                              : k->out_view;
+    if (!dv || !cv || !nv || !ov) return;
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_SSR);
     // A full barrier that also takes the G-buffer's images out of the feedback layout (vk_contact_exec says why).
     vk_exec_barrier(ex);
@@ -250,7 +262,7 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
     VkDescriptorImageInfo di = {S.nearest, dv, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo ci = {S.nearest, cv, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo ni = {S.nearest, nv, VK_IMAGE_LAYOUT_GENERAL};
-    VkDescriptorImageInfo oi = {VK_NULL_HANDLE, k->out_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo oi = {VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL};
     const VkDescriptorImageInfo *infos[5] = {&si, &di, &ci, &ni, &oi};
     VkWriteDescriptorSet wr[5];
     for (uint32_t i = 0; i < 5; i++)
@@ -266,18 +278,19 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
                     water ? 1.0f : 0.0f, 0.02f, water == 2 ? 0.08f : 0.25f, 12.0f,
                     surf ? 1.0f : 0.0f, 0.5f, 0.04f, (float)last,
                     surf == 1 ? 0.15f : 0.0f, 0, 0, 0};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.pipe);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, in_place ? S.pipe_scene : S.pipe);
     rec_push(vk_pipeline_push_fn(), cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 5, wr);
     vkCmdPushConstants(cb, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
     mem_barrier(cb);
-    // 4. the picture back into the game's scene colour
-    blit(cb, k->out, 0, 0, w, h, scene->image, 0, scene->base_layer, w, h, VK_FILTER_NEAREST);
+    // 4. without storage usage on the scene colour, the picture back into it from the work image
+    if (!in_place) blit(cb, k->out, 0, 0, w, h, scene->image, 0, scene->base_layer, w, h, VK_FILTER_NEAREST);
     vk_texture_storage_written(scene->img);   // as the contact march does: a fence write-back snapshot made before is stale
     vk_fx_times_end(cb, fx);
-    ex->recorded += 9 + 2 * (int)last;
+    ex->recorded += (in_place ? 7 : 9) + 2 * (int)last;
     if (!S.runs++)
-        rt_log("ssr: reflections on a %ux%u scene (projection %.3f %.3f, far %g)", w, h, pc[0], pc[1], pc[2]);
+        rt_log("ssr: reflections on a %ux%u scene (projection %.3f %.3f, far %g), %s", w, h, pc[0], pc[1], pc[2],
+               in_place ? "written in place" : "through a work image (no storage usage on the scene colour)");
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }
 
@@ -290,6 +303,7 @@ void vk_ssr_release(void) {
     if (k->copy) vmaDestroyImage(c->vma, k->copy, k->copy_mem);
     if (k->out) vmaDestroyImage(c->vma, k->out, k->out_mem);
     if (S.pipe) vkDestroyPipeline(c->device, S.pipe, NULL);
+    if (S.pipe_scene) vkDestroyPipeline(c->device, S.pipe_scene, NULL);
     if (S.nearest) vkDestroySampler(c->device, S.nearest, NULL);
     if (S.linear) vkDestroySampler(c->device, S.linear, NULL);
     if (S.layout) vkDestroyPipelineLayout(c->device, S.layout, NULL);

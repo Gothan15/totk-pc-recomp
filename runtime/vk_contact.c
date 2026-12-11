@@ -253,6 +253,21 @@ int vk_contact_enabled(void) {
     return C.storage;
 }
 
+// Whether the B10G11R11 scene colour images are made with storage usage, fixed at the first call: the contact
+// march and the Vulkan AO modes write them in place, and so do the water, the reflections and the god rays when
+// one of them is on at the start. Those three switch while the game runs; one switched on in play writes a work
+// image and blits it back until a restart gives the scene images storage usage.
+int vk_scene_storage_wanted(void) {
+    static int read, wanted;
+    if (!read) {
+        wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_WATER_REFLECTIONS"), "off") ||
+                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
+                 cfg_bool("TOTK_WATER_PHYSICS");
+        read = vk_ctx() != NULL;
+    }
+    return wanted;
+}
+
 int vk_ao_needs_restart(void) {
     vk_contact_enabled();
     return C.read && C.replacement_supported && !C.storage && ao_mode() != AO_SSAO;
