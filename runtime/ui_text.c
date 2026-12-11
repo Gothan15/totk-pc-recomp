@@ -844,6 +844,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_REMOVE_DESC] = "Take the amiibo off the reader. Do it when the game asks you to remove it, or to tap another one.",
     [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Take the amiibo off the reader by itself a few seconds after tapping, so the game can ask for the next one.",
     [UI_MENU_AMIIBO_HOLD_DESC] = "How long the amiibo stays on the reader before it is removed by itself. Longer if the game has not read it yet.",
+    [UI_MENU_SEARCH] = "Search settings", [UI_MENU_APPLIES_NOW] = "applies at once",
+    [UI_MENU_SHORTCUTS] = "L / R or Q / E: section   ·   /: search   ·   B or Esc: close",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -6197,6 +6199,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_REMOVE_DESC] = "Retira el amiibo del lector. Hazlo cuando el juego te pida retirarlo, o para acercar otro.",
     [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Retira el amiibo del lector por sí solo unos segundos después de acercarlo, para que el juego pueda pedir el siguiente.",
     [UI_MENU_AMIIBO_HOLD_DESC] = "Cuánto tiempo se queda el amiibo en el lector antes de retirarse solo. Más tiempo si el juego aún no lo ha leído.",
+    [UI_MENU_SEARCH] = "Buscar ajustes", [UI_MENU_APPLIES_NOW] = "se aplica al momento",
+    [UI_MENU_SHORTCUTS] = "L / R o Q / E: sección   ·   /: buscar   ·   B o Esc: cerrar",
 };
 
 // Italian
