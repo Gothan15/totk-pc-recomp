@@ -199,12 +199,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
                                   "Takes effect at the next start.",
-    [UI_MENU_GRASS_RANGE] = "Grass range",
-    [UI_MENU_GRASS_RANGE_DESC] = "How far around the camera grass grows (the game's: 62.5 m). Higher keeps the grass "
-                                 "in meadows further out instead of growing it in just in front of you; lower draws "
-                                 "less of it. On game version 1.4.3 it also moves where grass blades pop in: blades "
-                                 "reach the square root of the setting as far (twice as far at 400 %), and high values "
-                                 "draw more far grass, which costs CPU and GPU time. Takes effect at the next start.",
+    [UI_MENU_GRASS_RANGE] = "Grass map range",
+    [UI_MENU_GRASS_RANGE_DESC] = "Size of the near grass map around the camera (the game's: 62.5 m). Higher keeps the "
+                                 "map's detail further out; its textures and heap grow with the area, so it costs "
+                                 "memory and GPU time. How far the blades themselves reach is the next row. Takes "
+                                 "effect at the next start.",
+    [UI_MENU_GRASS_BLADE_RANGE] = "Grass blade range",
+    [UI_MENU_GRASS_BLADE_RANGE_DESC] =
+        "How far the grass blades themselves reach, linearly: 200 % is about 125 m, 300 % about 188 m. Automatic "
+        "keeps the reach the map range alone used to give (map 400 %: blades about 125 m). Higher draws more blades "
+        "and far grass, which costs CPU and GPU time, and the game's own LOD clamp can cap the furthest values. "
+        "Game versions 1.4.3 and 1.1.0; on 1.2.1 only the map moves. Takes effect at the next start.",
     [UI_MENU_CLARITY] = "Fog and bloom",
     [UI_MENU_CLARITY_DESC] = "Reduces distance fog, thins out volumetric fog, and softens bloom in the open world and caves. Takes effect on next start.",
     [UI_MENU_CLARITY_SUBTLE] = "Subtle (1.75x)",
@@ -5273,13 +5278,18 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones donde las sombras se vuelven más suaves (20, 40, 80 y 160 m en "
                                   "el juego). Reparte el mapa de sombras sobre más terreno: sube también la "
                                   "resolución de sombras. Se aplica en el próximo inicio.",
-    [UI_MENU_GRASS_RANGE] = "Alcance de hierba",
-    [UI_MENU_GRASS_RANGE_DESC] = "Hasta qué distancia alrededor de la cámara crece la hierba (en el juego: 62,5 m). "
-                                 "Más mantiene visible la hierba de los prados más lejos en lugar de hacerla crecer "
-                                 "justo delante de ti; menos dibuja menos hierba. En la versión 1.4.3 del juego "
-                                 "también aleja el punto donde aparecen las briznas: llegan la raíz cuadrada del valor "
-                                 "más lejos (el doble a 400 %), y los valores altos dibujan más hierba lejana, lo que "
-                                 "cuesta tiempo de CPU y de GPU. Se aplica en el próximo inicio.",
+    [UI_MENU_GRASS_RANGE] = "Alcance del mapa de hierba",
+    [UI_MENU_GRASS_RANGE_DESC] = "Tamaño del mapa cercano de hierba alrededor de la cámara (en el juego: 62,5 m). "
+                                 "Más mantiene el detalle del mapa más lejos; sus texturas y su memoria crecen con "
+                                 "el área, así que cuesta memoria y tiempo de GPU. Hasta dónde llegan las briznas "
+                                 "es la fila siguiente. Se aplica en el próximo inicio.",
+    [UI_MENU_GRASS_BLADE_RANGE] = "Alcance de las briznas",
+    [UI_MENU_GRASS_BLADE_RANGE_DESC] =
+        "Hasta dónde llegan las briznas en sí, de forma lineal: 200 % son unos 125 m y 300 % unos 188 m. Automático "
+        "mantiene el alcance que antes daba solo el mapa (mapa a 400 %: briznas a unos 125 m). Más dibuja más "
+        "briznas e hierba lejana, lo que cuesta tiempo de CPU y de GPU, y el límite LOD del propio juego puede "
+        "recortar los valores más altos. Versiones 1.4.3 y 1.1.0 del juego; en 1.2.1 solo se mueve el mapa. Se "
+        "aplica en el próximo inicio.",
     [UI_MENU_CLARITY] = "Niebla y resplandor",
     [UI_MENU_CLARITY_DESC] = "Reduce la niebla de distancia, aclara la bruma volumétrica y suaviza el resplandor en el mundo abierto y las cuevas. Se aplica al siguiente inicio.",
     [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",

@@ -1159,7 +1159,8 @@ site cascade main cec36c bc29d945 @page:x3 bd404070 1e269011 1e311a10 1e3008b0 b
 
 # Grass range (runtime/resolution.c res_grass_range; patches-v143.txt describes the set and the page). The near grass
 # map's constructor loads its extent, step and texture sizes at main+0xfe58b4..0xfe5950, and main+0x1a30a28 sets the
-# extent to 62.5 or 31.25 m, as on 1.4.3.
+# extent to 62.5 or 31.25 m, as on 1.4.3. This version's set has no blade-distance site, so grass_blade_range does
+# not move the blades here; only the map scales.
 site grass  main fe58b4 52a84f48 @page:x8 b9408108   # mov w8, #62.5      -> ldr w8, [page+128]
 site grass  main fe58c0 52a80f48 @page:x8 b9408508   # mov w8, #3.90625   -> ldr w8, [page+132]
 site grass  main fe58ec 52802002 @page:x2 b9408842   # mov w2, #0x100     -> ldr w2, [page+136]
