@@ -79,11 +79,15 @@ static inline void clima_scores(const ClimaProbe *p, const float cam[3], float s
     if (out[VK_CLIMA_TORMENTA] > 0.05f) out[VK_CLIMA_LLUVIA] *= 0.55f;
     // Snow: biome prior, bright desaturated ground, grey sky; the image alone never claims it.
     float suelo_claro = clima_smooth(0.25f, 0.55f, p->gnd_lum) * (1.0f - clima_smooth(0.15f, 0.35f, p->gnd_sat));
-    out[VK_CLIMA_NIEVE] = clima_prior_nieve(cam) * fmaxf(suelo_claro, grey * 0.7f) * (noche ? 0.85f : 1.0f);
+    // Snow and ash also need sky actually in frame: with no sky seen (looking down at a lake,
+    // a menu, a wall) sky_sat reads 0, grey reads 1, and the biome prior alone used to claim
+    // snow at confianza 0.10 in Hebra under a clear sunset.
+    float cielo = sky_seen * (noche ? clima_smooth(0.008f, 0.04f, p->sky_lum) : lit);
+    out[VK_CLIMA_NIEVE] = clima_prior_nieve(cam) * fmaxf(suelo_claro, grey * 0.7f) * cielo * (noche ? 0.85f : 1.0f);
     if (out[VK_CLIMA_NIEVE] > 0.05f) out[VK_CLIMA_LLUVIA] *= 0.45f;   // in snow country the grey sky is snow first
     // Ash: volcano prior and a warm, dark, desaturated sky.
     float calido = clima_smooth(0.0f, 0.05f, p->sky_rgb[0] - p->sky_rgb[2]);
-    out[VK_CLIMA_CENIZA] = clima_prior_ceniza(cam) * grey * fmaxf(calido, 0.35f) * (noche ? 0.8f : 1.0f);
+    out[VK_CLIMA_CENIZA] = clima_prior_ceniza(cam) * grey * fmaxf(calido, 0.35f) * cielo * (noche ? 0.8f : 1.0f);
     // Fog: contrast flattened and the far field converged to the sky colour, sun not fully hidden.
     float convergencia = 1.0f - clima_smooth(0.03f, 0.18f, fabsf(p->far_lum - p->sky_lum));
     float plano = 1.0f - clima_smooth(0.01f, 0.05f, p->contrast);

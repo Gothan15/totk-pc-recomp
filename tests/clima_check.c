@@ -54,6 +54,12 @@ int main(void) {
                          .sun_sky = .55f, .sun_gnd = .5f, .far_frac = .7f, .far_lum = .4f, .gnd_lum = .3f,
                          .gnd_sat = .2f, .contrast = .004f};
     assert(best(&niebla, campo, .7f, 0) == VK_CLIMA_NIEBLA);
+    // No sky in frame (looking down at water): the biome prior alone claims nothing.
+    ClimaProbe sin_cielo = {.sky_frac = 0, .sky_lum = 0, .sky_sat = 0, .sun_sky = 0, .sun_gnd = 0,
+                            .far_frac = .1f, .far_lum = .1f, .gnd_lum = .3f, .gnd_sat = .3f,
+                            .contrast = .06f};
+    assert(best(&sin_cielo, hebra, .47f, 0) != VK_CLIMA_NIEVE);
+    assert(best(&sin_cielo, volcan, .47f, 0) != VK_CLIMA_CENIZA);
     // Underground: no weather, whatever the picture.
     assert(best(&lluvia, cueva, .6f, 0) == VK_CLIMA_DESPEJADO);
     ClimaProbe tapado = lluvia;

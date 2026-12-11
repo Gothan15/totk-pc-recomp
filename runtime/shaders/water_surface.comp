@@ -174,7 +174,7 @@ float fbm2(vec2 p) {
 // Animated caustic web: crossed travelling waves folded through a reciprocal, the classic
 // shader-pack pattern. p is bed world XZ in metres; returns roughly 0..1.5, bright filaments.
 float caustics(vec2 p, float t) {
-    vec2 q = p * 1.35;
+    vec2 q = p * 0.85;
     float c = 0.0;
     for (int i = 0; i < 3; i++) {
         float fi = float(i);
@@ -335,8 +335,8 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     float sun_day = clamp(sun_dir.y * 3.0, 0.0, 1.0);
     if (pack && thickness >= 0.0 && thickness < 7.0 && sun_day > 0.0) {
         float web = caustics(bed_xz + pattern_xz * 0.15, t);
-        float fade = exp(-thickness * 0.42) * exp(-dist * 0.020);
-        transmitted += vec3(0.75, 0.95, 1.0) * web * fade * sun_day * (0.10 + lum * 0.55);
+        float fade = exp(-thickness * 0.55) * exp(-dist * 0.045);
+        transmitted += vec3(0.75, 0.95, 1.0) * web * fade * sun_day * (0.05 + lum * 0.32);
     }
 
     vec3 refl = reflect(-view, n);
@@ -380,13 +380,22 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
         // Patterned foam that drifts: two scrolling noise fields gate the shore band (thin
         // water column) and the procedural crests, so the foam crawls and breaks like lace
         // instead of sitting as a static outline.
-        float drift = fbm2(pattern_xz * 1.9 + vec2(t * 0.14, t * 0.09));
-        float lace = fbm2(pattern_xz * 5.2 - vec2(t * 0.22, t * 0.05));
-        float shore = thickness >= 0.0 ? smoothstep(0.55, 0.05, thickness) : 0.0;
-        float crest = smoothstep(0.055, 0.105, pack_height)
-                    * smoothstep(0.45, 0.75, drift);
-        foam = max(foam, max(shore * smoothstep(0.35, 0.72, lace + shore * 0.35), crest));
-        foam *= 0.35 + 0.65 * smoothstep(0.25, 0.8, lace);
+        // Domain-warped, rotated coordinates at a coarse scale: the old axis-aligned 5.2/m
+        // value-noise lace aliased into a visible grid of whitish patches across shallow lakes,
+        // because the thickness estimate reads most of a grazing lake as "shore".
+        vec2 warp = vec2(fbm2(pattern_xz * 0.35 + vec2(t * 0.05, 0.0)),
+                         fbm2(pattern_xz * 0.35 + vec2(4.7, -t * 0.04))) - 0.5;
+        vec2 lace_xz = mat2(0.80, -0.60, 0.60, 0.80) * (pattern_xz + warp * 3.0);
+        float drift = fbm2(lace_xz * 0.9 + vec2(t * 0.07, t * 0.045));
+        float lace = fbm2(lace_xz * 2.4 - vec2(t * 0.11, t * 0.03));
+        // Shore foam only in a genuinely thin column, seen at an angle where the thickness
+        // estimate means something, and fading with distance: open water stays crystalline.
+        float shore = thickness >= 0.0 ? smoothstep(0.16, 0.03, thickness) : 0.0;
+        shore *= smoothstep(0.03, 0.14, abs(view.y)) * exp(-dist * 0.030);
+        float crest = smoothstep(0.075, 0.115, pack_height)
+                    * smoothstep(0.55, 0.82, drift) * exp(-dist * 0.020);
+        foam = max(foam, max(shore * smoothstep(0.55, 0.85, lace + shore * 0.20), crest));
+        foam *= 0.20 + 0.80 * smoothstep(0.40, 0.85, lace);
     } else {
         // Smooth drifting noise, not a per-cell hash: the hash read as white mottling.
         float breakup = fbm2(pos.xz * 3.4 + vec2(t * 0.10, t * 0.06));
@@ -394,7 +403,7 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     }
     foam *= 1.0 - far_fade;   // no foam speckle on distant lakes
     colour = mix(colour, vec3(0.82, 0.87, 0.89) * (0.22 + lum),
-                 clamp(foam, 0.0, pack ? 0.72 : 0.65) * (quality > 1.5 ? 0.85 : 0.7));
+                 clamp(foam, 0.0, pack ? 0.45 : 0.65) * (quality > 1.5 ? 0.85 : 0.7));
     return colour;
 }
 
