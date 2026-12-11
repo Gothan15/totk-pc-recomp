@@ -46,6 +46,10 @@ int vk_dlaa_scene_ended(const VkExecTarget **lit, int *up, int *fsr);
 extern int vk_dlaa_fg_on;
 void vk_dlaa_hud(VkExec *ex);
 int vk_dlaa_hud_plan(const VkExec *ex, VkExecJob *j);
+// 1 while hud_rule's gate is open (the scene ended, the bloom chain began, the picture not yet taken or the copy
+// into the window texture not yet seen): only then can a draw move the rule, so the scan asks vk_dlaa_hud_plan
+// only then. The draw that closes the gate is asked about, since the gate was open before it.
+int vk_dlaa_hud_active(void);
 void vk_dlaa_sub_end(VkExec *ex);
 // vk_exec_draw.c, each draw before its fixed state is recorded: notes the scene camera block (vk_dlaa_draw), and moves
 // the viewport of the scene's draws by the frame's jitter (vk_dlaa_viewport, when the viewport is recorded).

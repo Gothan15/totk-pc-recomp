@@ -1726,6 +1726,55 @@ static void scan_job(const VkExec *s, VkExecJob *j, const op_hdr *h) {
     if (j->kind == VK_JOB_DLSS) scan_hold(HOLD_DLSS);   // the chunks after it read DLSS's output (vk_dlaa_swap_img)
 }
 
+// The pass identity the contact and DLAA plans read: the targets as resolved, the pass's shape, the fragment
+// stage's camera block (vk_contact_plan keeps the newest), the frame's AO snapshot, and the submission, frame
+// and settings version they run under. Asked again at the same identity, both plans answer and leave what the
+// first ask did: their state moves only on a pass of another shape (the G-buffer, the lighting, the composite,
+// the bloom chain), on the flush ops scan() invalidates this at, or on a frame or settings change, all of which
+// change the identity or clear it. So scan_pass asks once per identity instead of once per draw. SMAA's plan
+// counts draws and the HUD rule is a state machine while its gate is open: both stay per draw (scan_draw).
+typedef struct {
+    const tex_t *tex;
+    const VkTexImage *img;
+    VkImage image;
+    VkFormat format;
+    uint32_t width, height, level, base_layer, layers, samples;
+    VkImageUsageFlags usage;
+    uint8_t is3d, blocks;
+} ScanTarget;
+typedef struct {
+    uint64_t fence, frame, c4_addr, c4_size;
+    unsigned cfg;
+    p_set_rt rt;
+    uint32_t pass_w, pass_h, pass_layers, pass_ncolor, pass_samples;
+    int pass_noatt;
+    VkAoSettings ao;
+    ScanTarget color[8], depth;
+} ScanPassKey;
+static ScanPassKey scan_key;
+static int scan_key_valid;
+
+static void scan_target_key(const VkExecTarget *t, ScanTarget *k) {
+    *k = (ScanTarget){t->tex, t->img, t->image, t->format, t->width, t->height, t->level, t->base_layer, t->layers,
+                      t->samples, t->img ? t->img->usage : 0, t->is3d, t->blocks};
+}
+
+// 1 when this pass is the one the plans were last asked about (and records it when it is not)
+static int scan_pass_same(const VkExec *s) {
+    ScanPassKey k;
+    memset(&k, 0, sizeof k);
+    k.fence = s->fence, k.frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), k.cfg = cfg_version();
+    k.c4_addr = s->ubo[1][1].addr, k.c4_size = s->ubo[1][1].size;
+    k.rt = s->rt;
+    k.pass_w = s->pass_w, k.pass_h = s->pass_h, k.pass_layers = s->pass_layers, k.pass_ncolor = s->pass_ncolor;
+    k.pass_samples = s->pass_samples, k.pass_noatt = s->pass_noatt, k.ao = s->ao;
+    for (uint32_t i = 0; i < s->pass_ncolor && i < 8; i++) scan_target_key(&s->color[i], &k.color[i]);
+    scan_target_key(&s->depth, &k.depth);
+    if (scan_key_valid && !memcmp(&k, &scan_key, sizeof k)) return 1;
+    scan_key = k, scan_key_valid = 1;
+    return 0;
+}
+
 // What vk_contact_pass_begin (pass) and vk_contact_flush do in the sequential replay, in replay order. A pass of the
 // replay may start at any draw or clear here: the plan only looks at the targets, so asking again changes nothing.
 static void scan_contact(const VkExec *s, int pass, const op_hdr *h) {
@@ -1734,8 +1783,9 @@ static void scan_contact(const VkExec *s, int pass, const op_hdr *h) {
 }
 
 // What vk_exec_pass_begin asks of contact shadows and DLSS. DLSS's plan, too, gives the same answer for a pass asked
-// again: it moves on only at the passes that arm, end or scale the scene.
+// again: it moves on only at the passes that arm, end or scale the scene. Once per pass identity (scan_pass_same).
 static void scan_pass(const VkExec *s, const op_hdr *h) {
+    if (scan_pass_same(s)) return;
     scan_contact(s, 1, h);
     VkExecJob j;
     if (vk_dlaa_plan(s, &j)) scan_job(s, &j, h);
@@ -1755,7 +1805,8 @@ static void scan_draw(VkExec *s, uint32_t op, const void *a, const op_hdr *h) {
     resolve_rt_as(s, 1);
     scan_pass(s, h);
     VkExecJob j;
-    if (vk_dlaa_fg_on && vk_dlaa_hud_plan(s, &j)) scan_job(s, &j, h);
+    // The HUD rule only moves while its gate is open (vk_dlaa_hud_active); SMAA's plan counts draws: per draw
+    if (vk_dlaa_fg_on && vk_dlaa_hud_active() && vk_dlaa_hud_plan(s, &j)) scan_job(s, &j, h);
     if (vk_smaa_plan(s, &j)) scan_job(s, &j, h);
     vk_dlaa_scan_draw(s);
 }
@@ -1775,6 +1826,7 @@ static void scan(VkExec *s, int hi, const op_hdr *h, int depth) {
         case OP_DISPATCH: case OP_DISPATCH_IND: case OP_COPY_B2B: case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T:
         case OP_CLEAR_TEX: case OP_REPORT_COUNTER: case OP_RESET_COUNTER: case OP_RENDER_COND: case OP_CLEAR_BUF:
             scan_contact(s, 0, h);
+            scan_key_valid = 0;   // the flush moved the plans' state: the next pass is asked about again
             break;
         default: break;
         }
@@ -1787,6 +1839,7 @@ static void scan(VkExec *s, int hi, const op_hdr *h, int depth) {
         case OP_SET_RT:
             if (memcmp(&s->rt, a, sizeof s->rt)) {
                 s->rt = *(const p_set_rt *)a, s->rt_resolved = 0, SC.open = 0;
+                scan_key_valid = 0;   // another pass, even if it resolves to the same targets as an earlier one
                 resolve_rt_as(s, 1);   // here, not at the first draw: a clear or a later chunk may need them live
                 chunks_publish(0);
             }
@@ -1824,10 +1877,14 @@ static void scan(VkExec *s, int hi, const op_hdr *h, int depth) {
         case OP_BARRIER: case OP_COPY_B2T: case OP_COPY_T2T: case OP_CLEAR_TEX:
             if (vk_exec_xfer_revive(h->op, a, s->pos)) scan_hold(HOLD_TEX);
             SC.open = 0;
+            scan_key_valid = 0;   // a barrier ends the pass: the same targets drawn again are a new pass
             break;
         case OP_SIGNAL_EVENT: case OP_FENCE_SYNC: break;
         case OP_RENDER_COND: SC.cond[SC.ncond++] = (uint8_t)vk_exec_xfer_scan(s, h->op, a); break;
-        case OP_REPORT_COUNTER: case OP_RESET_COUNTER: case OP_RENDER_ENABLE: vk_exec_xfer_scan(s, h->op, a); break;
+        case OP_REPORT_COUNTER: case OP_RESET_COUNTER: case OP_RENDER_ENABLE:
+            vk_exec_xfer_scan(s, h->op, a);
+            scan_key_valid = 0;   // draws skipped while rendering was off did not ask the plans
+            break;
         default: state_op(s, h->op, a);   // walk stops on an op without a handler
         }
         h = nvn_op_next(h);

@@ -174,14 +174,312 @@ static struct {
 
 #define TRY(x) do { FfxErrorCode e_ = (x); if (e_ != FFX_OK) { rt_log("fg: %s failed: %#x", #x, (unsigned)e_); return false; } } while (0)
 
+// The backend registers its resources again every dispatch: each registration makes image views and destroys
+// them FFX_MAX_QUEUED_FRAMES dispatches later, and each compute job rewrites its descriptor sets with mostly
+// the same bindings. The wrappers device_proc hands the backend keep the views of images this file or the
+// backend owns (the HUD-less and output pictures, the HDR copy, the SDK's own images; never the game's depth,
+// motion vectors or window texture, whose handles another image may reuse) and skip a descriptor write that
+// repeats the last one to the same set and binding. A cached view the backend destroys is kept and handed
+// back at the next registration with the same parameters; the caches are emptied when the owning images or
+// contexts are remade (images_for, sdk_destroy: the device is idle there), and a descriptor entry goes when
+// its set is freed or reallocated, its pool destroyed or reset, or the view or buffer it names is destroyed.
+// TOTK_FG_CACHE=0 turns both caches off (the counters still count, under TOTK_FG_TIMES).
+static struct {
+    VkDevice device;
+    PFN_vkCreateImageView create_view;
+    PFN_vkDestroyImageView destroy_view;
+    PFN_vkUpdateDescriptorSets update_desc;
+    PFN_vkCreateImage create_image;
+    PFN_vkDestroyImage destroy_image;
+    PFN_vkDestroyBuffer destroy_buffer;
+    PFN_vkAllocateDescriptorSets alloc_sets;
+    PFN_vkFreeDescriptorSets free_sets;
+    PFN_vkDestroyDescriptorPool destroy_pool;
+    PFN_vkResetDescriptorPool reset_pool;
+    int on;   // -1 not read
+    VkImage owned[256];   // images the backend made through the wrapper (its own resources)
+    int nowned;
+    struct {
+        VkImage image;
+        VkImageViewType type;
+        VkFormat format;
+        VkComponentMapping comp;
+        VkImageSubresourceRange range;
+        VkImageUsageFlags usage;   // VkImageViewUsageCreateInfo's, 0 without one
+        VkImageView view;
+    } views[256];
+    int nviews;
+    struct {
+        uint8_t state;   // 0 empty, 1 held, 2 emptied (probes pass it)
+        VkDescriptorSet set;
+        uint32_t binding, elem;
+        VkDescriptorType type;
+        VkDescriptorImageInfo img;
+        VkDescriptorBufferInfo buf;
+    } desc[8192];
+    uint64_t view_create, view_cached, view_destroy, view_kept, desc_writes, desc_skipped, update_calls;
+    uint64_t logged[7];
+} FC = {.on = -1};
+
+static bool fc_on(void) {
+    if (FC.on < 0) {
+        const char *e = cfg_get("TOTK_FG_CACHE");
+        FC.on = !e || atoi(e) != 0;
+    }
+    return FC.on != 0;
+}
+
+static bool fc_owned(VkImage img) {
+    if (!img) return false;
+    if (img == g.hl[0].img || img == g.hl[1].img || img == g.out[0].img || img == g.out[1].img || img == g.cur.img ||
+        img == g.hl_srgb.img)
+        return true;
+    for (int i = 0; i < FC.nowned; i++)
+        if (FC.owned[i] == img) return true;
+    return false;
+}
+
+// Descriptor entries naming a view or buffer that is being destroyed, or a set being freed: emptied, so a
+// reused handle is never taken for the old object.
+static void fc_desc_purge(VkDescriptorSet set, VkImageView view, VkBuffer buf) {
+    for (auto &e : FC.desc) {
+        if (e.state != 1) continue;
+        bool image_type = e.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+                          e.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || e.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+                          e.type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+        if ((set && e.set == set) || (view && image_type && e.img.imageView == view) ||
+            (buf && !image_type && e.type != VK_DESCRIPTOR_TYPE_SAMPLER && e.buf.buffer == buf))
+            e.state = 2;
+    }
+}
+
+static void fc_desc_clear(void) {
+    for (auto &e : FC.desc) e.state = 0;
+}
+
+// Every cached view destroyed and both caches emptied: the owning images or contexts are being remade and the
+// device is idle (images_for, sdk_destroy).
+static void fc_flush(void) {
+    if (FC.device && FC.destroy_view)
+        for (int i = 0; i < FC.nviews; i++) FC.destroy_view(FC.device, FC.views[i].view, nullptr);
+    FC.nviews = 0, FC.nowned = 0;
+    fc_desc_clear();
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL fc_create_view(VkDevice d, const VkImageViewCreateInfo *ci,
+                                                     const VkAllocationCallbacks *ac, VkImageView *out) {
+    VkImageUsageFlags usage = 0;
+    bool cacheable = fc_on() && !ac && fc_owned(ci->image);
+    for (const VkBaseInStructure *p = (const VkBaseInStructure *)ci->pNext; p; p = p->pNext) {
+        if (p->sType == VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO)
+            usage = ((const VkImageViewUsageCreateInfo *)p)->usage;
+        else
+            cacheable = false;
+    }
+    if (cacheable)
+        for (int i = 0; i < FC.nviews; i++) {
+            auto &v = FC.views[i];
+            if (v.image == ci->image && v.type == ci->viewType && v.format == ci->format &&
+                !memcmp(&v.comp, &ci->components, sizeof v.comp) &&
+                !memcmp(&v.range, &ci->subresourceRange, sizeof v.range) && v.usage == usage) {
+                *out = v.view;
+                FC.view_cached++;
+                return VK_SUCCESS;
+            }
+        }
+    VkResult r = FC.create_view(d, ci, ac, out);
+    FC.view_create++;
+    if (r == VK_SUCCESS && cacheable && FC.nviews < 256) {
+        auto &v = FC.views[FC.nviews++];
+        v.image = ci->image, v.type = ci->viewType, v.format = ci->format, v.comp = ci->components;
+        v.range = ci->subresourceRange, v.usage = usage, v.view = *out;
+    }
+    return r;
+}
+
+static VKAPI_ATTR void VKAPI_CALL fc_destroy_view(VkDevice d, VkImageView view, const VkAllocationCallbacks *ac) {
+    if (fc_on() && !ac)
+        for (int i = 0; i < FC.nviews; i++)
+            if (FC.views[i].view == view) {
+                FC.view_kept++;   // kept for the next registration of the same image
+                return;
+            }
+    FC.view_destroy++;
+    fc_desc_purge(VK_NULL_HANDLE, view, VK_NULL_HANDLE);
+    FC.destroy_view(d, view, ac);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL fc_create_image(VkDevice d, const VkImageCreateInfo *ci,
+                                                      const VkAllocationCallbacks *ac, VkImage *out) {
+    VkResult r = FC.create_image(d, ci, ac, out);
+    if (r == VK_SUCCESS && FC.nowned < 256) FC.owned[FC.nowned++] = *out;
+    return r;
+}
+
+static VKAPI_ATTR void VKAPI_CALL fc_destroy_image(VkDevice d, VkImage img, const VkAllocationCallbacks *ac) {
+    for (int i = 0; i < FC.nowned; i++)
+        if (FC.owned[i] == img) FC.owned[i] = FC.owned[--FC.nowned];
+    for (int i = 0; i < FC.nviews;)
+        if (FC.views[i].image == img) {
+            fc_desc_purge(VK_NULL_HANDLE, FC.views[i].view, VK_NULL_HANDLE);
+            FC.destroy_view(d, FC.views[i].view, nullptr);
+            FC.views[i] = FC.views[--FC.nviews];
+        } else
+            i++;
+    FC.destroy_image(d, img, ac);
+}
+
+static VKAPI_ATTR void VKAPI_CALL fc_destroy_buffer(VkDevice d, VkBuffer buf, const VkAllocationCallbacks *ac) {
+    fc_desc_purge(VK_NULL_HANDLE, VK_NULL_HANDLE, buf);
+    FC.destroy_buffer(d, buf, ac);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL fc_alloc_sets(VkDevice d, const VkDescriptorSetAllocateInfo *ai,
+                                                    VkDescriptorSet *out) {
+    VkResult r = FC.alloc_sets(d, ai, out);
+    if (r == VK_SUCCESS)
+        for (uint32_t i = 0; i < ai->descriptorSetCount; i++) fc_desc_purge(out[i], VK_NULL_HANDLE, VK_NULL_HANDLE);
+    return r;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL fc_free_sets(VkDevice d, VkDescriptorPool pool, uint32_t n,
+                                                   const VkDescriptorSet *sets) {
+    for (uint32_t i = 0; i < n; i++) fc_desc_purge(sets[i], VK_NULL_HANDLE, VK_NULL_HANDLE);
+    return FC.free_sets(d, pool, n, sets);
+}
+
+static VKAPI_ATTR void VKAPI_CALL fc_destroy_pool(VkDevice d, VkDescriptorPool pool, const VkAllocationCallbacks *ac) {
+    fc_desc_clear();
+    FC.destroy_pool(d, pool, ac);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL fc_reset_pool(VkDevice d, VkDescriptorPool pool, VkDescriptorPoolResetFlags f) {
+    fc_desc_clear();
+    return FC.reset_pool(d, pool, f);
+}
+
+// One write the cache can hold: a single descriptor of a type whose info it compares whole.
+static bool fc_desc_held(const VkWriteDescriptorSet *w) {
+    if (w->pNext || w->descriptorCount != 1) return false;
+    switch (w->descriptorType) {
+    case VK_DESCRIPTOR_TYPE_SAMPLER:
+    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+        return w->pImageInfo != nullptr;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+        return w->pBufferInfo != nullptr;
+    default:
+        return false;
+    }
+}
+
+static VKAPI_ATTR void VKAPI_CALL fc_update_desc(VkDevice d, uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc,
+                                                 const VkCopyDescriptorSet *c) {
+    FC.update_calls++, FC.desc_writes += nw;
+    if (!fc_on() || nc || nw > 256) {   // copies and very large updates go as they came, and empty the cache
+        if (fc_on()) fc_desc_clear();
+        return FC.update_desc(d, nw, w, nc, c);
+    }
+    VkWriteDescriptorSet kept[256];
+    uint32_t nk = 0;
+    for (uint32_t i = 0; i < nw; i++) {
+        if (!fc_desc_held(&w[i])) {
+            if (nk < 256) kept[nk++] = w[i];
+            continue;
+        }
+        uint32_t h = (uint32_t)(((uintptr_t)w[i].dstSet >> 4) ^ w[i].dstBinding * 0x9E3779B1u ^
+                                w[i].dstArrayElement * 0x85EBCA6Bu) &
+                     8191;
+        int slot = -1;
+        for (uint32_t k = 0; k < 8192; k++) {
+            auto &e = FC.desc[(h + k) & 8191];
+            if (e.state == 1 && e.set == w[i].dstSet && e.binding == w[i].dstBinding && e.elem == w[i].dstArrayElement) {
+                slot = (int)((h + k) & 8191);
+                break;
+            }
+            if (e.state != 1 && slot < 0) slot = (int)((h + k) & 8191);
+            if (!e.state) break;
+        }
+        bool image_type = w[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ||
+                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+        if (slot >= 0) {
+            auto &e = FC.desc[slot];
+            if (e.state == 1 && e.type == w[i].descriptorType &&
+                (image_type ? !memcmp(&e.img, w[i].pImageInfo, sizeof e.img)
+                            : !memcmp(&e.buf, w[i].pBufferInfo, sizeof e.buf))) {
+                FC.desc_skipped++;
+                continue;   // the set already holds this descriptor
+            }
+            e.state = 1, e.set = w[i].dstSet, e.binding = w[i].dstBinding, e.elem = w[i].dstArrayElement;
+            e.type = w[i].descriptorType;
+            if (image_type) e.img = *w[i].pImageInfo;
+            else e.buf = *w[i].pBufferInfo;
+        }
+        if (nk < 256) kept[nk++] = w[i];
+    }
+    if (nk) FC.update_desc(d, nk, kept, 0, nullptr);
+}
+
+// The counters since the last line, a frame (TOTK_FG_TIMES).
+static void fc_log(const char *what, uint64_t gens) {
+    static uint64_t logged_gens;
+    uint64_t frames = gens - logged_gens;
+    if (!g.times || !frames) return;
+    logged_gens = gens;
+    uint64_t now[7] = {FC.view_create, FC.view_cached, FC.view_destroy, FC.view_kept, FC.desc_writes,
+                       FC.desc_skipped, FC.update_calls};
+    double n = (double)frames;
+    rt_log("fg cache %s: image views a frame %.1f made, %.1f from the cache, %.1f destroyed, %.1f kept; descriptor "
+           "writes %.1f a frame in %.1f updates, %.1f skipped as repeats%s",
+           what, (now[0] - FC.logged[0]) / n, (now[1] - FC.logged[1]) / n, (now[2] - FC.logged[2]) / n,
+           (now[3] - FC.logged[3]) / n, (now[4] - FC.logged[4]) / n, (now[6] - FC.logged[6]) / n,
+           (now[5] - FC.logged[5]) / n, fc_on() ? "" : " (TOTK_FG_CACHE=0)");
+    memcpy(FC.logged, now, sizeof now);
+}
+
 // The backend calls a few extension functions unchecked: the debug labels (VK_EXT_debug_utils, an instance
 // extension the runtime enables only with validation) and vkGetBufferMemoryRequirements2KHR (core since 1.1 without
 // the suffix)
 static VKAPI_ATTR void VKAPI_CALL no_label(VkCommandBuffer, const VkDebugUtilsLabelEXT *) {}
+// The backend calls a few extension functions unchecked: the debug labels (VK_EXT_debug_utils, an instance
+// extension the runtime enables only with validation) and vkGetBufferMemoryRequirements2KHR (core since 1.1 without
+// the suffix)
 static VKAPI_ATTR void VKAPI_CALL no_label_end(VkCommandBuffer) {}
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice d, const char *name) {
     PFN_vkVoidFunction f = vkGetDeviceProcAddr(d, name);
-    if (f) return f;
+    if (f) {
+        // the view and descriptor caches above, and what invalidates them
+        FC.device = d;
+        if (!strcmp(name, "vkCreateImageView")) return (PFN_vkVoidFunction)(FC.create_view = (PFN_vkCreateImageView)f,
+                                                                            fc_create_view);
+        if (!strcmp(name, "vkDestroyImageView")) return (PFN_vkVoidFunction)(FC.destroy_view = (PFN_vkDestroyImageView)f,
+                                                                             fc_destroy_view);
+        if (!strcmp(name, "vkUpdateDescriptorSets"))
+            return (PFN_vkVoidFunction)(FC.update_desc = (PFN_vkUpdateDescriptorSets)f, fc_update_desc);
+        if (!strcmp(name, "vkCreateImage")) return (PFN_vkVoidFunction)(FC.create_image = (PFN_vkCreateImage)f,
+                                                                        fc_create_image);
+        if (!strcmp(name, "vkDestroyImage")) return (PFN_vkVoidFunction)(FC.destroy_image = (PFN_vkDestroyImage)f,
+                                                                         fc_destroy_image);
+        if (!strcmp(name, "vkDestroyBuffer")) return (PFN_vkVoidFunction)(FC.destroy_buffer = (PFN_vkDestroyBuffer)f,
+                                                                          fc_destroy_buffer);
+        if (!strcmp(name, "vkAllocateDescriptorSets"))
+            return (PFN_vkVoidFunction)(FC.alloc_sets = (PFN_vkAllocateDescriptorSets)f, fc_alloc_sets);
+        if (!strcmp(name, "vkFreeDescriptorSets")) return (PFN_vkVoidFunction)(FC.free_sets = (PFN_vkFreeDescriptorSets)f,
+                                                                               fc_free_sets);
+        if (!strcmp(name, "vkDestroyDescriptorPool"))
+            return (PFN_vkVoidFunction)(FC.destroy_pool = (PFN_vkDestroyDescriptorPool)f, fc_destroy_pool);
+        if (!strcmp(name, "vkResetDescriptorPool"))
+            return (PFN_vkVoidFunction)(FC.reset_pool = (PFN_vkResetDescriptorPool)f, fc_reset_pool);
+        return f;
+    }
     if (!strcmp(name, "vkGetBufferMemoryRequirements2KHR")) return vkGetDeviceProcAddr(d, "vkGetBufferMemoryRequirements2");
     if (!strcmp(name, "vkCmdBeginDebugUtilsLabelEXT")) return (PFN_vkVoidFunction)no_label;
     if (!strcmp(name, "vkCmdEndDebugUtilsLabelEXT")) return (PFN_vkVoidFunction)no_label_end;
@@ -226,6 +524,7 @@ static void sdk_destroy(void) {
         ffxOpticalflowContextDestroy(&g.of);
         g.shared.fpDestroyBackendContext(&g.shared, g.shared_id);
     }
+    fc_flush();   // the contexts' sets are gone and the device is idle: no cached view or write survives them
     scratch_free(g.scratch_shared);
     scratch_free(g.scratch_fi);
     g.scratch_shared = g.scratch_fi = nullptr;
@@ -562,6 +861,7 @@ static bool images_for(VkCommandBuffer cb, uint32_t w, uint32_t h, VkFormat hl_f
         vk_queue_unlock();
         g.show_out = g.show_hl = VK_NULL_HANDLE;
     }
+    fc_flush();   // the pictures are being remade: their cached views go before the images do
     if (g.hl_srgb_view) vkDestroyImageView(c->device, g.hl_srgb_view, NULL), g.hl_srgb_view = VK_NULL_HANDLE;
     img_free(c, &g.hl_srgb), img_free(c, &g.cur);
     for (int i = 0; i < 2; i++) img_free(c, &g.hl[i]), img_free(c, &g.out[i]);
@@ -1166,6 +1466,7 @@ extern "C" void vk_fg_frame(void) {
                "(means)", g.drain_ns / 1e6 / n, g.sdk_ns / 1e6 / n, g.prep_ns / 1e6 / n);
         g.drain_run += g.drain_ns, g.sdk_run += g.sdk_ns, g.prep_run += g.prep_ns, g.drain_ns = g.sdk_ns = g.prep_ns = 0;
         if (g.times) dt_log("last frames"), memset(&g.dt_win, 0, sizeof g.dt_win);
+        fc_log("last frames", g.gens);
         from = g.ncpu;
         memset(g.gpu, 0, sizeof g.gpu), g.timed = 0;
         g.gens_logged = g.gens;
@@ -1181,6 +1482,7 @@ extern "C" void vk_fg_exit_log(void) {
            (unsigned long long)g.resized, (unsigned long long)g.skipped);
     if (g.timed_run) times_log("over the run", g.gpu_run, g.timed_run);
     if (g.times) dt_log("over the run");
+    fc_log("over the run", g.gens);
     cpu_log("over the run", 0);
     rt_log("fg cpu over the run: of it recorder drains %.3f ms, the SDK's recording %.3f ms (prepare %.3f ms) a frame "
            "(means)", (g.drain_run + g.drain_ns) / 1e6 / g.ncpu, (g.sdk_run + g.sdk_ns) / 1e6 / g.ncpu,

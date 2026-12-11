@@ -1135,6 +1135,9 @@ static void note_camera(const VkExec *ex) {
     const VkExecTarget *z = &ex->depth;
     if (b->size == 0x940 && b->addr && z->image && z->width >= DLAA_SCENE_MIN_W && z->format == VK_FORMAT_D32_SFLOAT &&
         (!D.jdepth || z->image == D.jdepth)) {
+        // The note already held: the block, its depth range and (with the jitter in the camera) the offset taken
+        // from it when it was first noted. Most scene draws bind the same block, so the scan leaves here.
+        if (b->addr == D.cam_addr && ex->depth_range[0] == D.cam_dr[0] && ex->depth_range[1] == D.cam_dr[1]) return;
         if (cam_mode() && b->addr != D.cam_addr) {
             float sx, sy;
             int j = cam_offset(b->addr, &sx, &sy);
@@ -2073,6 +2076,8 @@ int vk_dlaa_hud_plan(const VkExec *ex, VkExecJob *j) {
     if (due) *j = (VkExecJob){.kind = VK_JOB_FG_HUD, .scene = p};
     return due;
 }
+
+int vk_dlaa_hud_active(void) { return D.done && D.armed && D.ended && D.bloom && !D.fin; }
 
 void vk_dlaa_sub_end(VkExec *ex) {
     if (!D.fin || D.gen) return;
