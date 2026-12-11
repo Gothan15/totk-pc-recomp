@@ -53,7 +53,10 @@ extern "C" bool tab_cheats(float scale) {
         if (c->kind == CHEAT_KEY)
             snprintf(desc, sizeof desc, menu_text(text), cheats_buttons(c->buttons, buttons, sizeof buttons));
         else if (c->kind == CHEAT_UNSUPPORTED)
-            snprintf(desc, sizeof desc, "%s %s", menu_text(text), c->note);
+            // the impact note every description ends with, after the reason this cheat cannot run
+            snprintf(desc, sizeof desc, "%s %s\n%s", menu_text(text), c->note,
+                     !strcmp(menu_text_lang(), "es") ? "Estabilidad: no se puede activar en esta versión."
+                                                     : "Stability: it cannot be switched on in this version.");
         else
             snprintf(desc, sizeof desc, "%s", menu_text(text));
         if (opt_toggle_text(c->key, c->name, desc, cheats_on(i) != 0)) {
