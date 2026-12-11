@@ -155,6 +155,7 @@ static const char *const known[] = {
     "DOF_ANAMORPH",
     "DOF_BACKGROUND",
     "DOF_FOCUS",
+    "DOF_FOCUS_MODE",
     "DOF_FOREGROUND",
     "DOF_HIGHLIGHT",
     "DOF_SHAPE",
@@ -852,8 +853,11 @@ static const CfgMeta metas[] = {
     {"AMBIENT_PARTICLES", "light", "off|light|strong", LIVE},   // vk_particles.c
     {"AMBIENT_DENSITY", "100", "0..200", LIVE},
     {"AMBIENT_WEATHER", "auto", "auto|rain|snow|ash|off", LIVE},
-    // depth of field with bokeh (vk_dof.c); off by default, the picture unchanged
-    {"DOF", "off", "off|auto|manual", LIVE},
+    // depth of field with bokeh (vk_dof.c): by default it only stands in where the game itself
+    // blurs (dialogue, the Purah camera, a cutscene); photo forces it in play. auto/manual are
+    // the old photo spellings, kept so an ini from before still loads as photo.
+    {"DOF", "game", "off|game|photo|auto|manual", LIVE},
+    {"DOF_FOCUS_MODE", "auto", "auto|manual", LIVE},   // photo focus: centre autofocus or DOF_FOCUS
     {"DOF_FOCUS", "8", "1..100", LIVE},              // metres, manual focus
     {"DOF_STRENGTH", "100", "0..300", LIVE},         // aperture, percent
     {"DOF_SHAPE", "circle", "circle|hexagon", LIVE},

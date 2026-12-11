@@ -1,6 +1,12 @@
-// Depth of field with bokeh (TOTK_DOF off, auto or manual, TOTK_DOF_FOCUS metres, TOTK_DOF_STRENGTH,
-// TOTK_DOF_SHAPE circle or hexagon, TOTK_DOF_FOREGROUND and TOTK_DOF_BACKGROUND percents, all read at each
-// present and live): a thin-lens blur over the composed scene colour at the contact shadows' point
+// Depth of field with bokeh (TOTK_DOF off, game or photo, TOTK_DOF_FOCUS_MODE auto or manual,
+// TOTK_DOF_FOCUS metres, TOTK_DOF_STRENGTH, TOTK_DOF_SHAPE circle or hexagon, TOTK_DOF_FOREGROUND
+// and TOTK_DOF_BACKGROUND percents, all read at each present and live): a thin-lens blur over the
+// composed scene colour at the contact shadows' point. "game", the default, stands in only where
+// the game itself blurs (menu_cursor.c menu_dof_vanilla: dialogue, the Purah Pad camera, a
+// cutscene), with centre autofocus, as the game frames its subject there; normal play is never
+// blurred. "photo" forces it in play. The vanilla pass itself is not identified or suppressed:
+// no pass or constant this port reads names it, so in a vanilla moment both blurs compose and
+// the game mode therefore runs at a gentler aperture. State changes go to the log for calibration.
 // (vk_contact.c), last of the host effects, before the sky, the transparents and the bloom, so the HUD and
 // frame generation's HUD-less picture stay clean and the generated frames carry the real frame's blur.
 //
@@ -21,6 +27,7 @@
 #include "dof_down_spv.h"
 #include "dof_gather_spv.h"
 #include "host.h"
+#include "input.h"   // menu_dof_vanilla: where the game itself blurs
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_fx_times.h"
@@ -31,7 +38,9 @@
 
 static struct {
     int ok;                 // -1 not built, 0 failed, 1 ready
-    int mode;               // 0 off, 1 auto, 2 manual
+    int mode;               // 0 off, 1 game (only where the game blurs), 2 photo (forced in play)
+    int focus_manual;       // photo focus: 0 centre autofocus, 1 TOTK_DOF_FOCUS metres
+    int vanilla;            // menu_dof_vanilla at the last exec, for the transition log
     float focus_m, strength, fg, bg, anamorph, highlight;
     int shape;              // 0 circle, 1 hexagon
     float af_focus;         // the autofocus distance as smoothed, metres; 0: none read yet
@@ -55,7 +64,9 @@ static struct {
 
 void vk_dof_frame(void) {
     const char *v = cfg_value("TOTK_DOF");
-    S.mode = !strcmp(v, "auto") ? 1 : !strcmp(v, "manual") ? 2 : 0;
+    // auto/manual are the old spellings of photo, from before the game mode existed
+    S.mode = !strcmp(v, "game") ? 1 : !strcmp(v, "photo") || !strcmp(v, "auto") || !strcmp(v, "manual") ? 2 : 0;
+    S.focus_manual = !strcmp(v, "manual") || !strcmp(cfg_value("TOTK_DOF_FOCUS_MODE"), "manual");
     double f = cfg_double("TOTK_DOF_FOCUS");
     S.focus_m = (float)(f < 0.5 ? 0.5 : f > 200 ? 200 : f);
     double s = cfg_double("TOTK_DOF_STRENGTH");
@@ -69,7 +80,10 @@ void vk_dof_frame(void) {
     S.highlight = (float)(hi < 0 ? 0 : hi > 300 ? 300 : hi) * 0.01f;
 }
 
-int vk_dof_wanted(void) { return S.ok != 0 && S.mode > 0 && S.strength > 0.0f && (S.fg > 0.0f || S.bg > 0.0f); }
+int vk_dof_wanted(void) {
+    if (S.ok == 0 || !S.mode || S.strength <= 0.0f || (S.fg <= 0.0f && S.bg <= 0.0f)) return 0;
+    return S.mode == 2 || menu_dof_vanilla() != 0;   // game mode: only in a vanilla moment
+}
 
 static int image2d(uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage, VkImage *img,
                    VmaAllocation *mem, VkImageView *view) {
@@ -266,7 +280,15 @@ static float autofocus_read(void) {
 }
 
 void vk_dof_exec(VkExec *ex, const VkExecJob *j) {
-    if (!S.mode || S.strength <= 0.0f || !init()) return;
+    if (!S.mode || S.strength <= 0.0f) return;
+    int vanilla = S.mode == 1 ? menu_dof_vanilla() : 0;
+    if (S.mode == 1 && vanilla != S.vanilla) {
+        static const char *const names[] = {"play (sharp)", "dialogue", "Purah camera", "cutscene"};
+        rt_log("depth of field: game mode: %s", names[vanilla & 3]);
+        S.vanilla = vanilla;
+    }
+    if (S.mode == 1 && !vanilla) return;   // normal play: the picture is the game's, sharp
+    if (!init()) return;
     const VkExecTarget *scene = &j->scene, *depth = &j->depth;
     if (!scene->img || !depth->img) return;
     uint32_t w = scene->width, h = scene->height;
@@ -284,18 +306,19 @@ void vk_dof_exec(VkExec *ex, const VkExecJob *j) {
     VkImageView ov = in_place ? sv : k->out_view;
     if (!sv || !dv || !ov) return;
     float far_m = j->pc[2], near_m = j->znear > 0.0f ? j->znear : 0.1f;
-    float focus = S.mode == 2 ? S.focus_m : autofocus_read();
+    float focus = S.mode == 2 && S.focus_manual ? S.focus_m : autofocus_read();
     if (focus <= 0.0f) focus = S.focus_m;   // auto before its first read: the manual distance stands in
     // Aperture scale: half-res pixels of CoC per dioptre. At strength 1 a background at infinity behind an
     // 8 m focus blurs about 6 half-res px (12 full-res), a portrait look without washing the scene out.
-    float aperture = 48.0f * S.strength * (float)h / 1080.0f;
+    // In a vanilla moment the game's own blur composes with ours, so game mode opens gentler.
+    float aperture = 48.0f * S.strength * (S.mode == 1 ? 0.6f : 1.0f) * (float)h / 1080.0f;
     float max_coc = 18.0f * (float)h / 1080.0f;
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_DOF);
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
     uint32_t hw = (w + 1) / 2, hh = (h + 1) / 2;
     // 0. autofocus: the centre of the linear depth into the next staging slot
-    if (S.mode == 1 && w >= AF_N && h >= AF_N) {
+    if (!(S.mode == 2 && S.focus_manual) && w >= AF_N && h >= AF_N) {
         VkBufferImageCopy cp = {.bufferOffset = 0, .bufferRowLength = 0, .bufferImageHeight = 0,
                                 .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, depth->base_layer, 1},
                                 .imageOffset = {(int32_t)(w / 2 - AF_N / 2), (int32_t)(h / 2 - AF_N / 2), 0},
@@ -371,7 +394,8 @@ void vk_dof_exec(VkExec *ex, const VkExecJob *j) {
     vk_fx_times_end(cb, fx);
     ex->recorded += in_place ? 7 : 8;
     if (!S.runs++)
-        rt_log("depth of field: %s focus %.1f m on a %ux%u scene, shape %s, %s", S.mode == 1 ? "auto" : "manual",
+        rt_log("depth of field: %s, %s focus %.1f m on a %ux%u scene, shape %s, %s",
+               S.mode == 1 ? "game mode" : "photo", S.mode == 2 && S.focus_manual ? "manual" : "auto",
                focus, w, h, S.shape ? "hexagon" : "circle",
                in_place ? "gathered in place" : "through a work image (no storage usage on the scene colour)");
     vk_exec_draw_new_cb(ex);

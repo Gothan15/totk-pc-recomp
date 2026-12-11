@@ -440,11 +440,14 @@
 # ambient_particles = light
 # ambient_density = 100
 # ambient_weather = auto
-# Depth of field with bokeh over the composed scene: off (the default), auto (focus on the centre of the
-# picture, gliding) or manual (dof_focus metres). dof_strength is the aperture in percent, dof_shape the
-# bokeh shape (circle or hexagon), dof_foreground and dof_background the near and far blur in percent.
-# The HUD stays sharp. Changes while the game runs take effect at once.
-# dof = off
+# Depth of field with bokeh standing in for the game's own: game (the default) applies it only where
+# the game itself blurs (dialogue, the Purah Pad camera, cutscenes) and normal play stays sharp; photo
+# forces it in play, focusing by dof_focus_mode (auto: centre of the picture, gliding; manual:
+# dof_focus metres). dof_strength is the aperture in percent, dof_shape the bokeh shape (circle or
+# hexagon), dof_foreground and dof_background the near and far blur in percent. The HUD stays sharp.
+# Changes while the game runs take effect at once.
+# dof = game
+# dof_focus_mode = auto
 # dof_focus = 8
 # dof_strength = 100
 # dof_shape = circle

@@ -69,6 +69,10 @@ int menu_ui_open(const char *layout);
 // menu_cursor.c: the title or a game menu is up (not dialogue, the wheel, strips, the Purah camera or play):
 // the host effects stay off there and fade back in on return to play (vk_contact.c, vk_color.c).
 int menu_fx_blocked(void);
+// menu_cursor.c: the game itself is in a depth-of-field moment (vk_dof.c "game" mode): 0 none
+// (normal play), 1 dialogue, 2 the Purah Pad camera, 3 a cutscene/event (the HUD screen closed
+// outside title and menus). Read from the open screens, cached like menu_fx_blocked.
+int menu_dof_vanilla(void);
 int menu_ui_focus(char *screen, size_t n, uint64_t *node);
 uint64_t menu_ui_button(const char *parts, const char *root, int *usable_out);
 uint64_t menu_ui_first_save(void);

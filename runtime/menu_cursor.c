@@ -727,6 +727,54 @@ int menu_fx_blocked(void) {
     return blocked;
 }
 
+// The game is in one of its own depth-of-field moments, for vk_dof.c's "game" mode: our bokeh
+// stands in only there and normal play stays sharp. There is no guest flag or pass this port can
+// read that says "the vanilla depth of field is on", and its focus and strength never reach the
+// host, so the signal is the open screens, the same census menu_fx_blocked reads:
+//   2  the Purah Pad camera: its frame and pointer open without the map or the menu background
+//      (the combination map_open already tells apart from the Scope);
+//   1  dialogue: MessageDialog_00 open, the close-up the game blurs behind;
+//   3  a cutscene or event: the HUD screen (PlayerStatus_00) closed while no title or menu
+//      screen is up, the same reading quicksave.c uses for "the HUD is hidden". A loading fade
+//      reads the same way; the blur then lands on a fading picture and is gone with it.
+// Title and menus return 0: the host effects stay off there altogether (menu_fx_blocked), so the
+// game's own blurred menu background is left as the game draws it. Scanned at most every 50 ms
+// and cached, whichever thread asks first, with the menu cursor on or off.
+int menu_dof_vanilla(void) {
+    if (!RT_V143) return 0;
+    static volatile int32_t cached;
+    static volatile uint64_t scanned_at;
+    uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scanned_at, __ATOMIC_RELAXED);
+    if (prev && now - prev < 50) return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&scanned_at, &prev, now, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    main_range();
+    int pad = 0, map = 0, bg = 0, pointer = 0, dialogue = 0, hud = 0, menu = 0;
+    uint64_t sm = screen_mgr();
+    if (sm) {
+        int32_t n = (int32_t)rd32(sm + SM_COUNT);
+        uint64_t arr = rd64(sm + SM_SCREENS);
+        if (n > 0 && n <= 1024 && ok_at(arr, 8ull * (uint64_t)n))
+            for (int32_t i = 0; i < n; i++) {
+                uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+                if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+                char nm[48];
+                layout_name(scr, nm, sizeof nm);
+                pad |= !strcmp(nm, "AppMenuOverlay_00");
+                map |= !strcmp(nm, "AppMap_00");
+                bg |= !strcmp(nm, "AppMenuBG_00");
+                pointer |= !strcmp(nm, "CameraPointer_00");
+                dialogue |= !strcmp(nm, DIALOGUE_SCREEN);
+                hud |= !strcmp(nm, "PlayerStatus_00");
+                menu |= !strcmp(nm, "Title_00") || !strcmp(nm, "SystemLoadList_00") ||
+                        !strcmp(nm, "SystemSaveLoad_00") || bg;
+            }
+    }
+    int state = menu ? 0 : pad && pointer && !map && !bg ? 2 : dialogue ? 1 : !hud && sm ? 3 : 0;
+    __atomic_store_n(&cached, state, __ATOMIC_RELAXED);
+    return state;
+}
+
 int menu_ui_focus(char *screen, size_t n, uint64_t *node) {
     main_range();
     Focus f = focus_now();
