@@ -1087,6 +1087,19 @@ static void tab_screen(float scale) {
                                                UI_MENU_OFF};
     opt_choice("TOTK_AMBIENT_WEATHER", UI_MENU_AMBIENT_WEATHER, ambient_weather, 5, UI_MENU_AMBIENT_WEATHER_DESC);
     opt_slider("TOTK_AMBIENT_DENSITY", UI_MENU_AMBIENT_DENSITY, 0, 200, UI_MENU_AMBIENT_DENSITY_DESC, 10, "%.0f %%");
+    static const UiTextId dof[] = {UI_MENU_OFF, UI_MENU_DOF_AUTO, UI_MENU_DOF_MANUAL};
+    opt_choice("TOTK_DOF", UI_MENU_DOF, dof, 3, UI_MENU_DOF_DESC);
+    if (strcmp(cfg_value("TOTK_DOF"), "off")) {
+        if (!strcmp(cfg_value("TOTK_DOF"), "manual"))
+            opt_slider("TOTK_DOF_FOCUS", UI_MENU_DOF_FOCUS, 1, 100, UI_MENU_DOF_FOCUS_DESC, 1, "%.0f m");
+        opt_slider("TOTK_DOF_STRENGTH", UI_MENU_DOF_STRENGTH, 0, 300, UI_MENU_DOF_STRENGTH_DESC, 10, "%.0f %%");
+        static const UiTextId dof_shape[] = {UI_MENU_DOF_SHAPE_CIRCLE, UI_MENU_DOF_SHAPE_HEXAGON};
+        opt_choice("TOTK_DOF_SHAPE", UI_MENU_DOF_SHAPE, dof_shape, 2, UI_MENU_DOF_SHAPE_DESC);
+        opt_slider("TOTK_DOF_FOREGROUND", UI_MENU_DOF_FOREGROUND, 0, 300, UI_MENU_DOF_FOREGROUND_DESC, 10, "%.0f %%");
+        opt_slider("TOTK_DOF_BACKGROUND", UI_MENU_DOF_BACKGROUND, 0, 300, UI_MENU_DOF_BACKGROUND_DESC, 10, "%.0f %%");
+        opt_slider("TOTK_DOF_ANAMORPH", UI_MENU_DOF_ANAMORPH, 50, 200, UI_MENU_DOF_ANAMORPH_DESC, 5, "%.0f %%");
+        opt_slider("TOTK_DOF_HIGHLIGHT", UI_MENU_DOF_HIGHLIGHT, 0, 300, UI_MENU_DOF_HIGHLIGHT_DESC, 10, "%.0f %%");
+    }
     static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA};
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 3, UI_MENU_AA_DESC);
     opt_toggle("TOTK_RESHADE_DEPTH", UI_MENU_RESHADE_DEPTH, UI_MENU_RESHADE_DEPTH_DESC);

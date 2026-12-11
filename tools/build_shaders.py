@@ -37,6 +37,8 @@ VARIANTS = {'contact_shadow': {
     'wet_surface_scene': ('SCENE_DST=1',),
 }, 'ambient_blend': {
     'ambient_blend_scene': ('SCENE_DST=1',),
+}, 'dof_gather': {
+    'dof_gather_scene': ('SCENE_DST=1',),
 }}
 
 

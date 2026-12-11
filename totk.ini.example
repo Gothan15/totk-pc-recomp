@@ -440,6 +440,18 @@
 # ambient_particles = light
 # ambient_density = 100
 # ambient_weather = auto
+# Depth of field with bokeh over the composed scene: off (the default), auto (focus on the centre of the
+# picture, gliding) or manual (dof_focus metres). dof_strength is the aperture in percent, dof_shape the
+# bokeh shape (circle or hexagon), dof_foreground and dof_background the near and far blur in percent.
+# The HUD stays sharp. Changes while the game runs take effect at once.
+# dof = off
+# dof_focus = 8
+# dof_strength = 100
+# dof_shape = circle
+# dof_foreground = 100
+# dof_background = 100
+# dof_anamorph = 100
+# dof_highlight = 100
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

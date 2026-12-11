@@ -1,0 +1,121 @@
+#version 450
+// Depth of field with bokeh (runtime/vk_dof.c), the gather: at full resolution, each pixel collects the
+// half-resolution image (dof_down.comp) over a disc of its own circle of confusion, shaped as a circle or a
+// hexagon. A tap counts only as far as its own CoC reaches this pixel, so a bright background point spreads
+// into a disc of its size and a sharp foreground edge does not bleed its colour into the blur behind it.
+//
+// Foreground and background are gathered apart and the foreground wins where it covers: a blurred near object
+// spreads over what is behind it, and the background never washes over a sharp Link. The composite is guided
+// by the full-resolution depth, so the upsample follows silhouettes instead of the half grid.
+//
+// Shape: procedural (circle, hexagon), after the look of Pascal Gilcher's ReShade depth of field effects
+// (qUINT ADoF and MartysMods Depth of Field), which the player supplied as the reference: aperture blades
+// whose polygon rounds as the disc grows, an anamorphic squeeze, a highlight boost so bright points form
+// crisp discs, chromatic fringing at the bokeh rim and a mild optical vignette squeezing discs at the
+// corners. Written from the technique, not copied: both effects are all-rights-reserved. A player shape
+// texture, if one lands, replaces shape_w(), the one place that knows the shape.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SCENE_DST
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;   // composed in place
+#else
+layout(binding = 0) uniform sampler2D scene;
+layout(binding = 3, rgba16f) uniform writeonly image2D outc;   // work image, blitted back
+#endif
+layout(binding = 1) uniform sampler2D halfc;   // half size: colour, signed CoC (half-res px) in alpha
+layout(binding = 2) uniform sampler2D depth;   // linear depth, full size
+
+layout(push_constant) uniform Params {
+    vec4 size;    // scene size (xy), half size (zw)
+    vec4 lens;    // far plane, near plane, focus distance (m), aperture scale (half-res px per dioptre)
+    vec4 mixv;    // foreground strength, background strength, max CoC (half-res px), shape (0 circle, 1 hexagon)
+    vec4 fade;    // menu fade 0..1, anamorphic squeeze (1: round), highlight boost, unused
+} pc;
+
+float view_z(float d) { return pc.lens.y + d * (pc.lens.x - pc.lens.y); }
+
+float coc_of(float z) {
+    float coc = (1.0 / max(pc.lens.z, 0.05) - 1.0 / max(z, 0.05)) * pc.lens.w;
+    coc *= coc < 0.0 ? pc.mixv.x : pc.mixv.y;
+    return clamp(coc, -pc.mixv.z, pc.mixv.z);
+}
+
+// The bokeh shape's weight at a tap offset normalised by the disc radius: 1 inside, falling at the rim.
+// Hexagon blades curve toward a circle as the disc grows, as a real aperture's blades do when it opens.
+float shape_w(vec2 p, float radius) {
+    float d = length(p);
+    if (pc.mixv.w > 0.5) {
+        vec2 q = abs(p);
+        float hex = max(dot(q, vec2(0.8660254, 0.5)), q.y) / 0.8660254;
+        d = mix(hex, d, clamp(radius / 14.0, 0.0, 1.0));
+    }
+    return smoothstep(1.0, 0.85, d);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+#ifdef SCENE_DST
+    vec3 sharp = imageLoad(scene, px).rgb;
+#else
+    vec3 sharp = texelFetch(scene, px, 0).rgb;
+#endif
+    float z = view_z(clamp(texelFetch(depth, px, 0).r, 0.0, 1.0));
+    float coc = coc_of(z);                    // this pixel's own CoC, half-res px, signed
+    float radius = max(abs(coc), 1.0);
+    vec2 centre = (vec2(px) + 0.5) * 0.5;     // in half-res texels
+    // Optical vignette: discs squeeze tangentially toward the corners (cat-eye), mildly.
+    vec2 ndc = (vec2(px) + 0.5) / pc.size.xy * 2.0 - 1.0;
+    float corner = clamp(dot(ndc, ndc) - 0.55, 0.0, 1.0) * 0.35;
+    vec3 fg = vec3(0.0), bg = vec3(0.0);
+    float wfg = 0.0, wbg = 0.0;
+    // A golden-angle spiral of taps over the disc; the count is fixed and the radius does the scaling, so
+    // cost is flat and the bokeh discs stay round at any aperture.
+    const int TAPS = 48;
+    for (int i = 0; i < TAPS; i++) {
+        float t = (float(i) + 0.5) / float(TAPS);
+        float r = sqrt(t) * radius;
+        float a = float(i) * 2.39996323;
+        vec2 off = vec2(cos(a), sin(a)) * r;
+        off.x *= pc.fade.y;                              // anamorphic squeeze
+        off -= ndc * dot(off, ndc) * corner;             // cat-eye toward the corners
+        vec2 uv = (centre + off) / pc.size.zw;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
+        vec4 s = texture(halfc, uv);
+        float tcoc = s.a;
+        // The tap reaches this pixel only if its own disc covers the offset; a sharp tap (small CoC) far
+        // from the centre contributes nothing, which is what keeps silhouettes clean.
+        float reach = smoothstep(r + 1.0, max(r - 1.0, 0.0), abs(tcoc));
+        float w = shape_w(vec2(off.x / max(pc.fade.y, 0.05), off.y) / radius, radius) * reach;
+        if (w <= 0.001) continue;
+        // Highlight boost: bright points form crisp discs instead of washing into the blur, with a gamma
+        // curve on luminance so mid-tones stay put and only true highlights lift.
+        float lum = dot(s.rgb, vec3(0.2126, 0.7152, 0.0722));
+        w *= 1.0 + pc.fade.z * pow(clamp(lum, 0.0, 2.0), 3.0);
+        // Chromatic fringing at the rim: red and blue gather at slightly different radii, as glass does.
+        float rim = smoothstep(0.55, 1.0, r / radius);
+        s.r *= 1.0 + 0.10 * rim;
+        s.b *= 1.0 - 0.10 * rim;
+        if (tcoc < -0.5) {
+            fg += s.rgb * w;
+            wfg += w;
+        } else {
+            bg += s.rgb * w;
+            wbg += w;
+        }
+    }
+    vec3 blurred = sharp;
+    if (wbg > 0.001) blurred = bg / wbg;
+    // Foreground coverage: how much of this pixel the blurred near field claims. A sharp pixel (own CoC near
+    // zero) still takes foreground blur over it, but only in proportion to the taps that reached it.
+    float cover = clamp(wfg / (wfg + wbg + 1e-4), 0.0, 1.0);
+    if (wfg > 0.001) blurred = mix(blurred, fg / wfg, cover);
+    // How much blur this pixel takes at all: its own CoC, or foreground covering it.
+    float amount = clamp(max(abs(coc) / 2.0, cover * step(0.001, wfg)), 0.0, 1.0) * pc.fade.x;
+    vec3 outc3 = mix(sharp, blurred, amount);
+#ifdef SCENE_DST
+    imageStore(scene, px, vec4(outc3, 1.0));
+#else
+    imageStore(outc, px, vec4(outc3, 1.0));
+#endif
+}
