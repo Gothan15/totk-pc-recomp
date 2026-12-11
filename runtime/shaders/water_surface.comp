@@ -214,13 +214,19 @@ vec2 detail_slope(vec2 xz, float dist) {
     float t = pc.sun_time.w;
     vec2 s = vec2(0.0);
     int octaves = pc.params.x > 1.5 ? 6 : 4;
+    // Per-octave level of detail: an octave whose wavelength approaches the pixel footprint at
+    // this distance cannot be resolved and only aliases into blocks and stair-steps, so it
+    // fades out on its own scale instead of one global exponential. The footprint is the world
+    // height of one pixel at dist (grazing angles stretch it further along the view, which the
+    // constant factor covers).
+    float footprint = dist * 2.0 / max(pc.proj.y * pc.size.y, 1.0) * 6.0;
     for (int i = 0; i < octaves; i++) {
         float k = 6.2831853 / len_[i];
         float phase = dot(dir[i], xz) * k + t * sqrt(9.8 * k) * 0.55;
-        s += dir[i] * (cos(phase) * amp[i]);
+        float lod = len_[i] / (len_[i] + footprint * 14.0);
+        s += dir[i] * (cos(phase) * amp[i] * lod * lod);
     }
-    float fade = exp(-dist * 0.010);
-    return s * fade;
+    return s;
 }
 
 // Sky colour along the reflected ray, sampled from the scene copy where the ray lands on far
@@ -232,8 +238,12 @@ vec3 sky_sample(vec3 pos, vec3 refl, vec3 base, float dist) {
         vec2 px = to_screen(v).xy;
         if (is_on_screen(px)) {
             ivec2 at = ivec2(px);
-            if (dist_at(at) > dist * 1.35 + 8.0)
-                return texelFetch(scene_tex, at, 0).rgb;
+            if (dist_at(at) > dist * 1.35 + 8.0) {
+                // Bilinear through the copy's mips, blurrier with distance: a single nearest
+                // texel of a rippled reflection is what read as low-resolution blocks.
+                float lod = clamp(log2(1.0 + dist * 0.045), 0.0, 4.0);
+                return textureLod(scene_tex, (vec2(at) + 0.5) * pc.size.zw, lod).rgb;
+            }
         }
     }
     float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
@@ -265,8 +275,13 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     float ndv = max(dot(n, view), 0.0);
     // The shader level reflects harder and earlier: a lower exponent and a higher floor give the
     // near-mirror sheet at grazing angles shader packs are known for.
-    float fresnel = pack ? 0.045 + 0.955 * pow(1.0 - ndv, 3.2)
+    float fresnel = pack ? 0.03 + 0.97 * pow(1.0 - ndv, 4.0)
                          : 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+    // Far water calms down instead of saturating to a flat sheet of sky colour: past a few
+    // hundred metres the reflection share is capped and the detail is already gone, so distant
+    // lakes read as quiet water under the horizon haze rather than gold patches.
+    float far_fade = smoothstep(140.0, 520.0, dist);
+    fresnel = mix(fresnel, min(fresnel, 0.52), far_fade);
 
     // Refraction: the bed seen through the tilted surface, sampled from the scene copy. A sample
     // that lands on something in front of the surface (a rock, the character) is rejected. The
@@ -278,7 +293,9 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     ivec2 rq = clamp_px(q + ivec2(n.xz * refr_px));
     float bed_dist = dist_at(rq);
     if (bed_dist > dist - 0.6) {
-        transmitted = mix(base, texelFetch(scene_tex, rq, 0).rgb, pack ? 0.78 : 0.55);
+        float refr_lod = clamp(log2(1.0 + dist * 0.03), 0.0, 3.0);
+        vec3 bed_colour = textureLod(scene_tex, (vec2(rq) + 0.5) * pc.size.zw, refr_lod).rgb;
+        transmitted = mix(base, bed_colour, pack ? 0.82 : 0.60);
         if (bed_dist > dist + 0.05 && bed_dist < pc.proj.z * 0.98) {
             thickness = (bed_dist - dist) * abs(view.y);
             vec3 bv = view_at(vec2(rq) + 0.5, bed_dist);
@@ -297,10 +314,10 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
         vec3 shallow = vec3(0.05, 0.42, 0.45) * (0.30 + lum * 1.5);
         vec3 abyss = vec3(0.008, 0.10, 0.22) * (0.30 + lum * 1.4);
         vec3 tint = mix(shallow, abyss, 1.0 - exp(-column * 0.55));
-        transmitted = mix(transmitted, tint + transmitted * 0.30,
-                          clamp(0.30 + column * 0.16, 0.30, 0.82));
+        transmitted = mix(transmitted, tint + transmitted * 0.42,
+                          clamp(0.20 + column * 0.13, 0.20, 0.68));
         float grey = dot(transmitted, vec3(0.2126, 0.7152, 0.0722));
-        transmitted = max(mix(vec3(grey), transmitted, 1.45), vec3(0.0));   // saturation push
+        transmitted = max(mix(vec3(grey), transmitted, 1.16), vec3(0.0));   // gentle saturation
     } else {
         vec3 deep = vec3(0.012, 0.075, 0.095) * (0.35 + lum * 1.6);
         float absorb = 0.20 + 0.38 * (1.0 - abs(view.y));
@@ -318,7 +335,7 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     float sun_day = clamp(sun_dir.y * 3.0, 0.0, 1.0);
     if (pack && thickness >= 0.0 && thickness < 7.0 && sun_day > 0.0) {
         float web = caustics(bed_xz + pattern_xz * 0.15, t);
-        float fade = exp(-thickness * 0.42) * exp(-dist * 0.012);
+        float fade = exp(-thickness * 0.42) * exp(-dist * 0.020);
         transmitted += vec3(0.75, 0.95, 1.0) * web * fade * sun_day * (0.10 + lum * 0.55);
     }
 
@@ -329,9 +346,9 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
         // A second, wider reflection tap softens the mirror and picks up more of the shore and
         // sky gradient; the scene copy already carries the SSR pass where it ran.
         vec3 wide = normalize(refl + vec3(slope.x, 0.35, slope.y) * 0.6);
-        sky = mix(sky, sky_sample(pos, wide, base, dist), 0.35) * 1.12;
+        sky = mix(sky, sky_sample(pos, wide, base, dist), 0.35);
     }
-    vec3 colour = mix(transmitted, sky, clamp(fresnel * (pack ? 1.25 : 1.15), 0.0, pack ? 0.97 : 0.92));
+    vec3 colour = mix(transmitted, sky, clamp(fresnel * (pack ? 1.08 : 1.05), 0.0, pack ? 0.90 : 0.88));
 
     // Sun glitter: a tight GGX-flavoured lobe plus a broad sheen, coloured by sun elevation.
     vec3 sun = normalize(pc.sun_time.xyz);
@@ -339,9 +356,13 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     if (day > 0.0) {
         vec3 h = normalize(view + sun);
         float ndh = max(dot(n, h), 0.0);
-        float glitter = pow(ndh, pack ? 900.0 : quality > 1.5 ? 640.0 : 420.0)
-                          * (pack ? 4.5 : quality > 1.5 ? 3.2 : 2.2)
-                      + pow(ndh, 64.0) * (pack ? 0.30 : 0.16);
+        // Specular antialiasing: the lobe widens and dims with distance, where one pixel
+        // covers many wave facets and a tight lobe only sparkles as blocks.
+        float spec_aa = 1.0 / (1.0 + dist * 0.012);
+        float exponent = mix(90.0, pack ? 900.0 : quality > 1.5 ? 640.0 : 420.0, spec_aa);
+        float glitter = pow(ndh, exponent)
+                          * (pack ? 3.4 : quality > 1.5 ? 2.6 : 1.9) * (0.35 + 0.65 * spec_aa)
+                      + pow(ndh, 64.0) * (pack ? 0.24 : 0.14);
         vec3 sun_colour = mix(vec3(1.0, 0.52, 0.28), vec3(1.0, 0.95, 0.86), clamp(sun.y * 1.7, 0.0, 1.0));
         colour += sun_colour * glitter * day * (0.25 + fresnel);
     }
@@ -367,11 +388,13 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
         foam = max(foam, max(shore * smoothstep(0.35, 0.72, lace + shore * 0.35), crest));
         foam *= 0.35 + 0.65 * smoothstep(0.25, 0.8, lace);
     } else {
-        float breakup = hash21(floor(pos.xz * 6.0) + floor(pc.sun_time.w * 2.0));
-        foam *= 0.45 + 0.55 * breakup;
+        // Smooth drifting noise, not a per-cell hash: the hash read as white mottling.
+        float breakup = fbm2(pos.xz * 3.4 + vec2(t * 0.10, t * 0.06));
+        foam *= 0.25 + 0.75 * smoothstep(0.30, 0.78, breakup);
     }
-    colour = mix(colour, vec3(0.85, 0.90, 0.92) * (0.25 + lum),
-                 clamp(foam, 0.0, pack ? 0.92 : 0.85) * (quality > 1.5 ? 1.0 : 0.8));
+    foam *= 1.0 - far_fade;   // no foam speckle on distant lakes
+    colour = mix(colour, vec3(0.82, 0.87, 0.89) * (0.22 + lum),
+                 clamp(foam, 0.0, pack ? 0.72 : 0.65) * (quality > 1.5 ? 0.85 : 0.7));
     return colour;
 }
 

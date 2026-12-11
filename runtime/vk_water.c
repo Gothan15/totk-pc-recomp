@@ -18,9 +18,9 @@ static struct {
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
     VkPipeline pipe, pipe_scene;   // the work image's RGBA16F result, and the scene colour written in place
-    VkSampler nearest;
+    VkSampler nearest, linear;   // linear for the scene copy (mips), nearest for depth and class
     struct Work {
-        uint32_t w, h;
+        uint32_t w, h, mips;
         VkImage copy, out, z;
         VmaAllocation copy_mem, out_mem, z_mem;
         VkImageView copy_view, out_view, z_view;
@@ -145,6 +145,7 @@ static int init(void) {
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_R16G16B16A16_SFLOAT, &rgba);
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_B10G11R11_UFLOAT_PACK32, &r11);
     VkFormatFeatureFlags work = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
                                 VK_FORMAT_FEATURE_BLIT_SRC_BIT |
                                 VK_FORMAT_FEATURE_BLIT_DST_BIT;
     VkFormatFeatureFlags scene = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
@@ -177,6 +178,10 @@ static int init(void) {
     if (vkCreatePipelineLayout(c->device, &li, NULL, &S.layout) != VK_SUCCESS ||
         vkCreateSampler(c->device, &sn, NULL, &S.nearest) != VK_SUCCESS)
         goto fail;
+    sn.magFilter = sn.minFilter = VK_FILTER_LINEAR;
+    sn.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sn.maxLod = 4.0f;
+    if (vkCreateSampler(c->device, &sn, NULL, &S.linear) != VK_SUCCESS) goto fail;
     const struct { const uint32_t *spv; size_t size; VkPipeline *pipe; } pipes[2] = {
         {water_surface_spv, sizeof water_surface_spv, &S.pipe},
         {water_surface_scene_spv, sizeof water_surface_scene_spv, &S.pipe_scene}};
@@ -217,11 +222,12 @@ static void work_free(void *arg) {
 static int work_for(VkExec *ex, uint32_t w, uint32_t h) {
     struct Work *k = &S.work;
     if (k->copy && k->w >= w && k->h >= h) return 1;
-    struct Work n = {.w = k->w > w ? k->w : w, .h = k->h > h ? k->h : h};
+    struct Work n = {.w = k->w > w ? k->w : w, .h = k->h > h ? k->h : h, .mips = 5};
+    while (n.mips > 1 && ((n.w >> (n.mips - 1)) == 0 || (n.h >> (n.mips - 1)) == 0)) n.mips--;
     struct Work *old = malloc(sizeof *old);
     VkImageUsageFlags xfer = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!old ||
-        !image2d(n.w, n.h, 1, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | xfer, &n.copy, &n.copy_mem, &n.copy_view) ||
+        !image2d(n.w, n.h, n.mips, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | xfer, &n.copy, &n.copy_mem, &n.copy_view) ||
         !image2d(n.w,n.h,1,VK_FORMAT_R32_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT|xfer,&n.z,&n.z_mem,&n.z_view) ||
         !image2d(n.w, n.h, 1, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | xfer, &n.out, &n.out_mem, &n.out_view)) {
         if (old) *old = n, work_free(old);
@@ -300,7 +306,11 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
     blit(cb, scene->image, 0, scene->base_layer, w, h, k->copy, 0, 0, w, h, VK_FILTER_NEAREST);
-    VkDescriptorImageInfo si = {S.nearest, k->copy_view, VK_IMAGE_LAYOUT_GENERAL};
+    // Blurred mips of the copy: reflection and refraction read them bilinearly, so a rippled
+    // reflection stops reading as nearest-texel blocks.
+    for (uint32_t l = 1; l < k->mips && (w >> l) && (h >> l); l++)
+        blit(cb, k->copy, l - 1, 0, w >> (l - 1), h >> (l - 1), k->copy, l, 0, w >> l, h >> l, VK_FILTER_LINEAR);
+    VkDescriptorImageInfo si = {S.linear, k->copy_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo di = {S.nearest, dv, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo ci = {S.nearest, cv, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo oi = {VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL};
@@ -312,7 +322,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
                                        .descriptorType = i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                        .pImageInfo = infos[i]};
-    float pc[24] = {j->pc[0], j->pc[1], j->pc[2], 0.1f, (float)w, (float)h};
+    float pc[24] = {j->pc[0], j->pc[1], j->pc[2], 0.1f, (float)w, (float)h, 1.0f / (float)k->w, 1.0f / (float)k->h};
     memcpy(pc + 8, j->water_axes, 8 * sizeof(float));
     // The sun in world space (the march's view-space direction through the inverse-view axes) and
     // the world clock for the detail waves; a zero sun leaves the glitter off in the shader.
@@ -380,6 +390,7 @@ void vk_water_release(void) {
     if (S.pipe) vkDestroyPipeline(c->device, S.pipe, NULL);
     if (S.pipe_scene) vkDestroyPipeline(c->device, S.pipe_scene, NULL);
     if (S.nearest) vkDestroySampler(c->device, S.nearest, NULL);
+    if (S.linear) vkDestroySampler(c->device, S.linear, NULL);
     if (S.layout) vkDestroyPipelineLayout(c->device, S.layout, NULL);
     if (S.dsl) vkDestroyDescriptorSetLayout(c->device, S.dsl, NULL);
     memset(&S, 0, sizeof S);
