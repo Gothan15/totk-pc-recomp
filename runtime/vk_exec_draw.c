@@ -585,7 +585,19 @@ static struct { int mode; uint64_t frame, frames, asked, hits, made, checked, di
 // The previous draw's pipeline and the state it was found for (prepare_draw). gen: VkExec.pipe_gen when s was built
 // from VkExec.pipe; kgen: pipe_gen - pipe_dyn then (TOTK_PIPE_KEYGEN). pc: the PC entry whose state equals s in the
 // vertex shader, attribute and stream fields (it was set from s or s from it; NULL: none), whose vi the draw uses.
-typedef struct { int valid; VkPipeState s; const VkPipeInfo *info; uint64_t gen, kgen; PipeCache *pc; } PipeMemo;
+// epoch: VkExecDraw.chunk_epoch when gen and kgen were taken (TOTK_PIPE_MEMO_CHUNK). A chunk starts from a copy of
+// the scan's state, pipe_gen included, so a generation alone does not name a position in this context's recording:
+// the same value in another chunk (or after one, in the sequential replay) can stand for another bound state. The
+// epoch, bumped where a chunk's recording starts (vk_exec_draw_chunk_begin, after the state copy), is the position
+// generation the memo's gen and kgen are read under; a memo from another epoch answers by its state compare alone.
+// The prog_obj and bind_inc steps that follow take the same epoch for their keeps.
+typedef struct { int valid; VkPipeState s; const VkPipeInfo *info; uint64_t gen, kgen, epoch; PipeCache *pc; } PipeMemo;
+
+// TOTK_PIPE_MEMO_CHUNK, per recording context: the draws of its chunks that reached the pipeline step while the
+// switch was set, those the memo answered by generation (gen) and by key generation (kg), those an epoch mismatch
+// kept from a generation hit the value alone would have given (blocked), and check mode's comparisons and the
+// differences they found (checked, differ: differ must stay 0). Summed by vk_exec_ub_perf, as LeanCnt.
+typedef struct { uint64_t draws, gen, kg, blocked, checked, differ; } PmCnt;
 
 // TOTK_BIND_INC (section before prepare_draw): the last prepared graphics draw of the command buffer, as far as the
 // next draw's decisions compare it (valid with CbState.bi_valid), and the census of those decisions.
@@ -797,6 +809,8 @@ typedef struct VkExecDraw {
     const PoVar *pv;                     // the last variant chosen or made; valid for the shaders it names
     PipeMemo PM;
     PipeCache PC[PC_N];
+    uint64_t chunk_epoch;                // bumped at every chunk this context records (vk_exec_draw_chunk_begin)
+    PmCnt PMC;                           // TOTK_PIPE_MEMO_CHUNK counters of its chunks
     UpdRing UPD;
     OvLists OVL;                         // the overlays of a chunk (TOTK_CHUNK_LEAN)
     LeanCnt LC;                          // TOTK_TRACE=perf: what its chunks overlaid
@@ -5090,6 +5104,28 @@ static int pipe_memo_on(void) {
     return on;
 }
 
+// TOTK_PIPE_MEMO_CHUNK (0 default, 1, ab, check): the pipeline memo's generation hits in a chunk of the chunked
+// replay, which the sequential replay takes under TOTK_BIND_INC (pg in prepare_draw) and TOTK_PIPE_KEYGEN (kg).
+// The memo itself already answers a chunk's draws by comparing the whole state; what a chunk could not take is
+// the hit by generation alone, because the state a chunk starts from is a copy of the scan's, pipe_gen included,
+// and that value can equal the generation a memo of an earlier chunk of this context was taken under while the
+// bound state differs. PipeMemo.epoch closes that: a generation hit needs the memo of this chunk's recording
+// (chunk_epoch, bumped in vk_exec_draw_chunk_begin after the state copy), and inside the chunk every write that
+// changes pipe bumps pipe_gen as in the sequential replay. check takes the full path and compares the state and
+// pipeline the memo would have given with it (PmCnt.checked, PmCnt.differ, which must stay 0); ab is on in the
+// B blocks. Needs TOTK_PIPE_MEMO; the key generation hit also needs TOTK_PIPE_KEYGEN on.
+static int pmc_mode = -1;   // 0 off, 1 on, 2 ab, 3 check; -1 unread
+static int pipe_memo_chunk(void) {
+    if (pmc_mode < 0) {
+        const char *e = cfg_get("TOTK_PIPE_MEMO_CHUNK");
+        pmc_mode = e && !strcmp(e, "check") ? 3 : rt_knob("PIPE_MEMO_CHUNK", "0");
+        if (pmc_mode)
+            rt_log("vk_exec: pipeline memo by generation in chunks (TOTK_PIPE_MEMO_CHUNK) %s",
+                   pmc_mode == 3 ? "check" : knob_side(pmc_mode));
+    }
+    return pmc_mode == 3 ? 3 : RT_KNOB_ON(pmc_mode);
+}
+
 // barrier_merge (vk_exec.c barrier_merges). A shader that may write a storage buffer or image: a written SSBO (flags
 // bit 0) or any storage image. gfx_shader_resources only reads the shader's parsed arrays.
 static int shader_may_write_storage(const GfxShader *sh) {
@@ -6010,17 +6046,27 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     // TOTK_BIND_INC: the pipeline memo's state is this draw's when pipe was not written since the memo's state was built
     // from it and the fields a draw sets are the same (y_flip is always 1): its pipeline is taken without building the
     // state and comparing it with the memo's and the recorded one (3 x 360 bytes). check builds and compares as before.
-    int pg = pipe_memo_on() && !ex->chunked ? bim : 0;
+    int pmc = ex->chunked ? pipe_memo_chunk() : 0;   // TOTK_PIPE_MEMO_CHUNK: 0 off, 1 on, 3 check (ab resolved)
+    int pm_epoch = D->PM.epoch == D->chunk_epoch;    // the memo was taken in this chunk's recording
+    int pg = !pipe_memo_on() ? 0 : ex->chunked ? (pmc == 3 ? 2 : pmc) : bim;
     int pm_same = D->PM.valid && D->PM.s.vs == vs && D->PM.s.fs == fs && D->PM.s.feedback == fb &&
                   D->PM.s.prim == (uint8_t)prim && D->PM.s.depth_minus_w == dmw &&
                   D->PM.s.prim_restart == (uint8_t)(restart != 0);
-    int pg_hit = pg && pm_same && D->PM.gen == ex->pipe_gen;
+    int pg_hit = pg && pm_same && pm_epoch && D->PM.gen == ex->pipe_gen;
+    if (ex->chunked && pmc_mode > 0) {
+        D->PMC.draws++;
+        D->PMC.blocked += (uint64_t)(pm_same && !pm_epoch && D->PM.gen == ex->pipe_gen);
+    }
     VkPipeState s;   // built from pipe unless the generation hit
     const VkPipeState *sp = &s;
     uint64_t pgen = ex->pipe_gen, pkgen = ex->pipe_gen - ex->pipe_dyn;
     // TOTK_PIPE_KEYGEN (pk_keygen): the memo's pipeline when only dynamic fields were written since it was found
-    int kg = !(pg_hit && pg == 1) && pipe_memo_on() && !ex->chunked ? pk_keygen() : 0;
-    int kg_hit = kg && pm_same && D->PM.kgen == pkgen && D->PM.gen != pgen;
+    int kg = !(pg_hit && pg == 1) && pipe_memo_on() && (!ex->chunked || pmc)
+                 ? ex->chunked ? (pmc == 3 ? 3 : pk_keygen() == 1) : pk_keygen()
+                 : 0;
+    int kg_hit = kg && pm_same && pm_epoch && D->PM.kgen == pkgen && D->PM.gen != pgen;
+    if (ex->chunked && pmc_mode > 0)
+        D->PMC.blocked += (uint64_t)(pm_same && !pm_epoch && D->PM.kgen == pkgen && D->PM.gen != pgen);
     int kg_take = kg_hit && kg == 1, kg_st = 0, kck_st = 0;
     VkPipeState kck;   // check: the state and pipeline the memo would have given; kck_st: kg_st as the on side sets it
     const VkPipeInfo *kck_info = NULL;
@@ -6039,7 +6085,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         // The recorded state equals the memo's before the patch (st_pm): after it, they can differ in these fields only.
         kg_st = D->B.st_pm && D->B.st_valid;
         memcpy(&D->PM.s.poly, &ex->pipe.poly, sizeof ex->pipe.poly), memcpy(&D->PM.s.ds, &ex->pipe.ds, sizeof ex->pipe.ds);
-        D->PM.gen = pgen, D->B.st_pm = 0;
+        D->PM.gen = pgen, D->PM.epoch = D->chunk_epoch, D->B.st_pm = 0;
         sp = &D->PM.s;
     } else {
         MX_CPY(&s, &ex->pipe, sizeof s);
@@ -6051,7 +6097,13 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         s.prim_restart = (uint8_t)(restart != 0);
         if (pg_hit) {   // check
             D->BC.checked++;
-            if (memcmp(&s, &D->PM.s, sizeof s)) bi_mismatch(ex, BIM_PIPE, "pipeline memo: state differs from the memo its generation matched");
+            if (ex->chunked && pmc == 3) D->PMC.checked++;
+            if (memcmp(&s, &D->PM.s, sizeof s)) {
+                if (ex->chunked && pmc == 3 && D->PMC.differ++ < 8)
+                    rt_log("pipe memo chunk check: program %llu: the memo its generation matched holds another state",
+                           (unsigned long long)prog_serial(ex));
+                bi_mismatch(ex, BIM_PIPE, "pipeline memo: state differs from the memo its generation matched");
+            }
         }
         if (kg_hit) {   // TOTK_PIPE_KEYGEN=check
             kck_st = D->B.st_pm && D->B.st_valid;
@@ -6096,6 +6148,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     uint64_t w0 = 0;
     PipeCache *pc = NULL;
     int pg_take = (pg_hit && pg == 1) || kg_take;   // the memo's pipeline without building or comparing the state
+    if (ex->chunked && pmc_mode > 0) D->PMC.gen += (uint64_t)(pg_hit != 0), D->PMC.kg += (uint64_t)(kg_hit != 0);
     if (!pg_take && pipe_memo_on() && !(D->PM.valid && MX_EQ(&D->PM.s, &s, sizeof s)))
         pc = &D->PC[nvn_hm_hash(&s, sizeof s) & (PC_N - 1)];
     if (pg_take) {
@@ -6105,7 +6158,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         info = pc ? pc->info : D->PM.info, pending = 0;
         p = __atomic_load_n(&info->pipeline, __ATOMIC_ACQUIRE);
         if (pc) D->PM.valid = 1, MX_CPY(&D->PM.s, &s, sizeof s), D->PM.info = info, D->PM.pc = pc, D->B.st_pm = 0;
-        D->PM.gen = pgen, D->PM.kgen = pkgen;   // s equals PM.s: built from pipe as it is now
+        D->PM.gen = pgen, D->PM.kgen = pkgen, D->PM.epoch = D->chunk_epoch;   // s equals PM.s: built from pipe as it is now
     } else {
         w0 = t0 ? t0 : wait_ms ? kern_now_ns() : 0;   // the clock is read only for draws that may wait
         p = vk_pipeline_graphics_async(&s, &info, &pending, wait_ms);
@@ -6121,7 +6174,8 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
             p = vk_pipeline_graphics_async(&s, &info, &pending, ONESHOT_WAIT_MS);
         }
         D->PM.valid = !pending && p && info, D->B.st_pm = 0;
-        if (D->PM.valid) MX_CPY(&D->PM.s, &s, sizeof s), D->PM.info = info, D->PM.gen = pgen, D->PM.kgen = pkgen, D->PM.pc = pc;
+        if (D->PM.valid) MX_CPY(&D->PM.s, &s, sizeof s), D->PM.info = info, D->PM.gen = pgen, D->PM.kgen = pkgen,
+            D->PM.epoch = D->chunk_epoch, D->PM.pc = pc;
         if (D->PM.valid && pc) MX_CPY(&pc->s, &s, sizeof s), pc->info = info, free(pc->vi), pc->vi = NULL;
     }
     if (kck_info) {   // TOTK_PIPE_KEYGEN=check: the full path's answer against the memo's
@@ -6130,6 +6184,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
             PK.pending++;
         } else {
             int sd = memcmp(&kck, &s, sizeof s) != 0, id = info != kck_info;
+            if (ex->chunked && pmc == 3) D->PMC.checked++, D->PMC.differ += (uint64_t)(sd || id);
             if ((sd || id) && PK.st_differ + PK.info_differ < 16)
                 rt_log("pipe keygen check: program %llu: the memo across dynamic fields gives %s%s%s than the full path",
                        (unsigned long long)prog_serial(ex), sd ? "another state" : "", sd && id ? " and " : "",
@@ -7453,8 +7508,17 @@ static int ov_out_on(void) {
 // thread also reads UB_OVERLAY here, as the first update would: a foreign write (vk_exec_ub_foreign) before it is noted
 // only once the mode is known.
 void vk_exec_draw_chunk_begin(VkExec *ex) {
-    if (ex->draw) ex->draw->OVL.fence = 0;
+    // The state copy this chunk starts from replaced pipe_gen with the scan's: memos taken before it (an earlier
+    // chunk of this context, the sequential replay) must not answer by generation here (PipeMemo.epoch).
+    if (ex->draw) ex->draw->OVL.fence = 0, ex->draw->chunk_epoch++;
+    pipe_memo_chunk();   // read the switch here, not first in a draw of the chunk
     if (vk_exec_chunk_lean()) ov_on();
+}
+
+// The submitting context takes the scan's state back after a chunked submission (record_chunks): pipe_gen is the
+// scan's again, so its memos must not answer by generation in the sequential replay that follows either.
+void vk_exec_draw_epoch_bump(VkExec *ex) {
+    if (ex->draw) ex->draw->chunk_epoch++;
 }
 
 static void ov_sub(const VkExec *ex) {   // the submission being replayed
@@ -7587,6 +7651,16 @@ static void lean_sum(VkExec *ex) {
     memset(&ex->draw->LC, 0, sizeof ex->draw->LC);
 }
 
+// TOTK_PIPE_MEMO_CHUNK: the contexts' PmCnt summed as LeanCnt is, for vk_exec_ub_perf's line.
+static PmCnt pm_tot;
+static void pm_sum(VkExec *ex) {
+    if (!ex->draw) return;
+    pm_tot.draws += ex->draw->PMC.draws, pm_tot.gen += ex->draw->PMC.gen, pm_tot.kg += ex->draw->PMC.kg;
+    pm_tot.blocked += ex->draw->PMC.blocked, pm_tot.checked += ex->draw->PMC.checked;
+    pm_tot.differ += ex->draw->PMC.differ;
+    memset(&ex->draw->PMC, 0, sizeof ex->draw->PMC);
+}
+
 // TOTK_UB_REUSE: a merged copy (ub_bind) is bound again while nothing it was made from changed. In a sky island frame
 // about 160 bindings a submission take a merged copy, each the whole 64 KiB the caller clamps the range to (the
 // translator declares every uniform block as 64 KiB, so the bytes a shader reads are not known); four in five repeat
@@ -7686,6 +7760,19 @@ void vk_exec_ub_perf(void) {
                    "ends, full barriers and pass restarts not paid), copied in %.1f batches (about %.1f full barriers not "
                    "paid); %.1f updates kept on the old path: overlapping an earlier GPU write", upd * k, lean_tot.inpass * k,
                    batches * k, (upd > batches ? upd - batches : 0) * k, lean_tot.old * k);
+        }
+    }
+    if (pmc_mode > 0 && lsubs % 600 == 0) {   // TOTK_PIPE_MEMO_CHUNK: what the memo answered in the chunks
+        memset(&pm_tot, 0, sizeof pm_tot);
+        vk_exec_contexts(pm_sum);
+        if (pm_tot.draws) {
+            double d = 100.0 / (double)pm_tot.draws;
+            rt_log("perf: pipe memo in chunks: %llu draws at the pipeline step in 600 submissions, %.1f%% answered by "
+                   "generation, %.1f%% by key generation, %llu kept from a generation hit by the chunk epoch; check: "
+                   "%llu compared, %llu differed (must be 0)",
+                   (unsigned long long)pm_tot.draws, pm_tot.gen * d, pm_tot.kg * d,
+                   (unsigned long long)pm_tot.blocked, (unsigned long long)pm_tot.checked,
+                   (unsigned long long)pm_tot.differ);
         }
     }
     if (DD.mode >= 0 && ++dsubs % 600 == 0 && DD.calls) {

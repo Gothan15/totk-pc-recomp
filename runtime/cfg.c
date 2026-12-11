@@ -308,6 +308,7 @@ static const char *const known[] = {
     "PIPE_FAST_ONLY",
     "PIPE_KEEP",
     "PIPE_MEMO",
+    "PIPE_MEMO_CHUNK",
     "PIPE_PREBUILD",
     "PIPE_SAVE_QUIET",
     "PIPE_SKIP",
@@ -650,6 +651,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"BIND_SKIP", "performance"},
     {"SHADER_MEMO", "performance"},
     {"PIPE_MEMO", "performance"},
+    {"PIPE_MEMO_CHUNK", "performance"},
     {"MEMX", "performance"},
     {"BIND_INC", "performance"},
     {"BIND_FAST", "performance"},
@@ -909,6 +911,7 @@ static const CfgMeta metas[] = {
     {"BIND_SKIP", "1", "0|1", RESTART},
     {"SHADER_MEMO", "1", "0|1", RESTART},
     {"PIPE_MEMO", "1", "0|1", RESTART},
+    {"PIPE_MEMO_CHUNK", "0", "0|1|check|ab", RESTART},
     {"MEMX", "1", "0|1|check", RESTART},
     // The group switches (GROUPS below): a member read takes its group's row when the group is unset (cfg_get)
     {"BIND_INC", "1", "0|1|check|ab", RESTART},
