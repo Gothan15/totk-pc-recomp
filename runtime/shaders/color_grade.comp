@@ -14,9 +14,10 @@
 // values, ported effect for effect in the preset's own order: Deband, Technicolor2, Clarity, Tonemap, LiftGammaGain
 // and Vignette. Deband (by Niklas Haas, ReShade port by JPulowski) and Clarity (by Ioxa) are spatial, so this mode
 // runs in two stages around the blur cascade of runtime/shaders/color_blur.comp: stage 1 writes Deband and
-// Technicolor2 to an intermediate image, the cascade blurs that image's luma, and stage 2 (this shader, binding 2 =
-// the blurred luma) applies Clarity and the rest of the chain. The four adjustments sit between LiftGammaGain and
-// the vignette, as in grade mode 1; at the preset's own values they are the identity, so the tone is the preset's.
+// Technicolor2 to an intermediate image, the cascade blurs that image's luma (the last vertical pass included, at
+// quarter size), and stage 2 (this shader, binding 2 = the blurred luma) applies Clarity and the rest of the chain.
+// The four adjustments sit between LiftGammaGain and the vignette, as in grade mode 1; at the preset's own values
+// they are the identity, so the tone is the preset's.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
@@ -84,7 +85,7 @@ vec3 vignette(vec3 c, ivec2 p) {
     d *= vec2(float(pc.size.x) / float(pc.size.y), 0.152);
     d /= 1.62;
     float dist = dot(d, d);
-    return c * (1.0 + pow(dist, 4.0 * 0.5) * -1.024001);
+    return c * (1.0 + dist * dist * -1.024001);   // the original's pow(dist, Slope * 0.5) with Slope 4
 }
 
 // Deband (haasn's algorithm, ReShade version 3 by JPulowski) with the Natural Frio preset's values: 2 iterations,
@@ -131,25 +132,12 @@ vec3 deband(vec3 ori, ivec2 p) {
 
 // Clarity (by Ioxa, version 1.5) with the Natural Frio preset's values: radius 3, offset 2, hard light blend,
 // strength 0.345, dark intensity 0.4, light intensity 0, blend-if dark 67 and light 205. The blurred luma comes
-// from the cascade (runtime/shaders/color_blur.comp); what is left here is its last vertical blur, sampled off the
-// quarter-size texture with the original's offsets (in full-size pixels, times the offset of 2), and the blend.
-// The luma weights are the original's (they sum to 1). A black pixel has no chroma to keep; the original divides
-// by its luma regardless, here it is guarded.
+// finished from the cascade (runtime/shaders/color_blur.comp), whose last pass is the vertical blur at quarter
+// size; the luma is low-frequency, so one linear fetch here stands in for evaluating that blur per full-size
+// pixel. The luma weights are the original's (they sum to 1). A black pixel has no chroma to keep; the original
+// divides by its luma regardless, here it is guarded.
 float clarity_blurred_luma(ivec2 p) {
-    const float offs[15] = {0.0, 1.4953705027, 3.4891992113, 5.4830312105, 7.4768683759, 9.4707125766, 11.4645656736,
-                            13.4584295168, 15.4523059431, 17.4461967743, 19.4401038149, 21.43402885, 23.4279736431,
-                            25.4219399344, 27.4159294386};
-    const float wts[15] = {0.0443266667, 0.0872994708, 0.0820892038, 0.0734818355, 0.0626171681, 0.0507956191,
-                           0.0392263968, 0.0288369812, 0.0201808877, 0.0134446557, 0.0085266392, 0.0051478359,
-                           0.0029586248, 0.0016187257, 0.0008430913};
-    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
-    float step = 2.0 / float(pc.size.y);
-    float color = texture(blursrc, uv).r * wts[0];
-    for (int i = 1; i < 15; ++i) {
-        color += texture(blursrc, uv + vec2(0.0, offs[i] * step)).r * wts[i];
-        color += texture(blursrc, uv - vec2(0.0, offs[i] * step)).r * wts[i];
-    }
-    return color;
+    return texture(blursrc, (vec2(p) + 0.5) / vec2(pc.size)).r;
 }
 
 vec3 clarity(vec3 orig, float blurred) {
@@ -201,7 +189,8 @@ void main() {
     c += pc.adj.x;
     c = (c - 0.5) * pc.adj.y + 0.5;
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, pc.adj.z);
-    c = pow(max(c, vec3(0.0)), vec3(pc.adj.w));
+    c = max(c, vec3(0.0));
+    if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
     if (pc.grade == 1) {
         c = vignette(c, p);
         // One step of hash dither against banding in gradients (the preset's Deband is spatial; this is the

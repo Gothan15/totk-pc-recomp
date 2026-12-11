@@ -10,9 +10,13 @@
 //
 // Fork addition: the naturalfrio profile (COLOR_PRESET = naturalfrio) runs the Natural Frio chain of
 // shaders/color_grade.comp, whose Clarity needs a blurred luma of the picture after its Deband and Technicolor2.
-// That mode records in stages: the grade shader's stage 1 into an intermediate image, three separable blur passes
-// (shaders/color_blur.comp) at half, half and quarter size into r16f images, and the grade shader's stage 2 from
-// the intermediate and the blurred luma into the output. The other modes keep the single dispatch.
+// That mode records in stages: the grade shader's stage 1 into an intermediate image, four separable blur passes
+// (shaders/color_blur.comp) at half, half, quarter and quarter size into r16f images, and the grade shader's
+// stage 2 from the intermediate and the blurred luma into the output. The other modes keep the single dispatch.
+// With frame generation the generated picture's present reuses the blurred luma the previous real frame's present
+// computed (the generated picture interpolates from that frame, and Clarity's contrast is a soft local effect), so
+// its cascade does not run; the real frame's present, recorded and submitted after it on the same queue, is the one
+// that rewrites the luma images, and its first cascade barrier orders that after the generated picture's reads.
 //
 // One compute pass (shaders/color_grade.comp) reads the crop rectangle of the game's image and writes an RGBA16F image
 // of its size, which present_image then hands to FSR or the blit in place of the game's image. The HUD is part of that
@@ -53,7 +57,10 @@ static struct {
     VmaAllocation alloc;
     VkImageView view;
     uint32_t w, h;
-    CImg mid, ba, bb, bc;          // grade mode 2: the intermediate and the blurred luma at half, half, quarter
+    CImg mid, ba, bb, bc, bd;      // grade mode 2: the intermediate and the blurred luma at half, half, quarter, quarter
+    int luma_valid;                // bd holds a finished blurred luma a generated present may reuse
+    int luma_crop[4];              // the crop rectangle that luma was computed for
+    unsigned luma_seen;            // cfg_version when it was computed (a settings change retires it)
     VkImageView src_view[SLOTS];   // the source view each slot's last frame read
     unsigned seen;                 // cfg_version the values below were read at
     float adj[4];                  // brightness (added), contrast, saturation, gamma
@@ -132,7 +139,8 @@ static void free_image(VkCtx *c) {
     if (C.view) vkDestroyImageView(c->device, C.view, NULL);
     if (C.img) vmaDestroyImage(c->vma, C.img, C.alloc);
     C.view = VK_NULL_HANDLE, C.img = VK_NULL_HANDLE, C.w = C.h = 0;
-    free_cimg(c, &C.mid), free_cimg(c, &C.ba), free_cimg(c, &C.bb), free_cimg(c, &C.bc);
+    free_cimg(c, &C.mid), free_cimg(c, &C.ba), free_cimg(c, &C.bb), free_cimg(c, &C.bc), free_cimg(c, &C.bd);
+    C.luma_valid = 0;
 }
 
 static int ensure_cimg(VkCtx *c, CImg *im, uint32_t w, uint32_t h, VkFormat fmt) {
@@ -271,12 +279,16 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
         return VK_NULL_HANDLE;
     }
     uint32_t w = (uint32_t)crop[2], h = (uint32_t)crop[3];
+    // a generated present with a finished luma from the previous real frame at this crop skips the cascade
+    int reuse_luma = C.grade == 2 && generated && C.luma_valid && C.luma_seen == C.seen &&
+                     !memcmp(C.luma_crop, crop, sizeof C.luma_crop);
     if (C.grade == 2) {
         uint32_t hw = w / 2 ? w / 2 : 1, hh = h / 2 ? h / 2 : 1, qw = w / 4 ? w / 4 : 1, qh = h / 4 ? h / 4 : 1;
         if (!ensure_cimg(c, &C.mid, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
-            !ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
-            !ensure_cimg(c, &C.bb, hw, hh, VK_FORMAT_R16_SFLOAT) ||
-            !ensure_cimg(c, &C.bc, qw, qh, VK_FORMAT_R16_SFLOAT))
+            (!reuse_luma && (!ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
+                             !ensure_cimg(c, &C.bb, hw, hh, VK_FORMAT_R16_SFLOAT) ||
+                             !ensure_cimg(c, &C.bc, qw, qh, VK_FORMAT_R16_SFLOAT))) ||
+            !ensure_cimg(c, &C.bd, qw, qh, VK_FORMAT_R16_SFLOAT))
             return VK_NULL_HANDLE;
     }
     VkFxTime fx = vk_fx_times_begin(cb, generated ? VK_FX_COLOR_GENERATED : VK_FX_COLOR_REAL);
@@ -287,25 +299,37 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0);
     } else {
-        // stage 1 into the intermediate, the cascade over its luma, stage 2 into the output
+        // stage 1 into the intermediate, the cascade over its luma (unless this generated present reuses the
+        // previous real frame's), stage 2 into the output
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1);
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        barrier(cb, C.ba.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_blur(cb, C.mid.view, &C.ba, 2.0f / (float)w, 0.0f, 1);
-        barrier(cb, C.ba.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
-                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        barrier(cb, C.bb.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_blur(cb, C.ba.view, &C.bb, 0.0f, 2.0f / (float)h, 0);
-        barrier(cb, C.bb.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
-                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        barrier(cb, C.bc.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_blur(cb, C.bb.view, &C.bc, 2.0f / (float)w, 0.0f, 0);
-        barrier(cb, C.bc.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
-                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        if (reuse_luma) {
+            // the previous present's cascade wrote bd; make that write visible to this stage 2
+            barrier(cb, C.bd.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        } else {
+            barrier(cb, C.ba.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_blur(cb, C.mid.view, &C.ba, 2.0f / (float)w, 0.0f, 1);
+            barrier(cb, C.ba.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            barrier(cb, C.bb.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_blur(cb, C.ba.view, &C.bb, 0.0f, 2.0f / (float)h, 0);
+            barrier(cb, C.bb.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            barrier(cb, C.bc.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_blur(cb, C.bb.view, &C.bc, 2.0f / (float)w, 0.0f, 0);
+            barrier(cb, C.bc.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            barrier(cb, C.bd.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_blur(cb, C.bc.view, &C.bd, 0.0f, 2.0f / (float)h, 0);
+            barrier(cb, C.bd.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            C.luma_valid = 1, C.luma_seen = C.seen, memcpy(C.luma_crop, crop, sizeof C.luma_crop);
+        }
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.mid.view, C.view, C.bc.view, C.sampler_lin, crop, 2);
+        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, crop, 2);
     }
     // later submissions that write src wait for this read; FSR and the blit read the output
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
