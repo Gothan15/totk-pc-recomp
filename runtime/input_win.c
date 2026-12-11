@@ -57,7 +57,6 @@ static int key_vk(int key) {
     case KEY_F6: return VK_F6;
     case KEY_F7: return VK_F7;
     case KEY_F9: return VK_F9;
-    case KEY_F12: return VK_F12;
     case KEY_NUM_ADD: return VK_ADD;
     case KEY_NUM_SUB: return VK_SUBTRACT;
     case KEY_NUM_MUL: return VK_MULTIPLY;

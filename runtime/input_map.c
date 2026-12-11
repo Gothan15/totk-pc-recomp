@@ -54,7 +54,7 @@ static const char *const key_names[KEY_COUNT] = {   // each group starts at its 
     [KEY_MOUSE_L] = "mouse_l", "mouse_r", "mouse_m", "mouse_x1", "mouse_x2",
     [KEY_ENTER] = "enter", "backspace", "rshift", "rctrl", "lalt", "capslock", "insert", "delete", "home", "end",
     "pageup", "pagedown",
-    [KEY_F2] = "f2", "f3", "f4", "f5", "f6", "f7", "f9", "f12",
+    [KEY_F2] = "f2", "f3", "f4", "f5", "f6", "f7", "f9",
     [KEY_NUM0] = "num0", "num1", "num2", "num3", "num4", "num5", "num6", "num7", "num8", "num9",
     [KEY_NUM_ADD] = "num_add", "num_sub", "num_mul", "num_div", "num_decimal",
     [KEY_MINUS] = "minus", "equals", "lbracket", "rbracket", "semicolon", "apostrophe", "comma", "period", "slash",

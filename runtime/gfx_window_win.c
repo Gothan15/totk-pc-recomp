@@ -82,12 +82,18 @@ static void keep_awake(int on) {
     SetThreadExecutionState(on ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
 }
 
-// F11: borderless window over the whole monitor, and back to the saved window. The swapchain follows through WM_SIZE.
-// Not Alt+Enter: Enter is the Plus button (input_win.c). A background window (test runs) keeps its place behind the
-// user's windows and takes no focus.
-static void toggle_fullscreen(HWND h) {
+// The window mode (TOTK_WINDOW_MODE): windowed, borderless over the whole monitor, or exclusive. Borderless and
+// exclusive share the window geometry (a popup covering the monitor at its physical pixels, per-monitor DPI aware);
+// exclusive differs in the swapchain, which takes the display over (gfx_present.c), so switching between them only
+// marks the swapchain dirty. F11 toggles windowed against the fullscreen mode the setting names (borderless when it
+// names windowed). Not Alt+Enter: Enter is the Plus button (input_win.c). A background window (test runs) keeps its
+// place behind the user's windows and takes no focus.
+static int g_mode = GFX_WINDOW_WINDOWED;   // the mode the window is in (window thread)
+
+static void set_mode(HWND h, int mode) {
+    if (mode == g_mode) return;
     LONG style = GetWindowLongW(h, GWL_STYLE);
-    if (style & WS_OVERLAPPEDWINDOW) {
+    if (mode != GFX_WINDOW_WINDOWED && g_mode == GFX_WINDOW_WINDOWED) {
         MONITORINFO mi = {sizeof mi};
         if (!GetWindowPlacement(h, &g_saved_place) || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi))
             return;
@@ -95,7 +101,7 @@ static void toggle_fullscreen(HWND h) {
         SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
                      mi.rcMonitor.bottom - mi.rcMonitor.top,
                      SWP_NOOWNERZORDER | SWP_FRAMECHANGED | (g_background ? SWP_NOZORDER | SWP_NOACTIVATE : 0));
-    } else {
+    } else if (mode == GFX_WINDOW_WINDOWED) {
         SetWindowLongW(h, GWL_STYLE, (style & ~WS_POPUP) | WND_STYLE);
         if (g_background) g_saved_place.showCmd = SW_SHOWNOACTIVATE;
         SetWindowPlacement(h, &g_saved_place);
@@ -103,22 +109,33 @@ static void toggle_fullscreen(HWND h) {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED |
                          (g_background ? SWP_NOACTIVATE : 0));
     }
+    g_mode = mode;
+    gfx_window_mark_dirty();   // borderless <-> exclusive keeps the geometry; the swapchain still changes
+    rt_log("gfx: window mode %s", mode == GFX_WINDOW_EXCLUSIVE ? "exclusive"
+                                  : mode == GFX_WINDOW_BORDERLESS ? "borderless" : "windowed");
+}
+
+static void toggle_fullscreen(HWND h) {
+    if (g_mode != GFX_WINDOW_WINDOWED) { set_mode(h, GFX_WINDOW_WINDOWED); return; }
+    int want = gfx_cfg_window_mode();
+    set_mode(h, want == GFX_WINDOW_WINDOWED ? GFX_WINDOW_BORDERLESS : want);
 }
 
 // The window size and fullscreen state last taken from the settings (window thread). apply_settings acts on a change of
 // either value only, so a window resized by hand keeps its size when another setting changes.
 static char g_applied_size[32];
-static int g_applied_fs;
+static int g_applied_mode;
 
 static void note_applied(void) {
     snprintf(g_applied_size, sizeof g_applied_size, "%s", cfg_value("TOTK_WINDOW_SIZE"));
-    g_applied_fs = cfg_fullscreen();
+    g_applied_mode = gfx_cfg_window_mode();
 }
 
 // Window thread: the window takes the size and fullscreen state of the settings when they changed. In fullscreen the
 // size goes into the placement restored when fullscreen ends.
 static void apply_settings(HWND h) {
-    int size_changed = strcmp(cfg_value("TOTK_WINDOW_SIZE"), g_applied_size) != 0, fs = cfg_fullscreen(), fs_changed = fs != g_applied_fs;
+    int size_changed = strcmp(cfg_value("TOTK_WINDOW_SIZE"), g_applied_size) != 0, mode = gfx_cfg_window_mode(),
+        mode_changed = mode != g_applied_mode;
     note_applied();
     if (size_changed) {
         int cw, ch, ow, oh;
@@ -136,9 +153,9 @@ static void apply_settings(HWND h) {
             }
         }
     }
-    if (fs_changed && fs != is_fullscreen(h)) {
+    if (mode_changed && mode != g_mode) {
         input_cursor_suspend(1);
-        toggle_fullscreen(h);
+        set_mode(h, mode);
         input_cursor_suspend(0);
     }
 }
@@ -211,18 +228,22 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             input_cursor_suspend(1);
             toggle_fullscreen(h);
             input_cursor_suspend(0);
-            cfg_set("TOTK_FULLSCREEN", is_fullscreen(h) ? "1" : "0");   // the menu shows it; the next start keeps it
+            // the menu shows it; the next start keeps it (both keys, so older builds read the same state)
+            cfg_set("TOTK_WINDOW_MODE", g_mode == GFX_WINDOW_EXCLUSIVE ? "exclusive"
+                                        : g_mode == GFX_WINDOW_BORDERLESS ? "borderless" : "window");
+            cfg_set("TOTK_FULLSCREEN", g_mode != GFX_WINDOW_WINDOWED ? "1" : "0");
             cfg_save();
             note_applied();   // what cfg_get reads now (the environment may still override it)
         }
+        if (w == VK_F12 && !(l & (1 << 30))) gfx_screenshot_request();   // reserved key: never a game bind
         break;
     case WM_APP_SETTINGS:
         apply_settings(h);
         return 0;
     case WM_APP_FULLSCREEN:
-        if (cfg_fullscreen() && !is_fullscreen(h)) {
+        if (gfx_cfg_window_mode() != GFX_WINDOW_WINDOWED && g_mode == GFX_WINDOW_WINDOWED) {
             input_cursor_suspend(1);
-            toggle_fullscreen(h);
+            set_mode(h, gfx_cfg_window_mode());
             input_cursor_suspend(0);
         }
         return 0;
@@ -336,7 +357,7 @@ static void window_main(void *arg) {
         if (!background) {
             // Pending before the raise: the activation it gets is the first WM_ACTIVATEAPP, which takes the fullscreen
             // setting; set after it, fullscreen waited for the next activation and the game started in a window
-            g_fs_pending = cfg_fullscreen();
+            g_fs_pending = gfx_cfg_window_mode() != GFX_WINDOW_WINDOWED;
             raise_window(g_hwnd);   // a frontend's player may have no way to reach a window left behind
             FLASHWINFO fw = {.cbSize = sizeof fw, .hwnd = g_hwnd, .dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG};
             FlashWindowEx(&fw);
@@ -382,6 +403,10 @@ void wsys_client_size(int *w, int *h) {
 }
 
 int wsys_minimized(void) { return IsIconic(g_hwnd) != 0; }
+
+void *wsys_monitor_handle(void) {
+    return g_hwnd ? (void *)MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY) : NULL;
+}
 
 void wsys_resize(int cw, int ch) {
     int ow, oh;

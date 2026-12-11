@@ -78,7 +78,6 @@ static SDL_Scancode key_sc(int key) {
     case KEY_F6: return SDL_SCANCODE_F6;
     case KEY_F7: return SDL_SCANCODE_F7;
     case KEY_F9: return SDL_SCANCODE_F9;
-    case KEY_F12: return SDL_SCANCODE_F12;
     case KEY_NUM_ADD: return SDL_SCANCODE_KP_PLUS;
     case KEY_NUM_SUB: return SDL_SCANCODE_KP_MINUS;
     case KEY_NUM_MUL: return SDL_SCANCODE_KP_MULTIPLY;

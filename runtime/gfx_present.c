@@ -16,6 +16,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>   // HMONITOR for the exclusive swapchain
+#endif
 
 #include "cfg.h"
 #include "flight.h"
@@ -27,7 +30,11 @@
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "ui/menu.h"
+#include "ui_text.h"
 #include "vk.h"
+#ifdef _WIN32
+#include <vulkan/vulkan_win32.h>   // VK_EXT_full_screen_exclusive types
+#endif
 #include "vk_fg.h"
 #include "vk_fx_times.h"
 
@@ -79,6 +86,9 @@ void gfx_window_mark_dirty(void) { plat_xchg32(&g_dirty, 1); }
 // tells whether an alt-tab or an overlay came before the hang or followed it.
 void gfx_window_focus_changed(int in) {
     plat_xchg32(&g_focused, in);
+    // Exclusive fullscreen is lost on alt-tab and taken again on return: the next present rebuilds the swapchain
+    // and re-acquires the display (build_swapchain).
+    if (in && gfx_cfg_window_mode() == GFX_WINDOW_EXCLUSIVE) plat_xchg32(&g_dirty, 1);
     oe_set_focus(in);                          // pinned to 1 by TOTK_ASSUME_FOCUS inside
     oe_push_message(OE_MSG_FOCUS_STATE_CHANGED);
     plat_inc32(&g_focus_msgs);
@@ -117,6 +127,17 @@ void gfx_window_request_restart(void) {
 // TOTK_FULLSCREEN=1: borderless window over the monitor. TOTK_WINDOW_SIZE=<w>x<h>: client area of the window (the
 // swapchain follows the window; the game image is scaled to it).
 int gfx_cfg_fullscreen(void) { return cfg_bool("TOTK_FULLSCREEN"); }
+
+// TOTK_WINDOW_MODE=window|borderless|exclusive; unset, the legacy TOTK_FULLSCREEN decides (1 = borderless).
+// Exclusive is borderless geometry plus a VK_EXT_full_screen_exclusive swapchain (build_swapchain): the display is
+// taken over, no desktop composition and no Windows rescaling of the picture.
+int gfx_cfg_window_mode(void) {
+    const char *m = cfg_get("TOTK_WINDOW_MODE");
+    if (m && !strcmp(m, "exclusive")) return GFX_WINDOW_EXCLUSIVE;
+    if (m && !strcmp(m, "borderless")) return GFX_WINDOW_BORDERLESS;
+    if (m && !strcmp(m, "window")) return GFX_WINDOW_WINDOWED;
+    return gfx_cfg_fullscreen() ? GFX_WINDOW_BORDERLESS : GFX_WINDOW_WINDOWED;
+}
 
 void gfx_cfg_window_size(int *w, int *h) {
     int x = 0, y = 0;
@@ -163,6 +184,10 @@ static VmaAllocation g_cap_alloc;
 static uint8_t *g_cap_ptr;
 static VkDeviceSize g_cap_size;
 static int g_cap_w, g_cap_h, g_cap_valid;
+static volatile int32_t g_shot_want;       // F12 pressed, waiting for a game frame (screenshot block below)
+static int g_shot_pending[FRAMES];         // per fence slot: its submission holds a screenshot copy
+static int g_shot_w, g_shot_h;             // size of the pending copy (g_pl)
+static VkFormat g_shot_fmt;
 // vk_present_blit submitted the blits of swapchain images g_flip_idx[0 .. g_flip_n), oldest first; vk_present_flip
 // presents the oldest. Two only with frame generation's pair (vk_present_blit_pair): the generated picture, then the
 // game's frame.
@@ -172,6 +197,12 @@ static int g_flip_gen[2];          // that blit shows a generated picture: its p
 static volatile int64_t g_shown;   // presents queued since the start (gfx_presents_shown)
 static int g_overlay_on;           // the pair's generated picture laid the menu out: the game's frame draws it again
 static int g_fg_images = -1;       // the swapchain was built with frame generation's extra image (build_swapchain)
+static int g_sc_exclusive;         // the swapchain was created application-controlled (exclusive mode)
+static int g_sc_exclusive_held;    // the display is acquired right now
+#ifdef _WIN32
+static PFN_vkAcquireFullScreenExclusiveModeEXT g_acquire_exclusive;
+static PFN_vkReleaseFullScreenExclusiveModeEXT g_release_exclusive;
+#endif
 
 // ---- TOTK_FLIGHT thumbnails (flight.c; g_pl): each present also blits the swapchain image down into slot frame % g_th_n
 // of a host-visible ring. A slot's tag names the frame it holds complete; recording a new frame clears the tag first,
@@ -288,6 +319,11 @@ static void window_settings_live(void) {
     }
     // frame_gen switched in the menu: the swapchain is built again with its image count
     if (started && g_fg_images >= 0 && (vk_fg_engine() != VK_FG_OFF) != g_fg_images) plat_xchg32(&g_dirty, 1);
+    // window mode switched: exclusive is a swapchain property, so it is built again
+    static int mode_seen = -1;
+    int mode = gfx_cfg_window_mode();
+    if (started && mode_seen >= 0 && mode != mode_seen) plat_xchg32(&g_dirty, 1);
+    mode_seen = mode;
     if (started) gfx_window_apply_settings();
     reflex_apply_locked();
     started = 1;
@@ -569,6 +605,12 @@ static void flip_one(void) {
     if (c && !generated) latency_note(c, pid ? pid : frame_pid);
     vk_device_fault_report(r);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) plat_xchg32(&g_dirty, 1);
+#ifdef _WIN32
+    if (r == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) {   // alt-tab: rebuild and re-acquire on return
+        g_sc_exclusive_held = 0;
+        plat_xchg32(&g_dirty, 1);
+    }
+#endif
     __atomic_add_fetch(&g_shown, 1, __ATOMIC_RELAXED);
 }
 
@@ -592,6 +634,10 @@ static void free_capture(void) {
 // The queue is idle and g_pl is held. A replacement create retires its oldSwapchain even on failure
 // (VkSwapchainCreateInfoKHR, oldSwapchain), so neither its images nor its handle can be acquired/reused afterwards.
 static void destroy_swapchain_locked(VkCtx *c) {
+#ifdef _WIN32
+    if (g_sc && g_sc_exclusive_held && g_release_exclusive) g_release_exclusive(c->device, g_sc);
+#endif
+    g_sc_exclusive_held = 0;
     for (uint32_t i = 0; i < g_sc_n; i++) {
         vkDestroySemaphore(c->device, g_render_done[i], NULL);
         if (g_sc_view[i]) vkDestroyImageView(c->device, g_sc_view[i], NULL);
@@ -604,6 +650,27 @@ static void destroy_swapchain_locked(VkCtx *c) {
     g_sc = VK_NULL_HANDLE;
     __atomic_store_n(&g_present_got, "", __ATOMIC_RELEASE);
 }
+
+// ---- exclusive fullscreen (TOTK_WINDOW_MODE=exclusive, VK_EXT_full_screen_exclusive, Win32)
+// The swapchain is created application-controlled with the window's monitor and the display is acquired right
+// after creation; alt-tab loses it (VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT on acquire/present, or the focus
+// change) and the next present rebuilds and re-acquires. Without the extension or support, the mode is borderless
+// and the log says so once.
+#ifdef _WIN32
+static int exclusive_supported(VkCtx *c) {
+    if (!c->has_fs_exclusive) return 0;
+    PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR get_caps =
+        (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)vkGetInstanceProcAddr(
+            c->instance, "vkGetPhysicalDeviceSurfaceCapabilities2KHR");
+    if (!get_caps) return 0;
+    VkSurfaceCapabilitiesFullScreenExclusiveEXT ex = {
+        .sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_FULL_SCREEN_EXCLUSIVE_EXT};
+    VkSurfaceCapabilities2KHR caps2 = {.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR, .pNext = &ex};
+    VkPhysicalDeviceSurfaceInfo2KHR info = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR,
+                                            .surface = g_surface};
+    return get_caps(c->phys, &info, &caps2) == VK_SUCCESS && ex.fullScreenExclusiveSupported;
+}
+#endif
 
 static int build_swapchain(void) {
     flip_locked();   // the acquired image goes out before its swapchain is replaced
@@ -642,9 +709,30 @@ static int build_swapchain(void) {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV,
         .latencyModeEnable = VK_TRUE
     };
+    int exclusive = gfx_cfg_window_mode() == GFX_WINDOW_EXCLUSIVE;
+#ifdef _WIN32
+    VkSurfaceFullScreenExclusiveWin32InfoEXT ex_win = {
+        .sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT,
+        .hmonitor = (HMONITOR)wsys_monitor_handle()};
+    VkSurfaceFullScreenExclusiveInfoEXT ex_info = {
+        .sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT, .pNext = &ex_win,
+        .fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_APPLICATION_CONTROLLED_EXT};
+    if (exclusive && !exclusive_supported(c)) {
+        static int said;
+        if (!said) said = 1, rt_log("gfx: exclusive fullscreen unsupported here; borderless instead");
+        exclusive = 0;
+    }
+    if (exclusive && !ex_win.hmonitor) exclusive = 0;
+#else
+    if (exclusive) exclusive = 0;   // SDL sets the display mode itself (gfx_window_sdl.c)
+#endif
+    void *chain = (c->has_nv_reflex) ? (void *)&sci : NULL;
+#ifdef _WIN32
+    if (exclusive) ex_info.pNext = &ex_win, ex_win.pNext = chain, chain = &ex_info;
+#endif
     VkSwapchainCreateInfoKHR ci = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
-        .pNext = (c->has_nv_reflex) ? &sci : NULL,
+        .pNext = chain,
         .surface = g_surface, .minImageCount = count,
         .imageFormat = sf.format, .imageColorSpace = sf.colorSpace, .imageExtent = ext, .imageArrayLayers = 1,
         .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -664,6 +752,23 @@ static int build_swapchain(void) {
     }
     destroy_swapchain_locked(c);
     g_sc = replacement;
+    g_sc_exclusive = exclusive;
+#ifdef _WIN32
+    if (exclusive) {
+        if (!g_acquire_exclusive) {
+            g_acquire_exclusive = (PFN_vkAcquireFullScreenExclusiveModeEXT)vkGetDeviceProcAddr(
+                c->device, "vkAcquireFullScreenExclusiveModeEXT");
+            g_release_exclusive = (PFN_vkReleaseFullScreenExclusiveModeEXT)vkGetDeviceProcAddr(
+                c->device, "vkReleaseFullScreenExclusiveModeEXT");
+        }
+        VkResult ar = g_acquire_exclusive ? g_acquire_exclusive(c->device, g_sc) : VK_ERROR_EXTENSION_NOT_PRESENT;
+        g_sc_exclusive_held = ar == VK_SUCCESS;
+        rt_log("gfx: exclusive fullscreen %s (%ux%u)", g_sc_exclusive_held ? "acquired" : "not acquired",
+               ext.width, ext.height);
+        if (!g_sc_exclusive_held) rt_log("gfx: vkAcquireFullScreenExclusiveModeEXT failed (%d); borderless picture",
+                                          (int)ar);
+    }
+#endif
     g_fg_images = fg_images;
     present_mode_created(ci.presentMode);
     g_sc_fmt = sf.format;
@@ -682,6 +787,7 @@ static int build_swapchain(void) {
         if (vkCreateImageView(c->device, &vi, NULL, &g_sc_view[i]) != VK_SUCCESS) g_sc_view[i] = VK_NULL_HANDLE;
     }
     free_capture();
+    memset(g_shot_pending, 0, sizeof g_shot_pending);   // a copy still in flight goes with the old buffer
     vk_queue_unlock();
     if (fg_images) {
         static uint32_t said;
@@ -844,6 +950,141 @@ int vk_thumbs_read(uint64_t frame, uint8_t *rgba) {
     return ok != 0;
 }
 
+// ---- F12 screenshots (TOTK_SCREENSHOT, TOTK_SCREENSHOT_DIR)
+// The window back ends call gfx_screenshot_request on F12 (the key is reserved, input_map.h: it never reaches the
+// guest). The next presented game frame -- never a frame-generation picture -- is copied from the swapchain image
+// after the menu overlay, so the PNG is the picture as presented, effects and HUD included. The copy rides the
+// present's command buffer into a host buffer; when that present's fence has signalled, the pixels are copied out
+// and a thread writes the PNG, so the game only pays the GPU copy.
+void gfx_screenshot_request(void) {
+    if (cfg_bool("TOTK_SCREENSHOT")) plat_xchg32(&g_shot_want, 1);
+}
+
+// A PNG with stored deflate blocks, like boot.c's rt_write_png but reporting failure instead of stopping the game:
+// a screenshot the player asked for must never take the session down with it.
+static uint32_t shot_crc(const uint8_t *p, size_t n) {
+    uint32_t crc = ~0u;
+    for (size_t i = 0; i < n; i++) {
+        crc ^= p[i];
+        for (int k = 0; k < 8; k++) crc = crc & 1 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+    }
+    return crc ^ ~0u;
+}
+
+static int shot_chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n) {
+    uint8_t hdr[8] = {(uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n};
+    memcpy(hdr + 4, type, 4);
+    uint32_t crc = shot_crc(hdr + 4, 4);
+    if (n) {   // crc of type+data without building the joined buffer
+        uint32_t c = ~crc;
+        for (uint32_t i = 0; i < n; i++) {
+            c ^= data[i];
+            for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        }
+        crc = c ^ ~0u;
+    }
+    uint8_t tail[4] = {(uint8_t)(crc >> 24), (uint8_t)(crc >> 16), (uint8_t)(crc >> 8), (uint8_t)crc};
+    return fwrite(hdr, 1, 8, f) == 8 && (!n || fwrite(data, 1, n, f) == n) && fwrite(tail, 1, 4, f) == 4;
+}
+
+typedef struct { uint8_t *px; int w, h; char path[PLAT_PATH_MAX]; } ShotJob;
+
+static void shot_write(void *arg) {
+    ShotJob *j = arg;
+    uint64_t row = 1 + 4ull * (uint64_t)j->w, raw_n = row * (uint64_t)j->h;
+    uint8_t *raw = malloc(raw_n), *z = NULL;
+    FILE *f = NULL;
+    int ok = raw != NULL;
+    if (ok) {
+        for (int y = 0; y < j->h; y++) {
+            raw[y * row] = 0;   // filter: none
+            memcpy(raw + y * row + 1, j->px + 4ull * (uint64_t)j->w * (uint64_t)y, 4ull * (uint64_t)j->w);
+        }
+        uint64_t blocks = (raw_n + 65534) / 65535;
+        z = malloc(2 + raw_n + 5 * blocks + 4);
+        ok = z != NULL;
+    }
+    if (ok) {
+        uint64_t zn = 0;
+        z[zn++] = 0x78, z[zn++] = 0x01;
+        uint32_t a = 1, b = 0;
+        for (uint64_t off = 0; off < raw_n; off += 65535) {
+            uint32_t k = raw_n - off > 65535 ? 65535 : (uint32_t)(raw_n - off);
+            z[zn++] = off + k >= raw_n;
+            z[zn++] = (uint8_t)k, z[zn++] = (uint8_t)(k >> 8), z[zn++] = (uint8_t)~k, z[zn++] = (uint8_t)(~k >> 8);
+            memcpy(z + zn, raw + off, k);
+            zn += k;
+            for (uint32_t i = 0; i < k; i++) a = (a + raw[off + i]) % 65521, b = (b + a) % 65521;
+        }
+        uint32_t ad = b << 16 | a;
+        z[zn++] = (uint8_t)(ad >> 24), z[zn++] = (uint8_t)(ad >> 16), z[zn++] = (uint8_t)(ad >> 8), z[zn++] = (uint8_t)ad;
+        f = fopen(j->path, "wb");
+        ok = f != NULL;
+        if (ok) {
+            static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+            uint8_t ihdr[13] = {(uint8_t)(j->w >> 24), (uint8_t)(j->w >> 16), (uint8_t)(j->w >> 8), (uint8_t)j->w,
+                                (uint8_t)(j->h >> 24), (uint8_t)(j->h >> 16), (uint8_t)(j->h >> 8), (uint8_t)j->h,
+                                8, 6, 0, 0, 0};
+            ok = fwrite(sig, 1, 8, f) == 8 && shot_chunk(f, "IHDR", ihdr, 13) &&
+                 shot_chunk(f, "IDAT", z, (uint32_t)zn) && shot_chunk(f, "IEND", NULL, 0);
+            if (fclose(f)) ok = 0;
+        }
+    }
+    if (ok) {
+        rt_log("gfx: screenshot %s (%dx%d)", j->path, j->w, j->h);
+        menu_toast(UI_MENU_SCREENSHOT_SAVED, 2000);
+    } else {
+        rt_log("gfx: screenshot could not be written to %s", j->path);
+    }
+    free(z);
+    free(raw);
+    free(j->px);
+    free(j);
+}
+
+// g_pl held, the fence of the slot that held the copy has signalled: the pixels leave the host buffer and the PNG
+// is written by its own thread. The folder is TOTK_SCREENSHOT_DIR, else capturas beside the exe.
+static void shot_collect(void) {
+    size_t n = (size_t)g_shot_w * (size_t)g_shot_h * 4;
+    ShotJob *j = malloc(sizeof *j);
+    if (!j || !(j->px = malloc(n))) { free(j); return; }
+    j->w = g_shot_w, j->h = g_shot_h;
+    VkCtx *c = vk_ctx();
+    vmaInvalidateAllocation(c->vma, g_cap_alloc, 0, VK_WHOLE_SIZE);
+    int bgra = g_shot_fmt == VK_FORMAT_B8G8R8A8_UNORM || g_shot_fmt == VK_FORMAT_B8G8R8A8_SRGB;
+    if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr, j->px, n / 4, g_shot_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
+    else for (size_t i = 0; i < n; i += 4) {
+        j->px[i] = g_cap_ptr[i + (bgra ? 2 : 0)];
+        j->px[i + 1] = g_cap_ptr[i + 1];
+        j->px[i + 2] = g_cap_ptr[i + (bgra ? 0 : 2)];
+        j->px[i + 3] = 255;
+    }
+    char dir[PLAT_PATH_MAX];
+    const char *want = cfg_get("TOTK_SCREENSHOT_DIR");
+    if (want && *want) {
+        snprintf(dir, sizeof dir, "%s", want);
+    } else {
+        int len = plat_exe_path(dir, sizeof dir - 16);
+        char *cut = len ? plat_last_sep(dir) : NULL;
+        if (cut) strcpy(cut + 1, "capturas");
+        else snprintf(dir, sizeof dir, "capturas");
+    }
+    plat_file_mkdir_p(dir);
+    struct tm tm;
+    plat_local_time(&tm);
+    snprintf(j->path, sizeof j->path, "%s/totk-%04d%02d%02d-%02d%02d%02d.png", dir, tm.tm_year + 1900, tm.tm_mon + 1,
+             tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    // two presses inside one second: the second takes a suffix instead of overwriting the first
+    for (int k = 2; k < 100; k++) {
+        FILE *f = fopen(j->path, "rb");
+        if (!f) break;
+        fclose(f);
+        snprintf(j->path, sizeof j->path, "%s/totk-%04d%02d%02d-%02d%02d%02d-%d.png", dir, tm.tm_year + 1900,
+                 tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, k);
+    }
+    if (!plat_thread_spawn(shot_write, j, "screenshot", 0)) shot_write(j);   // no thread: write it here
+}
+
 void vk_present_capture(int on) {
     plat_rmutex_lock(&g_pl);
     g_capture = on;
@@ -948,6 +1189,10 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         g_th_tag[g_th_pending[slot] % (uint64_t)g_th_n] = g_th_pending[slot];
         g_th_pending[slot] = 0;
     }
+    if (g_shot_pending[slot]) {   // the F12 copy of that submission is complete: write the PNG off this thread
+        g_shot_pending[slot] = 0;
+        shot_collect();
+    }
 
     int cx = 0, cy = 0, cw = w, ch = h;
     if (crop && crop[2] > 0 && crop[3] > 0) { cx = crop[0]; cy = crop[1]; cw = crop[2]; ch = crop[3]; }
@@ -969,7 +1214,9 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                   menu_overlay_frame(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), &mt, &menu_shot);
         g_overlay_on = overlay;
     }
-    int cap = (g_capture || menu_shot) && ensure_capture_buffer();
+    int shot = pair != 1 && plat_xchg32(&g_shot_want, 0);   // F12: the game frame, never a generated picture
+    int cap = (g_capture || menu_shot || shot) && ensure_capture_buffer();
+    if (shot && !cap) rt_log("gfx: screenshot dropped: no host buffer for the copy");
     int thumb = pair != 1 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
 
     VkCommandBuffer cb = g_cb[slot];
@@ -1098,7 +1345,11 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         rt_log("gfx: present submit failed (%d)", (int)r);
     }
     g_frame++;
-    if (cap) {
+    if (shot && cap && r == VK_SUCCESS) {
+        g_shot_pending[slot] = 1;   // collected when this slot's fence is waited for at a later present
+        g_shot_w = (int)g_sc_ext.width, g_shot_h = (int)g_sc_ext.height, g_shot_fmt = g_sc_fmt;
+    }
+    if (cap && (g_capture || menu_shot)) {
         vkWaitForFences(c->device, 1, &g_fence[slot], VK_TRUE, 5000000000ull);
         vmaInvalidateAllocation(c->vma, g_cap_alloc, 0, VK_WHOLE_SIZE);
         g_cap_w = (int)g_sc_ext.width;

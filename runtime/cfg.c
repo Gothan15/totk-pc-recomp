@@ -391,6 +391,8 @@ static const char *const known[] = {
     "RUMBLE_STRENGTH",
     "RUMBLE_TRIGGERS",
     "SCENE_UPSCALER",
+    "SCREENSHOT",
+    "SCREENSHOT_DIR",
     "SHADER_CACHE",
     "SHADER_MEMO",
     "SHADOW",
@@ -477,6 +479,7 @@ static const char *const known[] = {
     "WB_FENCE_LIMIT",
     "WB_MERGE",
     "WET_SURFACES",
+    "WINDOW_MODE",
     "WINDOW_SIZE",
     "XLATE",
     "XLATE_ID",
@@ -505,7 +508,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"LIGHTNING_FIX", "frame rate"},
     {"HORSE_SPUR_CHIME_FIX", "frame rate"},
     {"FULLSCREEN", "display"},
+    {"WINDOW_MODE", "display"},
     {"WINDOW_SIZE", "display"},
+    {"SCREENSHOT", "display"},
+    {"SCREENSHOT_DIR", "display"},
     {"PERF_OVERLAY", "display"},
     {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"},
@@ -760,7 +766,10 @@ static const struct { const char *key, *section; } sections[] = {
 #define RESTART 0
 static const CfgMeta metas[] = {
     // Screen
-    {"FULLSCREEN", "0", "0|1", LIVE},
+    {"FULLSCREEN", "0", "0|1", LIVE},   // legacy: window_mode unset reads it (1 = borderless)
+    {"WINDOW_MODE", "", "window|borderless|exclusive", LIVE},   // empty: fullscreen decides
+    {"SCREENSHOT", "1", "0|1", LIVE},   // F12 saves a PNG (gfx_present.c)
+    {"SCREENSHOT_DIR", "", NULL, LIVE},   // empty: capturas beside the exe
     {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE},
     {"GPU_INDEX", "", NULL, RESTART},

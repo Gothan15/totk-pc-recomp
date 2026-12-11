@@ -980,7 +980,18 @@ static void rows_color(void) {
 
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
-    opt_toggle("TOTK_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
+    {
+        // The effective mode (TOTK_WINDOW_MODE, else the legacy TOTK_FULLSCREEN) as the row's current value
+        static const char *const vals[] = {"window", "borderless", "exclusive"};
+        const char *names[] = {menu_text(UI_MENU_WINDOW_MODE_WINDOW), menu_text(UI_MENU_WINDOW_MODE_BORDERLESS),
+                               menu_text(UI_MENU_WINDOW_MODE_EXCLUSIVE)};
+        const char *m = cfg_get("TOTK_WINDOW_MODE");
+        int cur = m && !strcmp(m, "exclusive") ? 2 : m && !strcmp(m, "borderless") ? 1
+                  : m && !strcmp(m, "window") ? 0 : cfg_bool("TOTK_FULLSCREEN") ? 1 : 0;
+        if (opt_choice_list("TOTK_WINDOW_MODE", UI_MENU_WINDOW_MODE, vals, names, 3, UI_MENU_WINDOW_MODE_DESC, cur))
+            cfg_set("TOTK_FULLSCREEN", strcmp(cfg_value("TOTK_WINDOW_MODE"), "window") ? "1" : "0");
+    }
+    opt_toggle("TOTK_SCREENSHOT", UI_MENU_SCREENSHOT, UI_MENU_SCREENSHOT_DESC);
     row_window_size();
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
     opt_choice("TOTK_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
