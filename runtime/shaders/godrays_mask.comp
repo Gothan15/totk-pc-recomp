@@ -25,6 +25,11 @@ void main() {
     vec3 c = texture(scene, uv).rgb;
     float d = texelFetch(lin_depth, clamp(ivec2(uv * pc.size.xy), ivec2(0), ivec2(pc.size.xy) - 1), 0).x;
     float sky = smoothstep(0.995, 1.0, d);
-    vec3 m = sky <= 0.0 ? vec3(0.0) : max(c - 0.55, vec3(0.0)) * sky * texture(sun_vis, uv).a;
+    // The scene colour here is linear HDR before the game's tonemap, so the sun disc and a bright sky sit far
+    // above 1: the excess over the threshold goes through a soft knee, e / (1 + e), which bounds the mask below
+    // 1 and rolls the sun's colour toward white instead of letting it saturate the shafts green by day and red
+    // at sunset.
+    vec3 e = max(c - 0.55, vec3(0.0));
+    vec3 m = sky <= 0.0 ? vec3(0.0) : (e / (1.0 + e)) * sky * texture(sun_vis, uv).a;
     imageStore(mask, px, vec4(m, 1.0));
 }

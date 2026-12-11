@@ -13,13 +13,15 @@
 //
 // The record, in order:
 //   1. vk_exec_barrier: the scene colour and the depth are final at this point, and out of the feedback layout.
-//   2. godrays_mask.comp at half the scene's size: the mask the walk gathers — the scene colour above 0.55, kept
-//      only where the linear depth is the far plane (open sky), scaled by the lighting target's alpha, the main
-//      light's visibility, so a light the game puts in shadow or underground casts nothing. Stored into the
-//      half-size mask image (B10G11R11), once per pixel instead of at every step of the walk.
+//   2. godrays_mask.comp at half the scene's size: the mask the walk gathers — the scene colour above 0.55
+//      through a soft knee (the colour is linear HDR, so the sun sits far above 1 and an unbounded mask
+//      saturated the shafts with the sun's own colour), kept only where the linear depth is the far plane
+//      (open sky), scaled by the lighting target's alpha, the main light's visibility, so a light the game
+//      puts in shadow or underground casts nothing. Stored into the half-size mask image (B10G11R11), once
+//      per pixel instead of at every step of the walk.
 //   3. godrays.comp at half the scene's size: each pixel walks toward the light's screen position, a step count
-//      by the walk's length, gathering the mask with one bilinear read per step. Stored into the half-size
-//      shafts image (RGBA16F).
+//      by the walk's length, gathering the mask's weighted mean with one bilinear read per step. Stored into
+//      the half-size shafts image (RGBA16F).
 //   4. godrays_blend.comp at the scene's size: the shafts, bilinearly upsampled, added over the scene colour —
 //      in place when it has storage usage (vk_exec_scene_in_place), else into the full-size work image
 //      (RGBA16F), which is then blitted back. vk_texture_storage_written is said either way, as the march and

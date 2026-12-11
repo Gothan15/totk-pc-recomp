@@ -25,8 +25,8 @@ void main() {
     if (px.x >= half_px.x || px.y >= half_px.y) return;
     vec2 uv = (vec2(px) + 0.5) / vec2(half_px);
     // Steps by the walk's length on the screen, about one per sixteen half-resolution pixels: near the sun the
-    // walk is short and 32 steps would sample the same mask texels again and again. The weights are renormalised
-    // to the 32-step sum, so the shafts keep their brightness however many steps the walk took.
+    // walk is short and 32 steps would sample the same mask texels again and again. The gather is the weighted
+    // MEAN of the mask along the walk, so the shafts keep their brightness however many steps the walk took.
     int taps = int(clamp(length((pc.sun.xy - uv) * pc.size.zw) / 16.0, 8.0, 32.0));
     vec2 step = (pc.sun.xy - uv) / float(taps);
     vec2 p = uv + step * ign(vec2(px));
@@ -36,6 +36,6 @@ void main() {
         acc += texture(mask, p).rgb * w;
         wsum += w;
     }
-    vec3 v = acc * (14.37 / wsum) * pc.sun.w * pc.sun.z;   // 14.37: the weights' sum over the full 32 steps
+    vec3 v = acc / wsum * pc.sun.w * pc.sun.z;   // the weighted mean, scaled by the calibration (sun.w)
     imageStore(shafts, px, vec4(v, 1.0));
 }
