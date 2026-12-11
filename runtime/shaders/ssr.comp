@@ -161,8 +161,11 @@ vec4 reflection(ivec2 q, vec2 fp) {
     vec3 h = s0 + (s1 - s0) * t1;
     vec2 hu = h.xy / pc.size.xy;
     float edge = clamp(min(min(hu.x, 1.0 - hu.x), min(hu.y, 1.0 - hu.y)) * pc.water.w, 0.0, 1.0);
-    // the colour: sharp on water, from the blurred mips on rougher surfaces (the cone's footprint at the hit)
-    float lod = water ? 0.0 : clamp(log2(1.0 + length(h.xy - s0.xy) * rough * rough * pc.blur.x), 0.0, pc.surf.w);
+    // the colour: from the blurred mips by the cone's footprint at the hit. Water used to read
+    // mip 0 sharp, which aliased into blocks on rippled lakes; a gentle distance-based lod
+    // keeps it crystalline instead of pixelated.
+    float lod = water ? clamp(log2(1.0 + length(h.xy - s0.xy) * 0.012), 0.0, 2.5)
+                      : clamp(log2(1.0 + length(h.xy - s0.xy) * rough * rough * pc.blur.x), 0.0, pc.surf.w);
     vec3 col = textureLod(scene_tex, h.xy * pc.size.zw, lod).rgb;
     float facing = clamp(1.0 - r.z * 2.0, 0.0, 1.0);   // a ray back toward the camera sees the unseen side: none
     float w = fres * edge * facing * (water ? pc.water.x : surf_w * pc.surf.x);
