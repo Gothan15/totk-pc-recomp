@@ -4,7 +4,7 @@
 
 Enable `free_sprint = 1` under F1 > Mods > Built into the port to remove the 1.4.3 ground sprint and dash-jump stamina costs. Swimming, climbing and gliding keep their native costs. The setting changes live.
 On 1.4.3, `water_physics = 1` in F1 > Screen simulates local displacement and buoyancy on ordinary water. Native fluid contacts drive nearby ripples, including those from independent bodies and projectiles. Link uses the native swim level and equipped items do not displace water. Switch it off at any time to restore the stock surface.
-`water_surface` in F1 > Screen shades ordinary water physically over the native colour: detail waves, Fresnel sky reflection, refraction, sun glitter and shore foam, with the interactive-water displacement feeding the same surface. `natural` (the default) keeps it restrained, `realistic` adds detail octaves and stronger glitter and foam, and `off` restores the native look. It runs whether or not `water_physics` is on, and changes live.
+`water_surface` in F1 > Screen shades ordinary water physically over the native colour: detail waves, Fresnel sky reflection, refraction, sun glitter and shore foam, with the interactive-water displacement feeding the same surface. `natural` (the default) keeps it restrained, `realistic` adds detail octaves and stronger glitter and foam, `shader` goes full shader-pack (saturated turquoise transparency, animated caustics on the shallow bed, large procedural waves, drifting patterned foam and a near-mirror grazing reflection), and `off` restores the native look. It runs whether or not `water_physics` is on, and changes live.
 
 ## Safety
 

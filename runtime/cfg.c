@@ -782,7 +782,7 @@ static const CfgMeta metas[] = {
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
-    {"WATER_SURFACE", "natural", "off|natural|realistic", LIVE},   // vk_water.c
+    {"WATER_SURFACE", "natural", "off|natural|realistic|shader", LIVE},   // vk_water.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},
