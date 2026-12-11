@@ -263,6 +263,14 @@
 # here. Changes while the game runs take effect at once.
 # window_size = 1920x1080
 # fullscreen = 0
+# Window mode: window, borderless (over the monitor) or exclusive (the swapchain takes the display over, without
+# desktop composition or Windows rescaling: sharpest picture, least latency; alt-tab leaves and returns). Unset,
+# fullscreen above decides (1 = borderless). F11 toggles windowed against the mode named here and saves both keys.
+# window_mode = borderless
+# F12 saves the picture as presented (effects and HUD included) as a PNG in the capturas folder beside the game;
+# screenshot_dir moves it, screenshot = 0 turns the key off.
+# screenshot = 1
+# screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
 # interrupted that way can stop for good. Read at each focus change.
@@ -432,6 +440,18 @@
 # ambient_particles = light
 # ambient_density = 100
 # ambient_weather = auto
+# Depth of field with bokeh over the composed scene: off (the default), auto (focus on the centre of the
+# picture, gliding) or manual (dof_focus metres). dof_strength is the aperture in percent, dof_shape the
+# bokeh shape (circle or hexagon), dof_foreground and dof_background the near and far blur in percent.
+# The HUD stays sharp. Changes while the game runs take effect at once.
+# dof = off
+# dof_focus = 8
+# dof_strength = 100
+# dof_shape = circle
+# dof_foreground = 100
+# dof_background = 100
+# dof_anamorph = 100
+# dof_highlight = 100
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

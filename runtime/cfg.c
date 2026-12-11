@@ -151,6 +151,14 @@ static const char *const known[] = {
     "DLSS_FIXED_EXPOSURE",
     "DLSS_PRESET",
     "DLSS_REACTIVE",
+    "DOF",
+    "DOF_ANAMORPH",
+    "DOF_BACKGROUND",
+    "DOF_FOCUS",
+    "DOF_FOREGROUND",
+    "DOF_HIGHLIGHT",
+    "DOF_SHAPE",
+    "DOF_STRENGTH",
     "DRAWCUT",
     "DRAWPLAN_CHECK",
     "DRAW_MEMO",
@@ -391,6 +399,8 @@ static const char *const known[] = {
     "RUMBLE_STRENGTH",
     "RUMBLE_TRIGGERS",
     "SCENE_UPSCALER",
+    "SCREENSHOT",
+    "SCREENSHOT_DIR",
     "SHADER_CACHE",
     "SHADER_MEMO",
     "SHADOW",
@@ -477,6 +487,7 @@ static const char *const known[] = {
     "WB_FENCE_LIMIT",
     "WB_MERGE",
     "WET_SURFACES",
+    "WINDOW_MODE",
     "WINDOW_SIZE",
     "XLATE",
     "XLATE_ID",
@@ -505,7 +516,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"LIGHTNING_FIX", "frame rate"},
     {"HORSE_SPUR_CHIME_FIX", "frame rate"},
     {"FULLSCREEN", "display"},
+    {"WINDOW_MODE", "display"},
     {"WINDOW_SIZE", "display"},
+    {"SCREENSHOT", "display"},
+    {"SCREENSHOT_DIR", "display"},
     {"PERF_OVERLAY", "display"},
     {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"},
@@ -580,6 +594,14 @@ static const struct { const char *key, *section; } sections[] = {
     {"AMBIENT_PARTICLES", "display"},
     {"AMBIENT_DENSITY", "display"},
     {"AMBIENT_WEATHER", "display"},
+    {"DOF", "display"},
+    {"DOF_FOCUS", "display"},
+    {"DOF_STRENGTH", "display"},
+    {"DOF_SHAPE", "display"},
+    {"DOF_FOREGROUND", "display"},
+    {"DOF_BACKGROUND", "display"},
+    {"DOF_ANAMORPH", "display"},
+    {"DOF_HIGHLIGHT", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
@@ -760,7 +782,10 @@ static const struct { const char *key, *section; } sections[] = {
 #define RESTART 0
 static const CfgMeta metas[] = {
     // Screen
-    {"FULLSCREEN", "0", "0|1", LIVE},
+    {"FULLSCREEN", "0", "0|1", LIVE},   // legacy: window_mode unset reads it (1 = borderless)
+    {"WINDOW_MODE", "", "window|borderless|exclusive", LIVE},   // empty: fullscreen decides
+    {"SCREENSHOT", "1", "0|1", LIVE},   // F12 saves a PNG (gfx_present.c)
+    {"SCREENSHOT_DIR", "", NULL, LIVE},   // empty: capturas beside the exe
     {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE},
     {"GPU_INDEX", "", NULL, RESTART},
@@ -827,6 +852,15 @@ static const CfgMeta metas[] = {
     {"AMBIENT_PARTICLES", "light", "off|light|strong", LIVE},   // vk_particles.c
     {"AMBIENT_DENSITY", "100", "0..200", LIVE},
     {"AMBIENT_WEATHER", "auto", "auto|rain|snow|ash|off", LIVE},
+    // depth of field with bokeh (vk_dof.c); off by default, the picture unchanged
+    {"DOF", "off", "off|auto|manual", LIVE},
+    {"DOF_FOCUS", "8", "1..100", LIVE},              // metres, manual focus
+    {"DOF_STRENGTH", "100", "0..300", LIVE},         // aperture, percent
+    {"DOF_SHAPE", "circle", "circle|hexagon", LIVE},
+    {"DOF_FOREGROUND", "100", "0..300", LIVE},       // near blur, percent
+    {"DOF_BACKGROUND", "100", "0..300", LIVE},       // far blur, percent
+    {"DOF_ANAMORPH", "100", "50..200", LIVE},        // bokeh squeeze, percent (100 round, lower anamorphic)
+    {"DOF_HIGHLIGHT", "100", "0..300", LIVE},        // highlight boost in the bokeh, percent
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},

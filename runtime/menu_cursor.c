@@ -684,6 +684,49 @@ int menu_ui_open(const char *layout) {
     return 0;
 }
 
+// The title or a game menu is up, for the host effects' gate (vk_contact.c, vk_color.c): no water, fog, GI,
+// wet surfaces, god rays, particles, depth of field, contact shadows/AO or colour grade over the title or a
+// menu, and a clean fade back in when play resumes. Read from the open screens directly, whichever device is
+// in use and with the menu cursor off too: the title (Title_00 and the save lists it opens), any screen with
+// the focus box that is not gameplay (inventory, options, shops), and the Purah Pad's menu background (the
+// map and the pad's tabs). Dialogue, the ability wheel, the D-pad strips and the Purah camera are play and
+// stay unblocked, so effects keep working there; a cutscene or a loading screen has no screen of these kinds
+// and cannot be told from play, so effects may run there if the game draws a G-buffer for them. Scanned at
+// most every 50 ms and cached, from whichever thread asks first.
+int menu_fx_blocked(void) {
+    if (!RT_V143) return 0;
+    static volatile int32_t cached;
+    static volatile uint64_t scanned_at;
+    uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scanned_at, __ATOMIC_RELAXED);
+    if (prev && now - prev < 50) return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&scanned_at, &prev, now, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    main_range();
+    int blocked = 0;
+    uint64_t sm = screen_mgr();
+    if (sm) {
+        int32_t n = (int32_t)rd32(sm + SM_COUNT);
+        uint64_t arr = rd64(sm + SM_SCREENS);
+        if (n > 0 && n <= 1024 && ok_at(arr, 8ull * (uint64_t)n))
+            for (int32_t i = 0; i < n && !blocked; i++) {
+                uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+                if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+                char nm[48];
+                layout_name(scr, nm, sizeof nm);
+                blocked = !strcmp(nm, "Title_00") || !strcmp(nm, "SystemLoadList_00") ||
+                          !strcmp(nm, "SystemSaveLoad_00") || !strcmp(nm, "AppMenuBG_00");
+            }
+    }
+    if (!blocked) {
+        Focus f = focus_now();
+        char nm[48] = "";
+        if (f.screen) layout_name(f.screen, nm, sizeof nm);
+        blocked = f.screen && !gameplay_screen(nm);
+    }
+    __atomic_store_n(&cached, blocked, __ATOMIC_RELAXED);
+    return blocked;
+}
+
 int menu_ui_focus(char *screen, size_t n, uint64_t *node) {
     main_range();
     Focus f = focus_now();

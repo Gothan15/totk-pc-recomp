@@ -105,6 +105,8 @@ typedef struct VkExecJob {
     float znear;                         // contact: the camera's near plane in metres; the game's linear depth target holds
                                          // (z - znear) / (zfar - znear) with zfar = pc[2] (0: treated as z / zfar)
     VkExecTarget aux[2];                 // contact: the G-buffer's targets 0 and 3 for the reflections (vk_ssr.c)
+    float fx_fade;                       // contact: 0 in the title and the game's menus, ramping to 1 in play
+                                         // (vk_contact.c menu gate); effects scale their strength by it
 } VkExecJob;
 
 // An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them). old, set by
@@ -395,6 +397,8 @@ void vk_gi_exec(VkExec *ex, const VkExecJob *j);
 // (scene, depth, aux, sun, encl, water_axes and the projection in pc[0..6]). Nothing when the setting is off.
 void vk_wet_exec(VkExec *ex, const VkExecJob *j);
 void vk_particles_exec(VkExec *ex, const VkExecJob *j);
+// vk_dof.c: depth of field with bokeh, recorded from vk_contact_exec last of the host effects.
+void vk_dof_exec(VkExec *ex, const VkExecJob *j);
 // vk_clima.c: the shared weather probe, recorded by vk_contact_exec before the effects from the same job
 // (scene, depth, sun, encl, water_axes and the light direction in pc[4..6]). vk_clima_frame reads its
 // knobs at each present; the state itself is vk_clima.h.

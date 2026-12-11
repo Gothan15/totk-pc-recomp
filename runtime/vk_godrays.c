@@ -240,7 +240,7 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
     float inv = -lz;
     float sun_u = 0.5f + 0.5f * lx * j->pc[0] / inv, sun_v = 0.5f - 0.5f * ly * j->pc[1] / inv;
     if (sun_u < -2.0f || sun_u > 3.0f || sun_v < -2.0f || sun_v > 3.0f) return;   // far off-axis: nothing to gather
-    float fade = inv / 0.25f;
+    float fade = inv / 0.25f * j->fx_fade;   // and the menu fade (vk_contact.c)
     if (fade > 1.0f) fade = 1.0f;
     if (fade < 0.02f) return;   // the light too far off-axis for the shafts to show (the lz gate above is stricter)
     uint32_t w = scene->width, h = scene->height;

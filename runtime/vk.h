@@ -39,7 +39,8 @@ typedef struct VkCtx {
         has_calibrated,                     // VK_KHR/EXT_calibrated_timestamps (GPU idle split in the perf line)
         has_hdr_metadata,                   // VK_EXT_hdr_metadata (vk_hdr.c vk_hdr_metadata)
         has_nv_reflex,                      // VK_NV_low_latency2 (NVIDIA Reflex Low Latency)
-        has_amd_antilag;                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
+        has_amd_antilag,                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
+        has_fs_exclusive;                   // VK_EXT_full_screen_exclusive (exclusive window mode, Win32)
     // Feedback loops (maxwell.md 1.9, vk_exec_draw.c feedback_prepare): a draw samples a target of its open pass that
     // an earlier draw of the pass wrote. TOTK_FEEDBACK=0: VK_FEEDBACK_OFF (sampled in GENERAL without a barrier, the
     // old behaviour); VK_FEEDBACK_LAYOUT with VK_EXT_attachment_feedback_loop_layout and dynamicRenderingLocalRead
@@ -228,6 +229,11 @@ void vk_particles_frame(void);
 int vk_particles_wanted(void);
 void vk_particles_release(void);   // before the device goes away
 void vk_clima_release(void);     // before the device goes away (vk_clima.c)
+// vk_dof.c: depth of field with bokeh (TOTK_DOF), recorded from vk_contact_exec after the particles.
+// vk_dof_frame reads the settings at each present; vk_dof_wanted: on, with strength, and runnable.
+void vk_dof_frame(void);
+int vk_dof_wanted(void);
+void vk_dof_release(void);       // before the device goes away
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

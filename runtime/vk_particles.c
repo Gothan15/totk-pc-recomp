@@ -262,6 +262,7 @@ void vk_particles_exec(VkExec *ex, const VkExecJob *j) {
         if (!weather && ay[3] > 300.0f) weather = 2, weather_w = 2.4f * smooth(300.0f, 380.0f, ay[3]);
     }
     float weights[4] = {night * 1.2f, day * 0.75f, 0.25f + day * 0.45f, weather_w};
+    for (int i = 0; i < 4; i++) weights[i] *= j->fx_fade;   // the menu fade (vk_contact.c)
     if (weights[0] + weights[1] + weights[2] + weights[3] < 0.01f) return;
     uint32_t w = scene->width, h = scene->height;
     if (!work_for(ex, w, h)) {
