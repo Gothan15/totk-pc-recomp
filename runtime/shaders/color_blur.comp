@@ -1,8 +1,9 @@
 #version 450
 // One separable pass of the luma blur behind the Natural Frio preset's Clarity (runtime/vk_color.c): the kernel is
 // Clarity's radius-3 kernel (by Ioxa), applied horizontally or vertically (the step says which) at the output's own
-// resolution, sampling the input with the linear sampler. The cascade runs it half size, half size, quarter size;
-// the last vertical pass lives in shaders/color_grade.comp, where the blend happens. When luma_in is set the input
+// resolution, sampling the input with the linear sampler. The cascade runs it half size, half size, quarter size
+// and quarter size again for the last vertical pass, so the grade shader's second stage only fetches the result.
+// When luma_in is set the input
 // is the colour intermediate and each tap is reduced to Clarity's luma first (blurring the colour and taking the
 // luma afterwards is the same sum); otherwise the input is already luma in .r. Tap distances are in full-size
 // pixels times Clarity's offset of 2, as in the original: step is that distance for an offset of 1, in UV.
