@@ -424,9 +424,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Exit to Desktop",
     [UI_GAME_EXIT_CONFIRM] = "Exit to the desktop?\nProgress since your last save will be lost.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Exit to the desktop?",
-    [UI_GAME_EXIT_YES] = "Exit",
+    [UI_GAME_EXIT_YES] = "Exit to Desktop", [UI_GAME_EXIT_NO] = "Cancel",
     [UI_MENU_EXIT_BUTTONS] = "Exit to Desktop in the game's menus",
-    [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (above To Title Screen) and at the "
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (below To Title Screen) and at the "
         "bottom of the title menu, where a Switch 2 without the upgrade pack shows Nintendo Switch "
         "2 Edition. It asks first, then closes the game as Quit game does: progress since the last "
         "save is lost. Game version 1.4.3 only.",
@@ -785,6 +785,44 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "list.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u of its code patch sites are overridden by %s, which is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
+    [UI_MENU_FG_DT] = "Frame generation time delta",
+    [UI_MENU_FG_DT_DESC] = "What frame generation (and the FSR scene upscaler) is told as the frame's time delta, which it weighs its history by. Raw: the interval measured between prepares. EMA: an exponential average of it. Step: the game's simulation step, the one the motion vectors belong to. With recording threads the measured interval carries their contention, which can ghost; EMA and Step are the comparison against that. Read at start (fg_dt).",
+    [UI_MENU_FG_DT_RAW] = "Raw", [UI_MENU_FG_DT_EMA] = "EMA", [UI_MENU_FG_DT_STEP] = "Sim step",
+    [UI_MENU_FG_DRAWN] = "Generated picture waits for",
+    [UI_MENU_FG_DRAWN_DESC] = "Which submission the generated picture waits for before it is shown. This frame: the frame's own last submission, captured when its present was queued. Newest: the newest submission when the present thread takes the job, which may already be newer work. This frame can only shorten the wait; Newest is the old behaviour, for comparison runs. No effect without frame generation. Read at start (fg_drawn).",
+    [UI_MENU_FG_DRAWN_JOB] = "This frame", [UI_MENU_FG_DRAWN_ISSUED] = "Newest",
+    [UI_MENU_FG_OBJECTS] = "Frame generation object motion",
+    [UI_MENU_FG_OBJECTS_DESC] = "Frame generation's motion vectors get the per-object pass over the camera's: moving characters and objects carry their own motion. Off: the camera's motion alone, and Link, whom the camera follows, shows twice in the generated pictures. Costs recording time on the replay thread. Read at start (fg_objects).",
+    [UI_MENU_RESHADE_DEPTH] = "Depth for ReShade",
+    [UI_MENU_RESHADE_DEPTH_DESC] = "Hands ReShade a depth buffer it can use, so its depth effects work. Windows only. Read at start (reshade_depth).",
+    [UI_MENU_MOUSE_AIM_SCALE] = "Mouse aim sensitivity scale",
+    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplies the mouse camera sensitivity while aiming (bow, scope), on top of the sensitivity above. 1 keeps it the same (mouse_aim_scale).",
+    [UI_MENU_PAD_BACKGROUND] = "Controller in the background",
+    [UI_MENU_PAD_BACKGROUND_DESC] = "Whether a controller keeps working while the game window is not the active one. Automatic follows the platform. Read at start (pad_background).",
+    [UI_MENU_REPLAY_CHUNKS] = "Replay chunks",
+    [UI_MENU_REPLAY_CHUNKS_DESC] = "How many chunks a submission is split into for the recording threads. 0 picks from the recording thread count. Only with recording threads above 0. Read at start (replay_chunks).",
+    [UI_MENU_REPLAY_CHUNK_DRAWS] = "Draws per chunk",
+    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "The most draws one replay chunk records before the next chunk starts. Smaller chunks balance the recording threads better and cost more hand-offs. Only with recording threads above 0. Read at start (replay_chunk_draws).",
+    [UI_MENU_ONE_PER_CORE] = "One thread per physical core",
+    [UI_MENU_ONE_PER_CORE_DESC] = "Keeps the process on the first logical processor of each physical core, so busy threads stop sharing a core with a sibling thread. Can help or hurt; only applies when the CPU has hyperthreads. A/B alternates with the ab blocks. Read at start (one_per_core).",
+    [UI_MENU_AB] = "A/B",
+    [UI_MENU_KWORK] = "Guest thread shortcuts",
+    [UI_MENU_KWORK_DESC] = "Three shortcuts on the game's threads with the same results and less work: lock hand-offs walk only the threads waiting for the lock, host functions are found by address range, and an unchanged last-use mark is left unwritten. A/B alternates with the ab blocks. Read at start (kwork).",
+    [UI_MENU_MIRROR_LAZY] = "Lazy mirror copies",
+    [UI_MENU_MIRROR_LAZY_DESC] = "Discrete GPU, mirror memory mode: copies only the 64 KiB granules of a mirror the replay touches, each on its first use, instead of the whole pool. Count copies as Off and logs the granules On would keep. A reader that declares fewer bytes than the GPU reads gets stale VRAM. Read at start (mirror_lazy).",
+    [UI_MENU_MIRROR_LAZY_COUNT] = "Count only",
+    [UI_MENU_FX_TIMES] = "Effect GPU times in the log",
+    [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, water, SSR, god rays, SMAA, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).",
+    [UI_MENU_FG_TIMES] = "Frame generation times in the log",
+    [UI_MENU_FG_TIMES_DESC] = "Every 600 generated frames a log line gives frame generation's GPU times and the recording time. Off turns its GPU timestamps off. Read at start (fg_times).",
+    [UI_MENU_FG_CACHE] = "Frame generation view cache",
+    [UI_MENU_FG_CACHE_DESC] = "Caches frame generation's image views and skips descriptor writes that repeat the last one. Off is the comparison and isolation switch; the counters still count under the frame generation times log. Read at start (fg_cache).",
+    [UI_MENU_CORE_DIAG] = "Virtual core wait diagnosis",
+    [UI_MENU_CORE_DIAG_DESC] = "Records why ready guest threads wait for a virtual core and for how long, with a histogram in the log. Turns on extra tracking and writes many log lines; frames get slower. Read at start (core_diag).",
+    [UI_MENU_CONSOLE] = "Keep the console window",
+    [UI_MENU_CONSOLE_DESC] = "Keeps the console window of a game run and shows no loading window. Read at start (console).",
+    [UI_MENU_MODS_REBUILD] = "Rebuild mods at start",
+    [UI_MENU_MODS_REBUILD_DESC] = "Automatic rebuilds a mod whose code is not built yet when the game starts. Off never starts that rebuild. Read at start (mods_rebuild).",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -1153,7 +1191,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Выйти на рабочий стол",
     [UI_GAME_EXIT_CONFIRM] = "Выйти на рабочий стол?\nПрогресс после последнего сохранения будет потерян.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Выйти на рабочий стол?",
-    [UI_GAME_EXIT_YES] = "Выйти",
+    [UI_GAME_EXIT_YES] = "Выйти", [UI_GAME_EXIT_NO] = "Отмена",
     [UI_MENU_EXIT_BUTTONS] = "Выход на рабочий стол в меню игры",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Показывает пункт «Выйти на рабочий стол» на вкладке "
         "«Система» меню паузы (над выходом на титульный экран) "
@@ -2014,7 +2052,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Sair para a área de trabalho",
     [UI_GAME_EXIT_CONFIRM] = "Sair para a área de trabalho?\nO progresso desde o último salvamento será perdido.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Sair para a área de trabalho?",
-    [UI_GAME_EXIT_YES] = "Sair",
+    [UI_GAME_EXIT_YES] = "Sair", [UI_GAME_EXIT_NO] = "Cancelar",
     [UI_MENU_EXIT_BUTTONS] = "Sair para a área de trabalho nos menus do jogo",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Mostra Sair para a área de trabalho na aba Sistema do menu de pausa (acima de Ir para a tela "
         "de título) e no fim do menu de título, onde um Switch 2 sem o pacote de melhoria mostra "
@@ -2883,7 +2921,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "退出到桌面",
     [UI_GAME_EXIT_CONFIRM] = "要退出到桌面吗？\n上次存档之后的进度将会丢失。",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "要退出到桌面吗？",
-    [UI_GAME_EXIT_YES] = "退出",
+    [UI_GAME_EXIT_YES] = "退出", [UI_GAME_EXIT_NO] = "取消",
     [UI_MENU_EXIT_BUTTONS] = "在游戏菜单中退出到桌面",
     [UI_MENU_EXIT_BUTTONS_DESC] = "在暂停菜单“系统”页（“返回标题画面”上方）和标题菜单底部显示“退出到桌面”，即未购买升级包的 "
         "Switch 2 显示 Nintendo Switch 2 Edition 的位置。先确认，再像“退出游戏”一样关闭游戏：上次存档之后的进度会丢失。仅限游戏版本 "
@@ -3557,7 +3595,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Zum Desktop",
     [UI_GAME_EXIT_CONFIRM] = "Zum Desktop beenden?\nFortschritt seit dem letzten Speichern geht verloren.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Zum Desktop beenden?",
-    [UI_GAME_EXIT_YES] = "Beenden",
+    [UI_GAME_EXIT_YES] = "Beenden", [UI_GAME_EXIT_NO] = "Abbrechen",
     [UI_MENU_EXIT_BUTTONS] = "Zum Desktop in den Spielmenüs",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Zeigt „Zum Desktop“ im Reiter „System“ des Pausenmenüs (über „Zum Titelbildschirm“) "
         "und unten im Titelmenü, wo eine Switch 2 ohne Upgrade-Paket Nintendo Switch 2 Edition zeigt. "
@@ -4538,7 +4576,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Quitter vers le bureau",
     [UI_GAME_EXIT_CONFIRM] = "Quitter vers le bureau ?\nLa progression depuis la dernière sauvegarde sera perdue.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Quitter vers le bureau ?",
-    [UI_GAME_EXIT_YES] = "Quitter",
+    [UI_GAME_EXIT_YES] = "Quitter", [UI_GAME_EXIT_NO] = "Annuler",
     [UI_MENU_EXIT_BUTTONS] = "Quitter vers le bureau dans les menus du jeu",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Affiche « Quitter vers le bureau » dans l'onglet Système du menu pause (au-dessus du retour "
         "à l'écran titre) et en bas du menu titre, là où une Switch 2 sans le pack d'amélioration "
@@ -5537,9 +5575,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Salir al escritorio",
     [UI_GAME_EXIT_CONFIRM] = "¿Salir al escritorio?\nSe perderá el progreso desde la última partida guardada.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "¿Salir al escritorio?",
-    [UI_GAME_EXIT_YES] = "Salir",
+    [UI_GAME_EXIT_YES] = "Salir al escritorio", [UI_GAME_EXIT_NO] = "Cancelar",
     [UI_MENU_EXIT_BUTTONS] = "Salir al escritorio en los menús del juego",
-    [UI_MENU_EXIT_BUTTONS_DESC] = "Muestra «Salir al escritorio» en la pestaña Sistema del menú de pausa (encima de la vuelta "
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Muestra «Salir al escritorio» en la pestaña Sistema del menú de pausa (debajo de la vuelta "
         "a la pantalla de título) y al final del menú de título, donde una Switch 2 sin el paquete "
         "de mejora muestra Nintendo Switch 2 Edition. Pregunta primero y luego cierra el juego como "
         "«Salir del juego»: se pierde el progreso desde la última partida guardada. Solo en la versión "
@@ -6067,6 +6105,44 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_LW_COPIED] = "Copiado",
     [UI_LW_CLOSE] = "Cerrar y salir del juego",
     [UI_LW_THOUSANDS] = ".",
+    [UI_MENU_FG_DT] = "Delta de tiempo de la generación de fotogramas",
+    [UI_MENU_FG_DT_DESC] = "Qué delta de tiempo se le dice a la generación de fotogramas (y al escalador FSR), con el que pondera su historial. Crudo: el intervalo medido entre preparaciones. EMA: una media exponencial de ese intervalo. Paso: el paso de simulación del juego, al que pertenecen los vectores de movimiento. Con hilos de grabación el intervalo medido carga su contención y puede dejar estelas; EMA y Paso son la comparación. Se lee al arrancar (fg_dt).",
+    [UI_MENU_FG_DT_RAW] = "Crudo", [UI_MENU_FG_DT_EMA] = "EMA", [UI_MENU_FG_DT_STEP] = "Paso de simulación",
+    [UI_MENU_FG_DRAWN] = "La imagen generada espera a",
+    [UI_MENU_FG_DRAWN_DESC] = "A qué envío espera la imagen generada antes de mostrarse. Este fotograma: el último envío del propio fotograma, capturado al encolar su presentación. El más nuevo: el envío más reciente cuando el hilo de presentación toma el trabajo, que ya puede ser trabajo posterior. Este fotograma solo puede acortar la espera; El más nuevo es el comportamiento anterior, para comparar. Sin efecto sin generación de fotogramas. Se lee al arrancar (fg_drawn).",
+    [UI_MENU_FG_DRAWN_JOB] = "Este fotograma", [UI_MENU_FG_DRAWN_ISSUED] = "El más nuevo",
+    [UI_MENU_FG_OBJECTS] = "Movimiento de objetos en la generación",
+    [UI_MENU_FG_OBJECTS_DESC] = "Los vectores de movimiento de la generación de fotogramas llevan el pase por objeto sobre el de la cámara: personajes y objetos en movimiento llevan su propio movimiento. Apagado: solo el movimiento de la cámara, y Link, a quien la cámara sigue, se ve doble en las imágenes generadas. Cuesta tiempo de grabación en el hilo de replay. Se lee al arrancar (fg_objects).",
+    [UI_MENU_RESHADE_DEPTH] = "Profundidad para ReShade",
+    [UI_MENU_RESHADE_DEPTH_DESC] = "Le da a ReShade un búfer de profundidad utilizable, para que sus efectos de profundidad funcionen. Solo Windows. Se lee al arrancar (reshade_depth).",
+    [UI_MENU_MOUSE_AIM_SCALE] = "Escala de sensibilidad al apuntar",
+    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplica la sensibilidad de la cámara con ratón al apuntar (arco, catalejo), sobre la sensibilidad de arriba. 1 la deja igual (mouse_aim_scale).",
+    [UI_MENU_PAD_BACKGROUND] = "Mando en segundo plano",
+    [UI_MENU_PAD_BACKGROUND_DESC] = "Si el mando sigue funcionando mientras la ventana del juego no es la activa. Automático sigue la plataforma. Se lee al arrancar (pad_background).",
+    [UI_MENU_REPLAY_CHUNKS] = "Chunks del replay",
+    [UI_MENU_REPLAY_CHUNKS_DESC] = "En cuántos chunks se parte un envío para los hilos de grabación. 0 elige según el número de hilos de grabación. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunks).",
+    [UI_MENU_REPLAY_CHUNK_DRAWS] = "Draws por chunk",
+    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "El máximo de draws que graba un chunk del replay antes de que empiece el siguiente. Chunks más pequeños equilibran mejor los hilos de grabación y cuestan más traspasos. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunk_draws).",
+    [UI_MENU_ONE_PER_CORE] = "Un hilo por núcleo físico",
+    [UI_MENU_ONE_PER_CORE_DESC] = "Mantiene el proceso en el primer procesador lógico de cada núcleo físico, para que los hilos ocupados dejen de compartir núcleo con un hilo hermano. Puede ayudar o perjudicar; solo aplica si la CPU tiene hiperhilos. A/B alterna con los bloques ab. Se lee al arrancar (one_per_core).",
+    [UI_MENU_AB] = "A/B",
+    [UI_MENU_KWORK] = "Atajos de los hilos del juego",
+    [UI_MENU_KWORK_DESC] = "Tres atajos en los hilos del juego con los mismos resultados y menos trabajo: los traspasos de bloqueo recorren solo los hilos que esperan el bloqueo, las funciones host se buscan por rango de direcciones y una marca de último uso sin cambios no se reescribe. A/B alterna con los bloques ab. Se lee al arrancar (kwork).",
+    [UI_MENU_MIRROR_LAZY] = "Copias perezosas de espejos",
+    [UI_MENU_MIRROR_LAZY_DESC] = "GPU discreta, modo de memoria espejo: copia solo los gránulos de 64 KiB de un espejo que el replay toca, cada uno en su primer uso, en vez del pool entero. Solo contar copia como Apagado y registra los gránulos que Encendido conservaría. Un lector que declare menos bytes de los que la GPU lee recibe VRAM vieja. Se lee al arrancar (mirror_lazy).",
+    [UI_MENU_MIRROR_LAZY_COUNT] = "Solo contar",
+    [UI_MENU_FX_TIMES] = "Tiempos GPU de efectos en el log",
+    [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, agua, SSR, god rays, SMAA, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).",
+    [UI_MENU_FG_TIMES] = "Tiempos de la generación en el log",
+    [UI_MENU_FG_TIMES_DESC] = "Cada 600 fotogramas generados una línea del log da los tiempos GPU de la generación de fotogramas y el tiempo de grabación. Apagado desactiva sus marcas de tiempo GPU. Se lee al arrancar (fg_times).",
+    [UI_MENU_FG_CACHE] = "Caché de vistas de la generación",
+    [UI_MENU_FG_CACHE_DESC] = "Cachea las vistas de imagen de la generación de fotogramas y omite escrituras de descriptores que repiten la anterior. Apagado es el interruptor de comparación y aislamiento; los contadores siguen contando en el log de tiempos de la generación. Se lee al arrancar (fg_cache).",
+    [UI_MENU_CORE_DIAG] = "Diagnóstico de espera de núcleos",
+    [UI_MENU_CORE_DIAG_DESC] = "Registra por qué los hilos del juego listos esperan un núcleo virtual y cuánto, con un histograma en el log. Activa seguimiento extra y escribe muchas líneas; los fotogramas van más lentos. Se lee al arrancar (core_diag).",
+    [UI_MENU_CONSOLE] = "Mantener la ventana de consola",
+    [UI_MENU_CONSOLE_DESC] = "Mantiene la ventana de consola de la partida y no muestra ventana de carga. Se lee al arrancar (console).",
+    [UI_MENU_MODS_REBUILD] = "Reconstruir mods al arrancar",
+    [UI_MENU_MODS_REBUILD_DESC] = "Automático reconstruye al arrancar un mod cuyo código aún no está construido. Apagado nunca inicia esa reconstrucción. Se lee al arrancar (mods_rebuild).",
 };
 
 // Italian
@@ -6519,7 +6595,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Esci al desktop",
     [UI_GAME_EXIT_CONFIRM] = "Uscire al desktop?\nI progressi dall'ultimo salvataggio andranno persi.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Uscire al desktop?",
-    [UI_GAME_EXIT_YES] = "Esci",
+    [UI_GAME_EXIT_YES] = "Esci", [UI_GAME_EXIT_NO] = "Annulla",
     [UI_MENU_EXIT_BUTTONS] = "Esci al desktop nei menu del gioco",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Mostra «Esci al desktop» nella scheda Sistema del menu di pausa (sopra il ritorno alla schermata "
         "del titolo) e in fondo al menu del titolo, dove una Switch 2 senza il pacchetto di aggiornamento "
@@ -7493,7 +7569,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Naar bureaublad",
     [UI_GAME_EXIT_CONFIRM] = "Afsluiten naar het bureaublad?\nVoortgang sinds de laatste keer opslaan gaat verloren.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Afsluiten naar het bureaublad?",
-    [UI_GAME_EXIT_YES] = "Afsluiten",
+    [UI_GAME_EXIT_YES] = "Afsluiten", [UI_GAME_EXIT_NO] = "Annuleren",
     [UI_MENU_EXIT_BUTTONS] = "Naar bureaublad in de menu's van het spel",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Toont 'Naar bureaublad' op het tabblad Systeem van het pauzemenu (boven de terugkeer naar "
         "het titelscherm) en onderaan het titelmenu, waar een Switch 2 zonder upgradepakket Nintendo "
@@ -8377,7 +8453,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "デスクトップに戻る",
     [UI_GAME_EXIT_CONFIRM] = "デスクトップに戻りますか？\n最後にセーブしてからの進行状況は失われます。",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "デスクトップに戻りますか？",
-    [UI_GAME_EXIT_YES] = "終了する",
+    [UI_GAME_EXIT_YES] = "終了する", [UI_GAME_EXIT_NO] = "キャンセル",
     [UI_MENU_EXIT_BUTTONS] = "ゲームのメニューからデスクトップに戻る",
     [UI_MENU_EXIT_BUTTONS_DESC] = "ポーズメニューのシステムタブ（タイトル画面に戻る項目の上）とタイトルメニューの一番下に「デスクトップに戻る」を表示します（アップグレードパック未購入の "
         "Switch 2 で Nintendo Switch 2 Edition が表示される場所）。確認してから「ゲームを終了」と同じようにゲームを閉じます。最後のセーブ以降の進行状況は失われます。ゲームバージョン "
@@ -9193,7 +9269,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "데스크톱으로 나가기",
     [UI_GAME_EXIT_CONFIRM] = "데스크톱으로 나가시겠습니까?\n마지막 저장 이후의 진행 상황은 사라집니다.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "데스크톱으로 나가시겠습니까?",
-    [UI_GAME_EXIT_YES] = "나가기",
+    [UI_GAME_EXIT_YES] = "나가기", [UI_GAME_EXIT_NO] = "취소",
     [UI_MENU_EXIT_BUTTONS] = "게임 메뉴에서 데스크톱으로 나가기",
     [UI_MENU_EXIT_BUTTONS_DESC] = "일시 정지 메뉴의 시스템 탭(타이틀 화면으로 돌아가기 위)과 타이틀 "
         "메뉴 맨 아래에 '데스크톱으로 나가기'를 표시합니다(업그레이드 팩이 "
@@ -9991,7 +10067,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT] = "Thoát ra màn hình nền",
     [UI_GAME_EXIT_CONFIRM] = "Thoát ra màn hình nền?\nTiến trình từ lần lưu cuối sẽ bị mất.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Thoát ra màn hình nền?",
-    [UI_GAME_EXIT_YES] = "Thoát",
+    [UI_GAME_EXIT_YES] = "Thoát", [UI_GAME_EXIT_NO] = "Hủy",
     [UI_MENU_EXIT_BUTTONS] = "Thoát ra màn hình nền trong menu của game",
     [UI_MENU_EXIT_BUTTONS_DESC] = "Hiện mục Thoát ra màn hình nền trong thẻ Hệ thống của menu tạm dừng (trên "
         "mục về màn hình tiêu đề) và ở cuối menu tiêu đề, nơi Switch 2 chưa có "
@@ -10341,17 +10417,17 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
 };
 
 // The rows with the software keyboard's texts and the game's own menus' (exit_buttons.c) only
-#define SWKBD_ONLY(name, exit, confirm, confirm_title, yes, closing, ...) \
+#define SWKBD_ONLY(name, exit, confirm, confirm_title, yes, no, closing, ...) \
     static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__), [UI_GAME_EXIT] = exit, \
                                                     [UI_GAME_EXIT_CONFIRM] = confirm, \
                                                     [UI_GAME_EXIT_CONFIRM_TITLE] = confirm_title, \
-                                                    [UI_GAME_EXIT_YES] = yes, [UI_GAME_EXIT_CLOSING] = closing}
+                                                    [UI_GAME_EXIT_YES] = yes, [UI_GAME_EXIT_NO] = no, [UI_GAME_EXIT_CLOSING] = closing}
 SWKBD_ONLY(text_pt, "Sair para o ambiente de trabalho",
            "Sair para o ambiente de trabalho?\nO progresso desde a última gravação será perdido.",
-           "Sair para o ambiente de trabalho?", "Sair", "A fechar o jogo...",
+           "Sair para o ambiente de trabalho?", "Sair", "Cancelar", "A fechar o jogo...",
            "Inserir texto",
            "Introduz um nome", "Cavalo", "OK", "Cancelar", "Comando: A = OK, B = Cancelar");
-SWKBD_ONLY(text_zh_hant, "退出至桌面", "要退出至桌面嗎？\n上次存檔之後的進度將會遺失。", "要退出至桌面嗎？", "退出",
+SWKBD_ONLY(text_zh_hant, "退出至桌面", "要退出至桌面嗎？\n上次存檔之後的進度將會遺失。", "要退出至桌面嗎？", "退出", "取消",
            "正在關閉遊戲…",
            "文字輸入", "請輸入名字", "馬兒", "確定", "取消", "手把：A 確定，B 取消");
 
