@@ -337,6 +337,22 @@
 # color_contrast = 100
 # color_saturation = 100
 # color_gamma = 1
+# Grade sliders on top of the profile, all live and all defaulting to the picture unchanged: CAS sharpening
+# (0 to 100 %), exposure (-200 to 200 hundredths of a stop), highlights and shadows (-100 to 100), hue
+# (-30 to 30 degrees). Auto exposure steers exposure from a GPU histogram; speed 1 to 100, compensation
+# -100 to 100 hundredths of a stop. Three grade slots hold a saved grade each (written by the menu).
+# color_cas = 0
+# color_exposure = 0
+# color_highlights = 0
+# color_shadows = 0
+# color_hue = 0
+# color_auto_exposure = 0
+# color_auto_exposure_speed = 50
+# color_auto_exposure_comp = 0
+# color_grade_slot = 1
+# color_grade_slot1 = 
+# color_grade_slot2 = 
+# color_grade_slot3 = 
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.

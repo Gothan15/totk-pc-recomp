@@ -1,0 +1,21 @@
+#version 450
+// Luma histogram for the auto exposure (runtime/vk_color.c): every fourth pixel of the crop rectangle votes
+// into one of 64 log-spaced luma bins in a storage buffer the host reads back a few frames later. The host
+// clears the buffer before each dispatch, so the counts are this frame's alone. Bins cover luma 2^-8..1;
+// bin k holds luma in [2^(-8 + k/8), 2^(-8 + (k+1)/8)).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, std430) buffer Hist { uint bins[64]; };
+layout(push_constant) uniform P {
+    ivec2 offset;   // the crop rectangle's corner in src
+    ivec2 size;     // its size; this dispatch covers it at quarter rate
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy) * 4;
+    if (any(greaterThanEqual(p, pc.size))) return;
+    vec3 c = texelFetch(src, p + pc.offset, 0).rgb;
+    float luma = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1.0 / 256.0);
+    int bin = clamp(int((log2(luma) + 8.0) * 8.0), 0, 63);
+    atomicAdd(bins[bin], 1u);
+}

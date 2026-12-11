@@ -925,6 +925,53 @@ static void rows_color(void) {
     moved |= opt_slider("TOTK_COLOR_SATURATION", UI_MENU_COLOR_SATURATION, 50, 200, UI_MENU_COLOR_SATURATION_DESC, 5,
                         "%.0f %%");
     moved |= opt_slider("TOTK_COLOR_GAMMA", UI_MENU_COLOR_GAMMA, 0.8f, 1.2f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
+    moved |= opt_slider("TOTK_COLOR_EXPOSURE", UI_MENU_COLOR_EXPOSURE, -200, 200, UI_MENU_COLOR_EXPOSURE_DESC, 5,
+                        "%+.0f");
+    moved |= opt_slider("TOTK_COLOR_HIGHLIGHTS", UI_MENU_COLOR_HIGHLIGHTS, -100, 100, UI_MENU_COLOR_HIGHLIGHTS_DESC,
+                        5, "%+.0f");
+    moved |= opt_slider("TOTK_COLOR_SHADOWS", UI_MENU_COLOR_SHADOWS, -100, 100, UI_MENU_COLOR_SHADOWS_DESC, 5,
+                        "%+.0f");
+    moved |= opt_slider("TOTK_COLOR_HUE", UI_MENU_COLOR_HUE, -30, 30, UI_MENU_COLOR_HUE_DESC, 1, "%+.0f\u00b0");
+    moved |= opt_slider("TOTK_COLOR_CAS", UI_MENU_COLOR_CAS, 0, 100, UI_MENU_COLOR_CAS_DESC, 5, "%.0f %%");
+    opt_toggle("TOTK_COLOR_AUTO_EXPOSURE", UI_MENU_COLOR_AUTO_EXP, UI_MENU_COLOR_AUTO_EXP_DESC);
+    if (cfg_bool("TOTK_COLOR_AUTO_EXPOSURE")) {
+        opt_slider("TOTK_COLOR_AUTO_EXPOSURE_SPEED", UI_MENU_COLOR_AUTO_SPEED, 1, 100, UI_MENU_COLOR_AUTO_SPEED_DESC,
+                   5, "%.0f");
+        opt_slider("TOTK_COLOR_AUTO_EXPOSURE_COMP", UI_MENU_COLOR_AUTO_COMP, -100, 100, UI_MENU_COLOR_AUTO_COMP_DESC,
+                   5, "%+.0f");
+    }
+    // three saved grades in totk.ini: the profile and every value above, comma-separated in this order
+    static const char *const slot_keys[] = {"TOTK_COLOR_GRADE_SLOT1", "TOTK_COLOR_GRADE_SLOT2",
+                                            "TOTK_COLOR_GRADE_SLOT3"};
+    static const char *const grade_keys[] = {
+        "TOTK_COLOR_PRESET",   "TOTK_COLOR_BRIGHTNESS", "TOTK_COLOR_CONTRAST", "TOTK_COLOR_SATURATION",
+        "TOTK_COLOR_GAMMA",    "TOTK_COLOR_EXPOSURE",   "TOTK_COLOR_HIGHLIGHTS", "TOTK_COLOR_SHADOWS",
+        "TOTK_COLOR_HUE",      "TOTK_COLOR_CAS",        "TOTK_COLOR_AUTO_EXPOSURE",
+        "TOTK_COLOR_AUTO_EXPOSURE_SPEED", "TOTK_COLOR_AUTO_EXPOSURE_COMP"};
+    static const char *const slot_vals[] = {"1", "2", "3"};
+    static const char *const slot_names[] = {"1", "2", "3"};
+    opt_choice_list("TOTK_COLOR_GRADE_SLOT", UI_MENU_COLOR_SLOT, slot_vals, slot_names, 3, UI_MENU_COLOR_SLOT_DESC);
+    int slot = atoi(cfg_value("TOTK_COLOR_GRADE_SLOT")) - 1;
+    if (slot < 0 || slot > 2) slot = 0;
+    if (opt_button("##color_slot_save", UI_MENU_COLOR_SLOT_SAVE, UI_MENU_COLOR_SLOT_SAVE_DESC)) {
+        char buf[512];
+        int n = 0;
+        for (const char *k : grade_keys)
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "%s%s", n ? "," : "", cfg_value(k));
+        cfg_set(slot_keys[slot], buf);
+        cfg_save();
+    }
+    if (opt_button("##color_slot_load", UI_MENU_COLOR_SLOT_LOAD, UI_MENU_COLOR_SLOT_LOAD_DESC)) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "%s", cfg_value(slot_keys[slot]));
+        char *save = nullptr, *tok = strtok_r(buf, ",", &save);
+        for (const char *k : grade_keys) {
+            if (!tok) break;
+            cfg_set(k, tok);
+            tok = strtok_r(nullptr, ",", &save);
+        }
+        cfg_save();
+    }
     if (moved && strcmp(cfg_value("TOTK_COLOR_PRESET"), "custom")) {
         cfg_set("TOTK_COLOR_PRESET", "custom");
         cfg_save();
