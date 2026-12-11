@@ -454,6 +454,7 @@ static const char *const known[] = {
     "WALK_SCALE",
     "WATER_PHYSICS",
     "WATER_REFLECTIONS",
+    "WATER_SURFACE",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FENCE_LIMIT",
@@ -541,6 +542,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"RESHADE_DEPTH", "display"},
     {"WATER_PHYSICS", "display"},
     {"WATER_REFLECTIONS", "display"},
+    {"WATER_SURFACE", "display"},
     {"GOD_RAYS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
@@ -780,6 +782,7 @@ static const CfgMeta metas[] = {
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
+    {"WATER_SURFACE", "natural", "off|natural|realistic", LIVE},   // vk_water.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},

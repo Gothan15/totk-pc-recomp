@@ -98,9 +98,9 @@ static void advance(Field *f) {
         int edge=x<NW-1-x?x:NW-1-x;
         if(z<edge) edge=z;
         if(NW-1-z<edge) edge=NW-1-z;
-        float damping=.984f-(edge<5 ? .028f*(5-edge) : 0);
+        float damping=.992f-(edge<5 ? .028f*(5-edge) : 0);   // waves live ~1.5 s: at .984 they died before they read
         f->v[i]=damping*(f->v[i]+DT*acceleration*sum);
-        f->future[i]=limit(.998f*h+DT*f->v[i],-f->max_height,f->max_height);
+        f->future[i]=limit(.999f*h+DT*f->v[i],-f->max_height,f->max_height);
     }
     memcpy(f->h,f->future,sizeof f->h);
 }
@@ -244,8 +244,8 @@ int water_observe(WaterContact c,int64_t us) {
     // A first clip can already be deeply immersed. Only verified downward motion
     // turns a new wet contact into a landing. Stationary streamed bodies stay at rest.
     if(c.wet_volume<=0.f) b->entry_until=us+140000;
-    else if(us<=b->entry_until && isfinite(c.entry_speed) && c.entry_speed>=1.5f &&
-            (!isfinite(c.top) || c.top>=c.level-.25f)) {
+    else if(us<=b->entry_until && isfinite(c.entry_speed) && c.entry_speed>=1.2f &&
+            (!isfinite(c.top) || c.top>=c.level-.60f)) {   // a dropped object is often first seen already awash
         WaterVec hit={x,c.level,z};
         entry=impact_locked(c.source,c.body,hit,c.entry_speed,c.total_volume,us);
         b->entry_until=-1;
@@ -280,10 +280,10 @@ int water_observe(WaterContact c,int64_t us) {
             // Only part of a moving hull's displacement goes into surface waves.
             float seconds=(us-b->moved)*1.e-6f;
             float speed=seconds>0 ? travel/seconds : 0;
-            float coupling=.105f+.096f*limit((speed-.25f)/1.65f,0.f,1.f);
+            float coupling=.22f+.18f*limit((speed-.25f)/1.65f,0.f,1.f);   // at .11 a hull's wake was centimetres and invisible
             float transported=coupling*fminf(oldp.volume,p.volume);
-            deposit(c.source,&oldp,-transported+.11f*fminf(change,0),0,0,us);
-            deposit(c.source,&p,transported+.11f*fmaxf(change,0),0,0,us);
+            deposit(c.source,&oldp,-transported+.30f*fminf(change,0),0,0,us);
+            deposit(c.source,&p,transported+.30f*fmaxf(change,0),0,0,us);
         }
     }
     if(moving) {b->prev=p;b->moved=us;}
@@ -334,11 +334,11 @@ static int impact_locked(uint64_t source,uint64_t body,WaterVec pos,float speed,
             float impulse=fminf(.30f, .0080f*speed*sqrtf(fmaxf(1.f,radius)))*radius*radius;
             Footprint p={pos.x,pos.z,pos.y,0,radius,radius,1,0};
             if(hull) {
-                impulse=fminf(.43f,.035f*speed)*radius*radius;
+                impulse=fminf(.65f,.060f*speed)*radius*radius;
                 p.minor=p.major=radius*1.14f;
                 f->max_height=fmaxf(f->max_height,limit(.08f+.024f*speed,WATER_LIMIT,WATER_MAX_HEIGHT));
             }
-            float kick=hull ? 4.5f : 0.f;
+            float kick=hull ? 6.0f : 0.f;
             deposit(source,&p,-impulse,0,kick,us);
             p.minor=p.major=radius*(hull ? 1.75f : 2.15f);
             deposit(source,&p,impulse,hull,kick,us);

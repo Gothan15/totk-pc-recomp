@@ -44,6 +44,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT_DESC] = "Sprinting and dash jumps use no stamina. Climbing, swimming and gliding keep their normal costs.",
     [UI_MENU_WATER_PHYSICS] = "Interactive water",
     [UI_MENU_WATER_PHYSICS_DESC] = "Characters, objects and projectiles make waves on ordinary water. The waves displace the surface and change the buoyancy of floating objects. Experimental on 1.4.3.",
+    [UI_MENU_WATER_SURFACE] = "Water surface",
+    [UI_MENU_WATER_SURFACE_DESC] = "A physical water surface over the native colour: detail waves, Fresnel sky reflection, refraction, sun glitter and shore foam. Natural keeps it restrained, Realistic adds detail and stronger glitter. Off restores the native look. The interactive-water waves feed into it.",
+    [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
+    [UI_MENU_WATER_SURFACE_REALISTIC] = "Realistic",
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
     // The SDL text entry draws with SDL's ASCII debug font, so these three exist in English only (the other rows fall
     // back to it).
@@ -5167,6 +5171,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT_DESC] = "Esprintar y saltar en carrera no gasta aguante. Trepar, nadar y planear mantienen su coste.",
     [UI_MENU_WATER_PHYSICS] = "Agua física",
     [UI_MENU_WATER_PHYSICS_DESC] = "Los personajes, los objetos y los proyectiles generan olas en el agua normal. Las olas deforman la superficie y hacen subir y bajar los objetos que flotan. Experimental en 1.4.3.",
+    [UI_MENU_WATER_SURFACE] = "Superficie del agua",
+    [UI_MENU_WATER_SURFACE_DESC] = "Una superficie de agua física sobre el color nativo: olas de detalle, reflejo del cielo por Fresnel, refracción, brillo del sol y espuma en las orillas. Natural lo mantiene contenido, Realista añade detalle y más brillo. Apagado restaura el aspecto nativo. Las olas del agua física se integran en ella.",
+    [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
+    [UI_MENU_WATER_SURFACE_REALISTIC] = "Realista",
     SWKBD("Introducir texto", "Introduce un nombre", "Caballo", "Aceptar", "Cancelar", "Mando: A = Aceptar, B = Cancelar"),
 
     [UI_MENU_TITLE] = "Ajustes",
