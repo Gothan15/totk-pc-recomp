@@ -526,7 +526,8 @@ static uint64_t frame_now(void) {
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int waves = vk_water_wanted();
     int ssr = vk_ssr_wanted();
-    if (!waves && !ssr && !vk_godrays_wanted() && !vk_reshade_depth_on() && !C.strength &&
+    int clima = vk_clima_wanted();
+    if (!waves && !ssr && !clima && !vk_godrays_wanted() && !vk_reshade_depth_on() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
         return 0;
@@ -570,7 +571,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
             return 0;
         }
-        if ((C.strength || vk_godrays_wanted()) && is_lighting(ex)) {
+        if ((C.strength || vk_godrays_wanted() || clima) && is_lighting(ex)) {
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
         }
@@ -605,7 +606,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !waves && !ssr && !vk_godrays_wanted())
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !waves && !ssr && !clima && !vk_godrays_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -622,7 +623,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
                             0, 0, ao_strength, ex->ao.radius}};
-    if (waves) {
+    if (waves || clima) {
         // Rows 0..2 are the same rigid view transform vk_fg_camera reads. Snapshot its
         // inverse here: a replay worker must not reconstruct waves from a later camera.
         for (int i = 0; i < 3; i++) {
@@ -732,6 +733,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
 }
 
 void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
+    vk_clima_exec(ex, j);   // the weather probe reads the scene before any effect composes over it
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
     vk_water_exec(ex, j);
