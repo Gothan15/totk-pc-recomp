@@ -207,6 +207,11 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
+// vk_particles.c: ambient particles (TOTK_AMBIENT_PARTICLES), recorded from vk_contact_exec after the god rays.
+// vk_particles_frame reads the settings at each present; vk_particles_wanted: on, with density, and runnable.
+void vk_particles_frame(void);
+int vk_particles_wanted(void);
+void vk_particles_release(void);   // before the device goes away
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

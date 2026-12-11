@@ -40,6 +40,9 @@ static const char *const known[] = {
     "ABILITY_GUARD",
     "AB_ORDER",
     "ADDR_REPORT",
+    "AMBIENT_DENSITY",
+    "AMBIENT_PARTICLES",
+    "AMBIENT_WEATHER",
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
@@ -544,6 +547,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"WATER_REFLECTIONS", "display"},
     {"WATER_SURFACE", "display"},
     {"GOD_RAYS", "display"},
+    {"AMBIENT_PARTICLES", "display"},
+    {"AMBIENT_DENSITY", "display"},
+    {"AMBIENT_WEATHER", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
@@ -773,6 +779,9 @@ static const CfgMeta metas[] = {
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
+    {"AMBIENT_PARTICLES", "light", "off|light|strong", LIVE},   // vk_particles.c
+    {"AMBIENT_DENSITY", "100", "0..200", LIVE},
+    {"AMBIENT_WEATHER", "auto", "auto|rain|snow|ash|off", LIVE},
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},

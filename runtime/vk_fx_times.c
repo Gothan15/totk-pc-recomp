@@ -25,7 +25,7 @@
 #define HARVEST_MAX 64                 // pairs read back per begin, at most
 
 static const char *const fx_names[VK_FX_N] = {"ao/contacto", "agua",    "ssr",        "godrays",
-                                              "smaa",        "color real", "color generado"};
+                                              "particulas",  "smaa",    "color real", "color generado"};
 
 enum { ST_UNKNOWN, ST_OFF, ST_ON, ST_UNAVAILABLE };
 enum { SLOT_FREE, SLOT_RECORDING, SLOT_PENDING };
@@ -100,7 +100,7 @@ static int fx_init_locked(VkCtx *c) {
     fx_ms_per_tick = (double)period / 1e6;
     fx_mask = bits >= 64 ? ~0ull : (1ull << bits) - 1;
     __atomic_store_n(&fx_state, ST_ON, __ATOMIC_RELEASE);
-    rt_log("fx times: GPU timestamps on for ao/contacto, agua, ssr, godrays, smaa and the present colour pass "
+    rt_log("fx times: GPU timestamps on for ao/contacto, agua, ssr, godrays, particulas, smaa and the present colour pass "
            "(TOTK_FX_TIMES=1); a summary every ~10 s");
     return 1;
 }
