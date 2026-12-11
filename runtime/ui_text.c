@@ -49,6 +49,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
     [UI_MENU_WATER_SURFACE_REALISTIC] = "Realistic",
     [UI_MENU_WATER_SURFACE_SHADER] = "Shader",
+    [UI_MENU_WET_SURFACES] = "Superficies mojadas",
+    [UI_MENU_WET_SURFACES_DESC] = "Suelo empapado por la lluvia: las caras hacia arriba se oscurecen y toman brillo de cielo, las gotitas se forman en roca y piedra, y las zonas planas se vuelven charcos con reflejo ondulado. La lluvia se infiere del cielo gris y del sol tapado, las superficies se empapan en unos veinte segundos y se secan en un minuto, y cuevas e interiores quedan secos. Fuerte profundiza el oscurecimiento, el brillo y los charcos.\nRendimiento: unos 0,3-0,8 ms de GPU mientras llueve, menos en seco; Apagado no cuesta nada.",
+    [UI_MENU_WET_SURFACES_NATURAL] = "Natural",
+    [UI_MENU_WET_SURFACES_STRONG] = "Fuerte",
+    [UI_MENU_WET_SURFACES] = "Wet surfaces",
+    [UI_MENU_WET_SURFACES_DESC] = "Rain-soaked ground: upward faces darken and take a sky sheen, droplets bead on rock and stone, and flat patches become puddles with a rippled reflection. The rain is inferred from the grey sky and the sun's dimming, surfaces soak over about twenty seconds and dry over about a minute, and caves and interiors stay dry. Strong deepens the darkening, the sheen and the puddles.\nPerformance: about 0.3-0.8 ms of GPU while it rains, less when dry; Off is free.",
+    [UI_MENU_WET_SURFACES_NATURAL] = "Natural",
+    [UI_MENU_WET_SURFACES_STRONG] = "Strong",
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
     // The SDL text entry draws with SDL's ASCII debug font, so these three exist in English only (the other rows fall
     // back to it).
