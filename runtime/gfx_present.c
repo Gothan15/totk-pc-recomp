@@ -1439,6 +1439,7 @@ void gfx_window_release_vk(void) {
         vk_gi_release();
         vk_wet_release();
         vk_grass_far_release();
+        vk_shadow_far_release();
         vk_particles_release();
         vk_dof_release();
         vk_clima_release();

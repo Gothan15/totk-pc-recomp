@@ -1,0 +1,105 @@
+#version 450
+// Far shadows, cheap level (runtime/vk_shadow_far.c): screen-space sun occlusion marched on the linear
+// depth at half resolution, beyond where the game's cascades give useful detail. Stretching the vanilla
+// cascades (shadow_range) costs frames because the guest re-draws every caster into a bigger map; this
+// pass draws nothing: for each half-resolution pixel past the fade band it walks the view-space ray
+// toward the sun and asks whether the depth already on screen blocks it. It only darkens where the
+// game's own sun visibility says sunlit, so it extends the vanilla shadow instead of doubling it, and
+// it fades in across the band where the far cascade turns coarse. What it cannot do: casters off
+// screen or behind the camera cast nothing here, so a tree just out of frame leaves no shadow until it
+// enters; that is the price of the cheap level, and the caster census in the same file decides whether
+// a real far cascade is worth building next. Caves fade out by the enclosure cube, as the other host
+// effects do, and the menu gate keeps it off the title and menus.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D lin_depth;  // the game's linear depth: (z - near) / (far - near)
+layout(binding = 1) uniform sampler2D sun_vis;    // half-resolution lighting target, alpha: sun visibility
+layout(binding = 2) uniform sampler2D class_tex;  // G-buffer target 0: object classes
+layout(binding = 3) uniform sampler2D up_face;    // the game's enclosure cube, upward face (layer 2)
+layout(binding = 4, r16f) uniform writeonly image2D occ;  // half-resolution occlusion, 0 sunlit to 1 shadowed
+
+layout(push_constant) uniform Params {
+    vec4 proj;  // projection x scale, y scale, far plane, near plane
+    vec4 size;  // scene width, height, level (1 soft, 2 strong), enclosure bound (0/1)
+    vec4 sun;   // direction toward the sun in view space (xyz), strength
+    vec4 band;  // fade in from, fade in to (metres), march reach (metres), sun visibility bound (0/1)
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+
+vec3 view_at(vec2 px, float z) {
+    vec2 ndc = px / pc.size.xy * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+void main() {
+    ivec2 hp = ivec2(gl_GlobalInvocationID.xy);          // half-resolution pixel
+    ivec2 sp = hp * 2 + 1;                               // its scene pixel
+    if (sp.x >= int(pc.size.x) || sp.y >= int(pc.size.y)) return;
+    float d = texelFetch(lin_depth, sp, 0).r;
+    vec3 cls = texelFetch(class_tex, sp, 0).rgb;
+    // Sky, water, characters and the gloom receive no far shadow (the wet pass's exclusions).
+    if (d <= 0.0 || d >= 0.999 || cls.g > 0.3 || cls.b > 0.3 || abs(cls.r - 0.2) < 0.035) {
+        imageStore(occ, hp, vec4(0.0));
+        return;
+    }
+    float z = metres(d);
+    float band = smoothstep(pc.band.x, pc.band.y, z);
+    // Only where the game says sunlit: where its cascades already shadow, we add nothing.
+    float vis = pc.band.w > 0.5 ? texelFetch(sun_vis, hp, 0).a : 1.0;
+    float sunlit = smoothstep(0.45, 0.9, vis);
+    if (band * sunlit <= 0.003) {
+        imageStore(occ, hp, vec4(0.0));
+        return;
+    }
+    float covered = 0.0;
+    if (pc.size.w > 0.5) {
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+        covered /= 16.0;
+    }
+    float gate = band * sunlit * (1.0 - smoothstep(0.25, 0.5, covered));
+    if (gate <= 0.003) {
+        imageStore(occ, hp, vec4(0.0));
+        return;
+    }
+    vec2 fp = vec2(sp) + 0.5;
+    vec3 p = view_at(fp, z);
+    // Depth normal, to lift the ray off the surface it starts on (acne on slopes otherwise).
+    vec3 pl = view_at(fp - vec2(2.0, 0.0), metres(texelFetch(lin_depth, sp - ivec2(2, 0), 0).r));
+    vec3 pu = view_at(fp - vec2(0.0, 2.0), metres(texelFetch(lin_depth, sp - ivec2(0, 2), 0).r));
+    vec3 n = normalize(cross(p - pu, p - pl));
+    if (dot(n, -p) < 0.0) n = -n;
+    // A surface facing away from the sun is already in its own shade; the march would only double it.
+    float facing = smoothstep(-0.05, 0.25, dot(n, pc.sun.xyz));
+    if (facing <= 0.003) {
+        imageStore(occ, hp, vec4(0.0));
+        return;
+    }
+    vec3 origin = p + n * (0.6 + z * 0.008);
+    float shadow = 0.0;
+    float t = 2.0;
+    // Exponential steps: fine near the receiver, coarse far along the ray, about pc.band.z metres of
+    // reach in 24 taps. A sample blocks when the surface on screen sits in front of the ray point by
+    // more than the bias and by less than a thickness that grows with t, so the ground far below the
+    // ray does not shadow everything above it.
+    for (int i = 0; i < 24; i++) {
+        vec3 q = origin + pc.sun.xyz * t;
+        if (q.z > -1.0) break;
+        vec2 uv = vec2(q.x * pc.proj.x / -q.z, -q.y * pc.proj.y / -q.z) * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.001))) || any(greaterThan(uv, vec2(0.999)))) break;
+        ivec2 tp = ivec2(uv * pc.size.xy);
+        float zd = metres(texelFetch(lin_depth, tp, 0).r);
+        float gap = -q.z - zd;
+        float bias = 0.8 + t * 0.03 + z * 0.004;
+        float thick = 18.0 + t * 0.9;
+        float hit = smoothstep(bias, bias + 2.0 + t * 0.05, gap) * (1.0 - smoothstep(thick, thick * 1.6, gap));
+        // Near blockers shadow harder than far ones: the penumbra of a distant caster is wide and pale.
+        shadow = max(shadow, hit * (1.0 - 0.45 * t / pc.band.z));
+        if (shadow > 0.97) break;
+        t *= 1.32;
+        if (t > pc.band.z) break;
+    }
+    imageStore(occ, hp, vec4(clamp(shadow, 0.0, 1.0) * gate * facing, 0.0, 0.0, 0.0));
+}

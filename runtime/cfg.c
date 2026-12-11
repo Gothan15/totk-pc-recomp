@@ -407,6 +407,7 @@ static const char *const known[] = {
     "SHADER_MEMO",
     "SHADOW",
     "SHADOW_DEFER",
+    "SHADOW_FAR",
     "SHADOW_RANGE",
     "SHADOW_RES",
     "SHADOW_SCALE",
@@ -582,6 +583,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
+    {"SHADOW_FAR", "display"},
     {"GRASS_RANGE", "display"},
     {"GRASS_BLADE_RANGE", "display"},
     {"GRASS_FAR", "display"},
@@ -847,6 +849,7 @@ static const CfgMeta metas[] = {
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"GRASS_BLADE_RANGE", "auto", "auto|50|100|150|200|300|400", RESTART},
     {"GRASS_FAR", "off", "off|carpet|deep", LIVE},   // vk_grass_far.c: far-grass carpet beyond the blade rings
+    {"SHADOW_FAR", "soft", "off|soft|strong", LIVE},   // vk_shadow_far.c: screen-space far sun shadows
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
