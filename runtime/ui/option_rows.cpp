@@ -231,7 +231,8 @@ static int row_text(const char *key, const char *label, const char *desc, const 
         dl->AddRectFilled(ImVec2(p.x, p.y + 6 * g_scale), ImVec2(p.x + 3 * g_scale, p.y + h - 6 * g_scale), kSteel,
                           1.5f * g_scale);
     float ty = p.y + fs * 0.34f, ny = p.y + fs * 1.48f;   // the label line and the note line under it
-    float right = p.x + w - pad;                         // the value's right edge
+    // the value's right edge; a slider row keeps a wider margin, so its value and track do not hug the edge
+    float right = p.x + w - pad - (v.frac >= 0 ? 22 * g_scale : 0);
     float value_left = right;
     if (v.arrows && v.value[0]) {   // < value >, drawn (the font has no arrow glyphs); a click on one steps
         float aw = fs * 0.42f, gap = fs * 0.55f, cy = ty + fs * 0.52f;
@@ -298,8 +299,9 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     // the label, clipped before the value
     ImVec4 clip(p.x, p.y, value_left - fs * 0.6f, p.y + h);
     dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? kGrey : kFg, label, NULL, 0, &clip);
-    if (v.frac >= 0) {   // a slider's track under the label, filled to its share
-        float tx0 = p.x + pad, tx1 = value_left - fs * 0.6f, tyy = ny + small * 0.55f;
+    if (v.frac >= 0) {   // a slider's track under the label, filled to its share; it ends at a fixed value
+                         // column, so every slider's track has the same width whatever its value reads
+        float tx0 = p.x + pad, tx1 = fminf(right - fs * 4.2f, value_left - fs * 0.8f), tyy = ny + small * 0.55f;
         if (tx1 > tx0 + 20 * g_scale) {
             dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx1, tyy + 4 * g_scale), kBorder, 2 * g_scale);
             dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx0 + (tx1 - tx0) * v.frac, tyy + 4 * g_scale),
