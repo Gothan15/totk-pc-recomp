@@ -64,10 +64,10 @@ static void wave_done(void *opaque) {
         water_shores(f->ids,f->map->shores);
     __atomic_store_n(&f->busy,0,__ATOMIC_RELEASE);
 }
-// The realistic surface quality: 0 the native look, 1 natural, 2 realistic (TOTK_WATER_SURFACE).
+// The surface quality: 0 native, 1 natural, 2 realistic, 3 shader pack (TOTK_WATER_SURFACE).
 static int water_quality(void) {
     const char *v = cfg_value("TOTK_WATER_SURFACE");
-    return !strcmp(v, "realistic") ? 2 : !strcmp(v, "off") ? 0 : 1;
+    return !strcmp(v, "shader") ? 3 : !strcmp(v, "realistic") ? 2 : !strcmp(v, "off") ? 0 : 1;
 }
 
 static struct WaveFrame *wave_frame(const VkExecJob *j,int64_t t,int force) {
