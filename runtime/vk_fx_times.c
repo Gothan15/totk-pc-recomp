@@ -25,7 +25,7 @@
 #define HARVEST_MAX 64                 // pairs read back per begin, at most
 
 static const char *const fx_names[VK_FX_N] = {"ao/contacto", "agua",    "ssr",        "godrays",
-                                              "smaa",        "color real", "color generado"};
+                                              "niebla",      "smaa",    "color real", "color generado"};
 
 enum { ST_UNKNOWN, ST_OFF, ST_ON, ST_UNAVAILABLE };
 enum { SLOT_FREE, SLOT_RECORDING, SLOT_PENDING };

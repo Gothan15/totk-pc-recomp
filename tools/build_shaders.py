@@ -27,6 +27,8 @@ VARIANTS = {'contact_shadow': {
     'ssr_scene': ('SCENE_DST=1',),          # the scene colour written in place instead of a work image
 }, 'godrays_blend': {
     'godrays_blend_scene': ('SCENE_DST=1',),
+}, 'vol_fog_blend': {
+    'vol_fog_blend_scene': ('SCENE_DST=1',),
 }, 'water_surface': {
     'water_surface_scene': ('SCENE_DST=1',),
 }}

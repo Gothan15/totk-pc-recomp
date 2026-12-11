@@ -397,6 +397,11 @@
 # by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
 # fog is untouched. Changes while the game runs take effect at once.
 # god_rays = off
+# Volumetric fog of our own replacing the game's: vanilla (the native fog), light or strong. The native
+# distance fog, height fog and volume mask are turned off in the open-world palettes and our fog takes
+# their place, pooling in low ground, drifting, tinted by the sky, lit toward the sun and covering the
+# horizon. Caves keep their authored fog. Read at start, because the palettes load once.
+# vol_fog = vanilla
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

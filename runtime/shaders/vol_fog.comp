@@ -1,0 +1,108 @@
+#version 450
+// Volumetric fog of our own (runtime/vk_fog.c), the half-resolution pass: the fog the scene pixel sits behind,
+// as an in-scatter colour and a factor, for vol_fog_blend.comp to mix over the lit scene. It replaces the
+// game's own fog (the palette patch in vk_fog.c turns the native distance fog, Y-fog and volume mask off in
+// the open world), so it must also do the native fog's quiet job: hiding the horizon where geometry stops.
+// Density grows with distance and toward low ground, drifts with a cheap 3D value noise in world space, is
+// tinted by the sky colour the scene itself shows at the far plane, and is lit toward the sun with a
+// Henyey-Greenstein phase scaled by the game's sun visibility, so the air brightens around the light and
+// stays dark in shadow and underground. The enclosure cube's up face fades it out under rock, where the
+// cave palettes keep their own fog.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D scene;      // the lit scene colour: the sky tint is read from it
+layout(binding = 1) uniform sampler2D lin_depth;  // the game's linear depth: (z - near) / (far - near), 1 at the sky
+layout(binding = 2) uniform sampler2D sun_vis;    // half-resolution lighting: alpha is the sun's visibility
+layout(binding = 3) uniform sampler2D up_face;    // the game's enclosure cube, upward face (layer 2 as a 2D view)
+layout(binding = 4, rgba16f) uniform writeonly image2D fog;   // rgb in-scatter, a fog factor
+
+layout(push_constant) uniform Params {
+    vec4 proj;    // projection x scale, y scale, far plane, near plane (0: depth is z / far)
+    vec4 light;   // view-space direction toward the sun (xyz, 0: none known), level (1 light, 2 strong)
+    vec4 size;    // the scene's size (xy), its half size (zw)
+    vec4 up;      // world Y of a view-space point: dot(up, vec4(view, 1)); w is the camera's world height
+    vec4 axis_x;  // world X likewise, and axis_z world Z: the inverse-view rows the water pass captures
+    vec4 axis_z;
+    vec4 misc;    // time in seconds, enclosure bound (0/1), god rays also on (0/1), unused
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+
+vec3 view_at(vec2 uv, float z) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+// Cheap 3D value noise, two octaves: the drift that keeps the fog from reading as a flat gradient. World
+// space, so it stays put while the camera moves and only the wind offset travels.
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vnoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x),
+                   mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
+                   mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 half_px = ivec2(pc.size.zw);
+    if (px.x >= half_px.x || px.y >= half_px.y) return;
+    vec2 uv = (vec2(px) + 0.5) / vec2(half_px);
+    ivec2 full = clamp(ivec2(uv * pc.size.xy), ivec2(0), ivec2(pc.size.xy) - 1);
+    float d = texelFetch(lin_depth, full, 0).x;
+    float z = metres(min(d, 1.0));
+    vec3 view = view_at(uv, z);
+    float dist = length(view);
+    float strong = pc.light.w > 1.5 ? 1.0 : 0.0;
+
+    // Density: an exponential distance term that reaches the horizon (the native fog's pop-in cover, now
+    // ours) plus a height term that pools in low ground. The sky itself (far plane) takes the full factor
+    // at the horizon line and less overhead, so the sky the game draws still reads above the fog bank.
+    float cam_y = pc.up.w;
+    float ground_y = dot(pc.up, vec4(view, 1.0));
+    float low = exp(-max(ground_y - cam_y + 30.0, 0.0) * 0.012);   // 1 in a hollow below the camera, less on a peak
+    float sigma = mix(0.0016, 0.0032, strong) * (0.55 + 0.45 * low);
+    float optical = sigma * dist;
+    // The drift: sampled along the ray's middle, so banks slide past instead of sticking to the screen.
+    vec3 mid = view_at(uv, z * 0.55);
+    vec3 wp = vec3(dot(pc.axis_x, vec4(mid, 1.0)), dot(pc.up, vec4(mid, 1.0)), dot(pc.axis_z, vec4(mid, 1.0)));
+    float n = vnoise(wp * 0.008 + vec3(pc.misc.x * 0.010, 0.0, pc.misc.x * 0.004)) * 0.65
+            + vnoise(wp * 0.030 + vec3(pc.misc.x * 0.020, pc.misc.x * 0.006, 0.0)) * 0.35;
+    optical *= mix(0.75, 1.45, n) * mix(1.0, 1.35, strong);
+    float factor = 1.0 - exp(-optical);
+    float sky = smoothstep(0.995, 1.0, d);
+    // Overhead sky keeps its colour; the horizon band fogs fully, as the native fog did.
+    float horizon = 1.0 - smoothstep(0.02, 0.45, abs(normalize(view).y));
+    factor = mix(factor, max(factor, horizon * mix(0.85, 0.97, strong)), sky);
+    factor *= smoothstep(2.0, 14.0, dist);   // nothing at arm's length
+
+    // Under rock the cave palettes keep their fog; ours fades out by the enclosure cover, as the contact
+    // march does. The up face is 16x16: its centre texels say how open the sky above the camera is.
+    if (pc.misc.y > 0.5) {
+        float open = texture(up_face, vec2(0.5)).r;
+        factor *= smoothstep(0.05, 0.55, open);
+    }
+    if (factor <= 0.001) { imageStore(fog, px, vec4(0.0)); return; }
+
+    // Tint: the sky the scene shows, soft-kneed as the god rays' mask is, so a bright sky tints without
+    // saturating. Sampled toward the horizon of this pixel's column where the depth is far, else the
+    // pixel's own colour lifted: a fog bank takes the light of its surroundings.
+    vec3 here = texture(scene, uv).rgb;
+    vec3 tint = here / (1.0 + here);
+    tint = mix(tint, vec3(dot(tint, vec3(0.333))), 0.25);
+
+    // Sun phase: the air brightens toward the light (Henyey-Greenstein, g = 0.55), scaled by the game's
+    // sun visibility so shadowed and underground air stays dark. With god rays also on, the phase is
+    // gentler: the shafts already add that light, and the two together must not double it.
+    float vis = texture(sun_vis, uv).a;
+    vec3 ray = normalize(view);
+    float cosang = dot(ray, pc.light.xyz);
+    float g = 0.55;
+    float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosang, 0.05), 1.5);
+    float sun_glow = clamp((phase - 0.45) * 0.55, 0.0, 2.2) * vis;
+    if (pc.misc.z > 0.5) sun_glow *= 0.45;
+    vec3 inscatter = tint * (0.55 + 0.45 * vis) * (1.0 + sun_glow * mix(0.8, 1.3, strong));
+    imageStore(fog, px, vec4(inscatter, factor));
+}
