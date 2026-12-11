@@ -194,11 +194,19 @@ static void cache_path_init(void) {
 // session, 5.7 GB written). The caches only grow, so an equal size means nothing new.
 static size_t saved_size;
 
+static int fast_only(void);
+
 static void cache_load(VkCtx *c) {
     cache_path_init();
+    // pipe_fast_only leaves nothing in that file to hit, and a cache loaded anyway is not dropped: the driver carries
+    // every entry it was handed into the next save, so a session under the setting would copy the hundreds of
+    // megabytes of optimised builds an earlier session wrote back out at the autosave and at exit, for pipelines it
+    // never builds. Such a session starts empty instead. Without GPL there is no fast link to keep, so the setting is
+    // inert and the cache loads as before.
+    int load = !fast_only() || !P.gpl;
     void *data = NULL;
     size_t size = 0;
-    FILE *f = P.cache_path[0] ? fopen(P.cache_path, "rb") : NULL;
+    FILE *f = (load && P.cache_path[0]) ? fopen(P.cache_path, "rb") : NULL;
     if (f) {
         fseek(f, 0, SEEK_END);
         long len = ftell(f);
@@ -216,6 +224,10 @@ static void cache_load(VkCtx *c) {
         }
     }
     if (size) rt_log("vk_pipeline: cache read: %.1f MB", (double)size / 1e6);
+    if (!load && P.cache_path[0])
+        rt_log("vk_pipeline: %s not read: pipe_fast_only builds no pipeline an entry of it could hit", P.cache_path);
+    if (fast_only() && !P.gpl)
+        rt_log("vk_pipeline: pipe_fast_only has no effect without the graphics pipeline library (TOTK_GPL)");
     VkPipelineCacheCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size,
                                     .pInitialData = size ? data : NULL};
     if (vkCreatePipelineCache(c->device, &ci, NULL, &P.cache) != VK_SUCCESS) {
@@ -2243,6 +2255,18 @@ static void keys_open(void) {
 
 static double now_ms(void) { return (double)plat_now_ns() / 1e6; }
 
+// pipe_fast_only (opt-in, default 0; upstream #1323, where it defaults on): a graphics pipeline is the fast link of
+// its four stage libraries and nothing more, at boot (the prewarm) and during play alike; the optimised build never
+// replaces it, and the pipeline cache file is neither read nor written (cache_load/cache_save). Upstream measured
+// the prewarm dropping from about 37 s to 2.9 s with the same frame rate on a submit-bound machine; here it stays
+// off until an A/B on the target GPU shows the fast-linked code renders no slower, because that is the risk: the
+// shader codegen behind a fast link can be worse than the optimised build's. TOTK_PIPE_FAST_ONLY=1 turns it on.
+static int fast_only(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_bool("TOTK_PIPE_FAST_ONLY");   // a restart setting: the value is fixed for the session
+    return v;
+}
+
 // Caller holds P.lock.
 static void prebuild_report(void) {
     rt_log("vk_pipeline: prebuild done: %u built, %u failed, %u asked for by a draw first; %.0f ms after the device was "
@@ -2289,32 +2313,43 @@ static void pipe_worker(void *arg) {
         }
         // Step 1 for a job a draw waits for: its stage libraries and the fast link. Step 2, the optimised build, goes to
         // the head of the low queue, so a burst of new pipelines gets every fast link before any optimised build.
-        if (P.gpl && (!j->prebuild || j->demanded) && !j->p->info.pipeline && !j->p->fast_tried && j->p->lay) {
+        int linked = 0;   // pipe_fast_only: the job ends with the fast link, no optimised build behind it
+        if (P.gpl && (!j->prebuild || j->demanded || fast_only()) && !j->p->info.pipeline && !j->p->fast_tried &&
+            j->p->lay) {
             int final;
             VkPipeline f = gpl_link(&j->s, &j->k, j->p->lay, 1, &final);   // releases P.lock while building
             j->p->fast_tried = 1;
             if (f && !j->p->info.pipeline) {
                 j->p->fast = j->p->info.pipeline = f, P.g.wlinks++;
                 plat_cond_broadcast(&done_cv);
-                j->low = 1, j->worker = -1, P.g.requeued++;
-                j->prev = NULL, j->next = A.low;
-                if (A.low) A.low->prev = j;
-                else A.low_tail = j;
-                A.low = j;
-                A.low_running -= lowrun;
-                continue;
+                linked = 1;
+                if (!fast_only()) {
+                    j->low = 1, j->worker = -1, P.g.requeued++;
+                    j->prev = NULL, j->next = A.low;
+                    if (A.low) A.low->prev = j;
+                    else A.low_tail = j;
+                    A.low = j;
+                    A.low_running -= lowrun;
+                    continue;
+                }
             } else if (f) {
                 vkDestroyPipeline(P.device, f, NULL);
             }
         }
-        plat_mutex_unlock(&P.lock);
-        VkPipeline pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
-        plat_mutex_lock(&P.lock);
-        if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-        if (pipe && j->p->fast) P.g.swaps++;
+        // A draw may have linked this pipeline itself and lowered the job to the low queue for the optimised build;
+        // under pipe_fast_only that build never happens, so the job just completes. (Upstream #1323 misses this path.)
+        if (!linked && fast_only() && j->p->fast) linked = 1;
+        VkPipeline pipe = VK_NULL_HANDLE;
+        if (!linked) {
+            plat_mutex_unlock(&P.lock);
+            pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
+            plat_mutex_lock(&P.lock);
+            if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
+            if (pipe && j->p->fast) P.g.swaps++;
+        }
         j->p->building = 0;
         j->p->job = NULL;
-        if (pipe) {
+        if (linked || pipe) {
             P.stats.graphics++, P.stats.async_built++;
             if (!j->prebuild) keys_note(&j->s);
         } else {
@@ -2322,7 +2357,7 @@ static void pipe_worker(void *arg) {
             rt_log("vk_pipeline: graphics pipeline not built: pipeline creation failed");
         }
         if (j->prebuild) {
-            if (pipe) K.built++;
+            if (linked || pipe) K.built++;
             else K.failed++;
             K.promoted += j->demanded;
             if (!--K.left && !K.loading) prebuild_report();
@@ -2330,7 +2365,7 @@ static void pipe_worker(void *arg) {
         A.low_running -= lowrun;
         if (!--A.inflight) plat_cond_broadcast(&A.idle);
         plat_cond_broadcast(&done_cv);
-        if (pipe && (!j->prebuild || j->demanded)) perf_count(PERF_CNT_PIPE_ASYNC);   // a draw waited for it
+        if ((linked || pipe) && (!j->prebuild || j->demanded)) perf_count(PERF_CNT_PIPE_ASYNC);   // a draw waited
         free(j);
     }
     return;
@@ -2374,6 +2409,9 @@ static void workers_drain(void) {
 
 void vk_pipeline_async_enable(void) {
     U.on = strcmp(cfg_value("TOTK_PIPE_WAIT"), "draw") != 0;
+    if (fast_only())
+        rt_log("vk_pipeline: fast link only (pipe_fast_only): a graphics pipeline is the fast link of its stage "
+               "libraries, the optimised build never replaces it, and the pipeline cache is neither read nor written");
     const char *e = cfg_get("TOTK_PIPE_SYNC");
     if (e && *e && strcmp(e, "0")) return;
     A.on = 1;
@@ -2424,8 +2462,16 @@ static Pipe *pipe_miss(const VkPipeState *s, const GKey *k, uint64_t h, int mode
     if (!why && !layout_covers(s, l, span - 1, lack, sizeof lack)) why = lack, l = NULL;
     VkPipeline pipe = VK_NULL_HANDLE;
     Job *j = NULL;
+    int linked = 0;
     if (!why && mode && workers_start() && (j = calloc(1, sizeof *j))) {
         *j = (Job){.l = l, .fs_off = span - 1, .low = mode == 2, .prebuild = mode == 2, .worker = -1, .s = *s, .k = *k};
+    } else if (!why && fast_only() && P.gpl && l) {
+        // Synchronous build (async off or no workers): the fast link here too, not the optimised build. GPL cannot
+        // express every pipeline (shared layout, feedback loop); those fall back to the optimised build below.
+        int final;
+        pipe = gpl_link(s, k, l, 1, &final);   // releases P.lock while building a library
+        linked = pipe != VK_NULL_HANDLE;
+        if (!linked && !(pipe = create_graphics(s, k, l, span - 1))) why = "pipeline creation failed";
     } else if (!why && !(pipe = create_graphics(s, k, l, span - 1))) {
         why = "pipeline creation failed";
     }
@@ -2436,7 +2482,16 @@ static Pipe *pipe_miss(const VkPipeState *s, const GKey *k, uint64_t h, int mode
         P.stats.graphics++;
         if (mode != 2) keys_note(s);
     }
+    if (linked) {   // gpl_link released P.lock: another thread may have entered this pipeline meanwhile
+        Pipe *have = pipe_find(k, sizeof *k, h);
+        if (have) {
+            if (have->info.pipeline) vkDestroyPipeline(P.device, pipe, NULL);
+            else have->fast = have->info.pipeline = pipe, have->fast_tried = 1;
+            return have;
+        }
+    }
     Pipe *p = pipe_add(k, sizeof *k, h, pipe, l, l ? &B : NULL, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx_shader_inputs(s->vs, NULL));
+    if (p && linked) p->fast = pipe, p->fast_tried = 1;
     if (!j || !p) {
         free(j);
         return p;
@@ -2632,14 +2687,26 @@ static void warm_builder(void *arg) {
         else A.low_tail = NULL;
         j->next = j->prev = NULL;
         j->low = 0;                    // not on a pool thread: promote() has nothing to raise
-        plat_mutex_unlock(&P.lock);
-        VkPipeline pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
-        plat_mutex_lock(&P.lock);
-        if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-        if (pipe && j->p->fast) P.g.swaps++;
+        int linked = 0;
+        VkPipeline pipe = VK_NULL_HANDLE;
+        if (fast_only() && P.gpl && j->p->lay && !j->p->info.pipeline && !j->p->fast_tried) {
+            int final;
+            VkPipeline f = gpl_link(&j->s, &j->k, j->p->lay, 1, &final);   // releases P.lock while building a library
+            j->p->fast_tried = 1;
+            if (f && !j->p->info.pipeline) j->p->fast = j->p->info.pipeline = f, P.g.wlinks++, linked = 1;
+            else if (f) vkDestroyPipeline(P.device, f, NULL);
+        }
+        if (!linked && fast_only() && j->p->fast) linked = 1;   // a draw linked it; no optimised build behind it
+        if (!linked) {
+            plat_mutex_unlock(&P.lock);
+            pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
+            plat_mutex_lock(&P.lock);
+            if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
+            if (pipe && j->p->fast) P.g.swaps++;
+        }
         j->p->building = 0;
         j->p->job = NULL;
-        if (pipe) {
+        if (linked || pipe) {
             P.stats.graphics++, P.stats.async_built++, K.built++;
         } else {
             P.stats.failures++, K.failed++;
@@ -3684,6 +3751,19 @@ static void cache_save(int wait) {
                    (unsigned long long)P.g.pre_used[LIB_FS], (unsigned long long)LB.cs_draw);
     }
     gfx_shader_record_flush(1);
+    // pipe_fast_only leaves nothing in the cache worth saving: a fast link is a library lookup and a link, and no
+    // build reads back what the driver recorded for one. Saving would still copy out every entry this session built
+    // (hundreds of megabytes on NVIDIA) at the quiet autosave and again at exit, into a file the next session does
+    // not read either. The file is left as it is; the pipeline keys beside it are what carries a prewarm over from a
+    // run that ended, and those are still written (keys_flush above, and every 2 s while playing).
+    if (fast_only() && P.gpl) {
+        static int said;
+        if (!said && P.cache_path[0]) {
+            said = 1;
+            rt_log("vk_pipeline: cache not saved under pipe_fast_only: no build reads %s back", P.cache_path);
+        }
+        return;
+    }
     if (!P.ready || !P.cache || !P.cache_path[0]) return;
     // Not under P.lock: holding it through the copy and the file write (about 60 ms on the 1.4.3 fight) stopped every
     // pipeline lookup of the replay, a freeze at each 20 s autosave. Only the copy takes cache_use, so no pipeline is

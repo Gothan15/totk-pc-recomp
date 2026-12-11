@@ -621,6 +621,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.",
     [UI_MENU_GPL] = "Graphics pipeline library",
     [UI_MENU_GPL_DESC] = "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.",
+    [UI_MENU_PIPE_FAST_ONLY] = "Fast pipelines only",
+    [UI_MENU_PIPE_FAST_ONLY_DESC] = "Each graphics pipeline stays the fast link of its stage libraries; the optimised "
+                                    "build never replaces it, and the pipeline cache file is neither read nor written. "
+                                    "Faster start and no background builds, but the fast-linked shader code can render "
+                                    "slower on some GPUs. Off by default; try it and compare.",
     [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where compressed ASTC textures are decoded.",
     [UI_MENU_ASTC_AUTO] = "Automatic", [UI_MENU_ASTC_GPU] = "GPU shader", [UI_MENU_ASTC_NATIVE] = "Native",
     [UI_MENU_ASTC_CPU] = "CPU",
@@ -1356,6 +1361,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Потоки, которые при запуске переводят известные шейдеры; «Автоматически» — половина потоков процессора, не больше 16.",
     [UI_MENU_GPL] = "Библиотека графических конвейеров",
     [UI_MENU_GPL_DESC] = "Использует расширение Vulkan для библиотек конвейеров; выключите, если драйвер с ним сбоит.",
+    [UI_MENU_PIPE_FAST_ONLY] = "Только быстрые конвейеры",
+    [UI_MENU_PIPE_FAST_ONLY_DESC] = "Каждый графический конвейер остаётся быстрой компоновкой библиотек его стадий; "
+                                    "оптимизированная сборка его не заменяет, а файл кэша конвейеров не читается и не "
+                                    "пишется. Быстрее запуск и нет фоновых сборок, но код шейдеров быстрой компоновки "
+                                    "на некоторых видеокартах может работать медленнее. По умолчанию выключено.",
     [UI_MENU_ASTC] = "Распаковка текстур ASTC", [UI_MENU_ASTC_DESC] = "Где распаковываются сжатые текстуры ASTC.",
     [UI_MENU_ASTC_AUTO] = "Автоматически", [UI_MENU_ASTC_GPU] = "Шейдер GPU", [UI_MENU_ASTC_NATIVE] = "Аппаратно",
     [UI_MENU_ASTC_CPU] = "Процессор",
@@ -1843,6 +1853,12 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Threads que traduzem os shaders conhecidos ao iniciar; Automático usa metade das threads da CPU, no máximo 16.",
     [UI_MENU_GPL] = "Biblioteca de pipelines gráficos",
     [UI_MENU_GPL_DESC] = "Usa a extensão de biblioteca de pipelines do Vulkan; desligue se o seu driver tiver problemas com ela.",
+    [UI_MENU_PIPE_FAST_ONLY] = "Só pipelines rápidos",
+    [UI_MENU_PIPE_FAST_ONLY_DESC] = "Cada pipeline gráfico fica como a ligação rápida das suas bibliotecas de estágio; "
+                                    "a compilação otimizada nunca o substitui, e o arquivo de cache de pipelines não é "
+                                    "lido nem escrito. Início mais rápido e sem compilações em segundo plano, mas o "
+                                    "código de shader da ligação rápida pode renderizar mais devagar em algumas GPUs. "
+                                    "Desligado por padrão; experimente e compare.",
     [UI_MENU_ASTC] = "Decodificação de texturas ASTC",
     [UI_MENU_ASTC_DESC] = "Onde as texturas comprimidas em ASTC são decodificadas.",
     [UI_MENU_ASTC_AUTO] = "Automático", [UI_MENU_ASTC_GPU] = "Shader da GPU", [UI_MENU_ASTC_NATIVE] = "Nativo",
@@ -2713,6 +2729,10 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                    "最多 16。",
     [UI_MENU_GPL] = "图形管线库",
     [UI_MENU_GPL_DESC] = "使用 Vulkan 管线库扩展；驱动对此有问题时请关闭。",
+    [UI_MENU_PIPE_FAST_ONLY] = "仅快速管线",
+    [UI_MENU_PIPE_FAST_ONLY_DESC] = "每个图形管线只保留阶段库的快速链接，优化编译永不替换它，管线缓存文件也不再读写。"
+                                    "启动更快且无后台编译，但快速链接的着色器代码在某些显卡上可能渲染更慢。"
+                                    "默认关闭；可开启后对比。",
     [UI_MENU_ASTC] = "ASTC 纹理解码",
     [UI_MENU_ASTC_DESC] = "压缩的 ASTC 纹理在哪里解码。",
     [UI_MENU_ASTC_AUTO] = "自动",
@@ -5842,6 +5862,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GPL] = "Biblioteca de pipelines gráficos",
     [UI_MENU_GPL_DESC] = "Usa la extensión de bibliotecas de pipelines de Vulkan; desactívala si tu controlador falla "
                          "con ella.",
+    [UI_MENU_PIPE_FAST_ONLY] = "Solo pipelines rápidos",
+    [UI_MENU_PIPE_FAST_ONLY_DESC] = "Cada pipeline gráfico se queda como el enlace rápido de sus bibliotecas de etapa; "
+                                    "la compilación optimizada nunca lo sustituye, y el archivo de caché de pipelines no "
+                                    "se lee ni se escribe. Arranque más rápido y sin compilaciones en segundo plano, pero "
+                                    "el código de shader del enlace rápido puede rendir menos en algunas GPU. "
+                                    "Apagado por defecto; pruébalo y compara.",
     [UI_MENU_ASTC] = "Descodificación de texturas ASTC",
     [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC.",
     [UI_MENU_ASTC_AUTO] = "Automático",
