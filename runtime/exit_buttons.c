@@ -1,5 +1,6 @@
-// Exit to Desktop in TotK 1.4.3's own menus (TOTK_EXIT_BUTTONS, default 0): the System tab of the pause menu, above To
-// Title Screen, and the bottom of the title menu.
+// Exit to Desktop in TotK 1.4.3's own menus (TOTK_EXIT_BUTTONS, default 0): the System tab of the pause menu, below To
+// Title Screen (menu_cursor.c exit_button_order swaps the two buttons' places: the hidden button is drawn above it),
+// and the bottom of the title menu.
 //
 // The System tab's slide list (layout Pouch_00, Pa_SlideList_00) has six buttons: Save, Load, Options, Special
 // Controls, To Title Screen and Nintendo Switch 2 Edition (Pa_Button_05). The list's constructor (main+0xb4d34c) shows
@@ -85,6 +86,9 @@ static const struct {
     {"LayoutMsg/Pouch_00", "Pa_SlideList_00-Pa_Button_05-T_Btn_00", UI_GAME_EXIT},
     {"LayoutMsg/SystemWindow_00", "0017", UI_GAME_EXIT_CONFIRM},
     {"LayoutMsg/SystemWindow_00", "1009", UI_GAME_EXIT_YES},   // only right after 0017: other windows share it
+    {"LayoutMsg/SystemWindow_00", "1001", UI_GAME_EXIT_NO},    // ditto: in Spanish the game's 1001 reads "Salir",
+                                                               // the same as the yes above, so both buttons are
+                                                               // given their own words
     {"LayoutMsg/Title_00", "0005", UI_GAME_EXIT},              // the title menu's slot of the same button
     {"LayoutMsg/SystemWindow_00", "0018", UI_GAME_EXIT_CLOSING},   // what the action opens next: only after exit
     {"LayoutMsg/SystemWindow_00", "0017", UI_GAME_EXIT_CONFIRM_TITLE},   // 0017 over the title menu: nothing to lose
@@ -136,7 +140,8 @@ static int replaced_index(uint64_t archive_ref, uint64_t label_ref) {
     for (int i = 0; i < N_REPLACED; i++)
         if (!strcmp(archive, replaced[i].archive) && !strcmp(label, replaced[i].label))
             return replaced[i].id == UI_GAME_EXIT_CONFIRM   ? (menu_ui_open("Title_00") ? N_REPLACED - 1 : i)
-                   : replaced[i].id == UI_GAME_EXIT_YES     ? (atomic_load(&exit_window) ? i : -1)
+                   : replaced[i].id == UI_GAME_EXIT_YES || replaced[i].id == UI_GAME_EXIT_NO
+                                                            ? (atomic_load(&exit_window) ? i : -1)
                    : replaced[i].id == UI_GAME_EXIT_CLOSING ? (atomic_load(&g_exiting) ? i : -1)
                                                             : i;
     return -1;

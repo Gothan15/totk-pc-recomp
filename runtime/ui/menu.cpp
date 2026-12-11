@@ -853,6 +853,11 @@ static void tab_screen(float scale) {
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
     opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 2, UI_MENU_FRAME_GEN_DESC);
     opt_toggle("TOTK_FRAME_QUEUE", UI_MENU_FRAME_QUEUE, UI_MENU_FRAME_QUEUE_DESC);
+    static const UiTextId fg_dt[] = {UI_MENU_FG_DT_RAW, UI_MENU_FG_DT_EMA, UI_MENU_FG_DT_STEP};
+    opt_choice("TOTK_FG_DT", UI_MENU_FG_DT, fg_dt, 3, UI_MENU_FG_DT_DESC);
+    static const UiTextId fg_drawn[] = {UI_MENU_FG_DRAWN_JOB, UI_MENU_FG_DRAWN_ISSUED};
+    opt_choice("TOTK_FG_DRAWN", UI_MENU_FG_DRAWN, fg_drawn, 2, UI_MENU_FG_DRAWN_DESC);
+    opt_toggle("TOTK_FG_OBJECTS", UI_MENU_FG_OBJECTS, UI_MENU_FG_OBJECTS_DESC);
     opt_group(UI_MENU_GRAPHICS);
     row_output_res();
     row_hud_width();
@@ -916,6 +921,7 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
     static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA};
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 3, UI_MENU_AA_DESC);
+    opt_toggle("TOTK_RESHADE_DEPTH", UI_MENU_RESHADE_DEPTH, UI_MENU_RESHADE_DEPTH_DESC);
     rows_color();
     opt_group(UI_MENU_HDR_GROUP);
     opt_toggle("TOTK_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
@@ -1214,9 +1220,13 @@ static void tab_controls(float scale) {
     opt_slider("TOTK_RUMBLE_STRENGTH", UI_MENU_RUMBLE_STRENGTH, 0, 300, UI_MENU_RUMBLE_STRENGTH_DESC, 10, "%.0f %%");
     opt_slider("TOTK_RUMBLE_CURVE", UI_MENU_RUMBLE_CURVE, 0.2f, 1.5f, UI_MENU_RUMBLE_CURVE_DESC, 0.05f, "%.2f");
     opt_toggle("TOTK_RUMBLE_TRIGGERS", UI_MENU_RUMBLE_TRIGGERS, UI_MENU_RUMBLE_TRIGGERS_DESC);
+    static const UiTextId pad_bg[] = {UI_MENU_AUTO, UI_MENU_OFF, UI_MENU_ON};   // auto|0|1
+    opt_choice("TOTK_PAD_BACKGROUND", UI_MENU_PAD_BACKGROUND, pad_bg, 3, UI_MENU_PAD_BACKGROUND_DESC);
     static const UiTextId mouse_modes[] = {UI_MENU_MOUSE_STICK, UI_MENU_MOUSE_DIRECT};
     opt_choice("TOTK_MOUSE_MODE", UI_MENU_MOUSE_MODE, mouse_modes, 2, UI_MENU_MOUSE_MODE_DESC);
     opt_slider("TOTK_MOUSE_SENS", UI_MENU_MOUSE_SENS, 0, 10, UI_MENU_MOUSE_SENS_DESC, 0.1f, "%.1f");
+    opt_slider("TOTK_MOUSE_AIM_SCALE", UI_MENU_MOUSE_AIM_SCALE, 0.1f, 3, UI_MENU_MOUSE_AIM_SCALE_DESC, 0.05f,
+               "%.2f");
     opt_toggle("TOTK_MENU_CURSOR", UI_MENU_MENU_CURSOR, UI_MENU_MENU_CURSOR_DESC);
     opt_toggle("TOTK_MAP_CLICK", UI_MENU_MAP_CLICK, UI_MENU_MAP_CLICK_DESC);
     opt_toggle("TOTK_DIALOGUE_CLICK", UI_MENU_DIALOGUE_CLICK, UI_MENU_DIALOGUE_CLICK_DESC);
@@ -1350,6 +1360,17 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_SYNC_AHEAD", UI_MENU_SYNC_AHEAD, UI_MENU_SYNC_AHEAD_DESC);
     opt_toggle("TOTK_REPLAY_ASYNC", UI_MENU_REPLAY_ASYNC, UI_MENU_REPLAY_ASYNC_DESC);
     row_replay_workers();
+    static const char *const chunk_vals[] = {"0", "4", "6", "8", "12", "16", "24", "32"};
+    const char *chunk_names[] = {menu_text(UI_MENU_AUTO), "4", "6", "8", "12", "16", "24", "32"};
+    opt_choice_list("TOTK_REPLAY_CHUNKS", UI_MENU_REPLAY_CHUNKS, chunk_vals, chunk_names, 8,
+                    UI_MENU_REPLAY_CHUNKS_DESC);
+    static const char *const draw_vals[] = {"32", "64", "128", "256", "512"};
+    const char *draw_names[] = {"32", "64", "128", "256", "512"};
+    opt_choice_list("TOTK_REPLAY_CHUNK_DRAWS", UI_MENU_REPLAY_CHUNK_DRAWS, draw_vals, draw_names, 5,
+                    UI_MENU_REPLAY_CHUNK_DRAWS_DESC);
+    static const UiTextId ab[] = {UI_MENU_OFF, UI_MENU_ON, UI_MENU_AB};   // 0|1|ab
+    opt_choice("TOTK_ONE_PER_CORE", UI_MENU_ONE_PER_CORE, ab, 3, UI_MENU_ONE_PER_CORE_DESC);
+    opt_choice("TOTK_KWORK", UI_MENU_KWORK, ab, 3, UI_MENU_KWORK_DESC);
     opt_toggle("TOTK_TIMER_1MS", UI_MENU_TIMER_1MS, UI_MENU_TIMER_1MS_DESC);
 
     opt_group(UI_MENU_GROUP_SHADERS);
@@ -1373,6 +1394,11 @@ static void tab_advanced(float scale) {
     opt_slider("TOTK_TEX_VRAM_PRESSURE", UI_MENU_TEX_VRAM_PRESSURE, 0, 100, UI_MENU_TEX_VRAM_PRESSURE_DESC, 1, "%.0f%%");
     static const UiTextId astc_bc[] = {UI_MENU_AUTO, UI_MENU_OFF, UI_MENU_ON};   // unset, 0, 1
     opt_choice("TOTK_ASTC_BC", UI_MENU_ASTC_BC, astc_bc, 3, UI_MENU_ASTC_BC_DESC);
+    static const char *const mirror_vals[] = {"0", "1", "count"};   // poison stays ini-only: it breaks pictures
+    const char *mirror_names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_ON),
+                                  menu_text(UI_MENU_MIRROR_LAZY_COUNT)};
+    opt_choice_list("TOTK_MIRROR_LAZY", UI_MENU_MIRROR_LAZY, mirror_vals, mirror_names, 3,
+                    UI_MENU_MIRROR_LAZY_DESC);
 
     opt_group(UI_MENU_GROUP_FIXES);
     opt_toggle("TOTK_LOD_GUARD", UI_MENU_LOD_GUARD, UI_MENU_LOD_GUARD_DESC);
@@ -1399,6 +1425,11 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_FLIGHT", UI_MENU_FLIGHT, UI_MENU_FLIGHT_DESC);
     opt_slider("TOTK_FLIGHT_SPIKE_MS", UI_MENU_FLIGHT_SPIKE_MS, 20, 1000, UI_MENU_FLIGHT_SPIKE_MS_DESC, 10, "%.0f");
     opt_choice("TOTK_PASS_CRUMBS", UI_MENU_PASS_CRUMBS, dyn, 3, UI_MENU_PASS_CRUMBS_DESC);   // vk_crumbs.c pass marks
+    opt_toggle("TOTK_FX_TIMES", UI_MENU_FX_TIMES, UI_MENU_FX_TIMES_DESC);
+    opt_toggle("TOTK_FG_TIMES", UI_MENU_FG_TIMES, UI_MENU_FG_TIMES_DESC);
+    opt_toggle("TOTK_FG_CACHE", UI_MENU_FG_CACHE, UI_MENU_FG_CACHE_DESC);
+    opt_toggle("TOTK_CORE_DIAG", UI_MENU_CORE_DIAG, UI_MENU_CORE_DIAG_DESC);
+    opt_toggle("TOTK_CONSOLE", UI_MENU_CONSOLE, UI_MENU_CONSOLE_DESC);
     static char rec_path[600];   // the recording goes beside the log
     if (!rec_path[0]) {
         char dir[512];
@@ -1478,6 +1509,8 @@ static void mods_builtin_rows(void) {
     opt_toggle("TOTK_CLOTH_REALTIME", UI_MENU_CLOTH_REALTIME, UI_MENU_CLOTH_REALTIME_DESC);
     opt_toggle("TOTK_HIGHFPS_FIX", UI_MENU_HIGHFPS_FIX, UI_MENU_HIGHFPS_FIX_DESC);
     opt_toggle("TOTK_CLIMB_FIX", UI_MENU_CLIMB_FIX, UI_MENU_CLIMB_FIX_DESC);
+    static const UiTextId rebuild[] = {UI_MENU_AUTO, UI_MENU_OFF};   // auto|off
+    opt_choice("TOTK_MODS_REBUILD", UI_MENU_MODS_REBUILD, rebuild, 2, UI_MENU_MODS_REBUILD_DESC);
     opt_button("##mods_quickmenu", UI_MENU_MODS_QUICKMENU, UI_MENU_MODS_QUICKMENU_DESC,
                menu_text(romfs_patches_loaded() ? UI_MENU_ON : UI_MENU_OFF));
 }

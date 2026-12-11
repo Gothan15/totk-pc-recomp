@@ -147,6 +147,7 @@ static const char *const known[] = {
     "EXEFS",
     "EXIT_BUTTONS",
     "FEEDBACK",
+    "FG_CACHE",
     "FG_DEBUG",
     "FG_DRAWN",
     "FG_DT",
@@ -469,6 +470,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"FPS60", "frame rate"},
     {"FRAME_QUEUE", "frame rate"},
     {"FRAME_GEN", "frame rate"},
+    {"FG_DT", "frame rate"},
+    {"FG_DRAWN", "frame rate"},
+    {"FG_OBJECTS", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
     {"HIGHFPS_FIX", "frame rate"},
@@ -617,6 +621,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"HOST_CHECKPOINT", "performance"},
     {"REPLAY_ASYNC", "performance"},
     {"REPLAY_WORKERS", "performance"},
+    {"REPLAY_CHUNKS", "performance"},
+    {"REPLAY_CHUNK_DRAWS", "performance"},
+    {"ONE_PER_CORE", "performance"},
+    {"KWORK", "performance"},
     {"FREE_CORES", "performance"},
     {"TIMER_1MS", "performance"},
     {"PIPE_WAIT", "performance"},
@@ -671,6 +679,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"REPORT_GUARD", "performance"},
     {"AUTOBUILD_GUARD", "performance"},
     {"TRACE", "diagnostics"},
+    {"FX_TIMES", "diagnostics"},
+    {"FG_TIMES", "diagnostics"},
+    {"FG_CACHE", "diagnostics"},
+    {"CORE_DIAG", "diagnostics"},
     {"FLIGHT", "diagnostics"},
     {"PASS_CRUMBS", "diagnostics"},
     {"ADDR_REPORT", "diagnostics"},
@@ -766,6 +778,9 @@ static const CfgMeta metas[] = {
     {"FPS60", "1", "0|1", LIVE},
     {"FRAME_QUEUE", "0", "0|1", LIVE},
     {"FRAME_GEN", "off", "off|fsr3", LIVE},   // the generator; vk_fg.cpp vk_fg_engine maps it
+    {"FG_DT", "raw", "raw|ema|step", RESTART},   // vk_fg.cpp dt_pick, vk_dlaa.c fsr_evaluate
+    {"FG_DRAWN", "job", "job|issued", RESTART},   // vk_backend.c present_main
+    {"FG_OBJECTS", "1", "0|1", RESTART},   // vk_dlaa.c: per-object motion vectors for frame generation
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
@@ -853,6 +868,8 @@ static const CfgMeta metas[] = {
     {"HOST_CHECKPOINT", "1", "0|1", RESTART},
     {"REPLAY_ASYNC", "0", "0|1", RESTART},
     {"REPLAY_WORKERS", "0", "0..16", RESTART},
+    {"ONE_PER_CORE", "0", "0|1|ab", RESTART},   // perf.c: first logical processor of each physical core
+    {"KWORK", "0", "0|1|ab", RESTART},   // perf.c rt_kwork: guest-thread shortcuts
     {"REPLAY_CHUNKS", "0", "0..64", RESTART},
     {"REPLAY_CHUNK_DRAWS", "128", "1..100000", RESTART},
     {"REPLAY_STATE_CHECK", "0", "0|1", RESTART},
@@ -934,6 +951,10 @@ static const CfgMeta metas[] = {
     {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: VK_AMD_buffer_marker only
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
+    {"FX_TIMES", "0", "0|1", RESTART},   // vk_fx_times.c: GPU timestamps of the host effects
+    {"FG_TIMES", "1", "0|1", RESTART},   // vk_fg.cpp: frame generation's GPU timestamps and log line
+    {"FG_CACHE", "1", "0|1", RESTART},   // vk_fg.cpp: cached image views and descriptor writes (0: A/B)
+    {"CORE_DIAG", "0", "0|1", RESTART},   // kernel.c: why ready guest threads wait for a virtual core
     {"INPUT_RECORD", "", NULL, RESTART},
 };
 
