@@ -115,7 +115,7 @@ def mib(n):
     return f"{n / 1048576:.1f} MiB" if n >= 1048576 else f"{n / 1024:.0f} KiB"
 
 
-def tarjeta(rama, tag, commit, repo, assets_dir):
+def tarjeta(rama, tag, commit, repo, assets_dir, excluir=""):
     anterior, entradas, nota = cambios(rama, tag, commit)
     corto = commit[:7]
     lineas = [
@@ -159,7 +159,7 @@ def tarjeta(rama, tag, commit, repo, assets_dir):
         "| --- | ---: | --- |",
     ]
     assets = sorted(
-        (p for p in Path(assets_dir).iterdir() if p.is_file()),
+        (p for p in Path(assets_dir).iterdir() if p.is_file() and p.name != excluir),
         key=lambda p: (p.name != "TotK-Setup-main-windows.zip", p.name),
     ) if Path(assets_dir).is_dir() else []
     for p in assets:
@@ -185,7 +185,8 @@ def main():
     args = ap.parse_args()
     rama = args.rama or git("rev-parse", "--abbrev-ref", "HEAD")
     commit = git("rev-parse", args.commit) or args.commit
-    texto = tarjeta(rama, args.tag, commit, args.repo, args.assets)
+    texto = tarjeta(rama, args.tag, commit, args.repo, args.assets,
+                    excluir=Path(args.salida).name)
     salida = Path(args.salida)
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(texto, encoding="utf-8")
