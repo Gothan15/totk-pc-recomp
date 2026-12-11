@@ -41,11 +41,11 @@ typedef struct { const char *lang; const char *const *text; } Row;
 
 static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Sprint without stamina cost",
-    [UI_MENU_FREE_SPRINT_DESC] = "Sprinting and dash jumps use no stamina. Climbing, swimming and gliding keep their normal costs.",
+    [UI_MENU_FREE_SPRINT_DESC] = "Sprinting and dash jumps use no stamina. Climbing, swimming and gliding keep their normal costs.\nPerformance: no impact.",
     [UI_MENU_WATER_PHYSICS] = "Interactive water",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Characters, objects and projectiles make waves on ordinary water. The waves displace the surface and change the buoyancy of floating objects. Experimental on 1.4.3.",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Characters, objects and projectiles make waves on ordinary water. The waves displace the surface and change the buoyancy of floating objects. Experimental on 1.4.3.\nStability: experimental on 1.4.3.\nPerformance: the water pass measured about 0.49 ms of GPU time per frame.",
     [UI_MENU_WATER_SURFACE] = "Water surface",
-    [UI_MENU_WATER_SURFACE_DESC] = "A physical water surface over the native colour: detail waves, Fresnel sky reflection, refraction, sun glitter and shore foam. Natural keeps it restrained, Realistic adds detail and stronger glitter. Off restores the native look. The interactive-water waves feed into it.",
+    [UI_MENU_WATER_SURFACE_DESC] = "A physical water surface over the native colour: detail waves, Fresnel sky reflection, refraction, sun glitter and shore foam. Natural keeps it restrained, Realistic adds detail and stronger glitter. Off restores the native look. The interactive-water waves feed into it.\nPerformance: adds GPU cost on water scenes; Realistic costs more than Natural, Off is free.",
     [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
     [UI_MENU_WATER_SURFACE_REALISTIC] = "Realistic",
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
@@ -65,17 +65,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SAVE_FAILED] = "could not save settings",
     [UI_MENU_VERSION] = "TotK Recomp %s, game %s",
 
-    [UI_MENU_FULLSCREEN] = "Fullscreen", [UI_MENU_FULLSCREEN_DESC] = "Fills the screen with the game; F11 toggles it.",
-    [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.",
+    [UI_MENU_FULLSCREEN] = "Fullscreen", [UI_MENU_FULLSCREEN_DESC] = "Fills the screen with the game; F11 toggles it.\nPerformance: no impact.",
+    [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.\nPerformance: no impact.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Custom",
-    [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen. Mailbox shows the newest frame at each refresh without tearing and with little delay; VSync waits for the refresh, with more delay; Immediate shows each frame as soon as it is ready, with the least delay and possible tearing.",
+    [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen. Mailbox shows the newest frame at each refresh without tearing and with little delay; VSync waits for the refresh, with more delay; Immediate shows each frame as soon as it is ready, with the least delay and possible tearing.\nPerformance: does not change the frame rate; it changes latency and presentation smoothness.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Immediate",
     [UI_MENU_PRESENT_IN_USE] = "in use: %s",
-    [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game. Automatic picks the discrete card when there is one; choose the integrated GPU only to test it, it is much slower. Takes effect at the next start.",
+    [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game. Automatic picks the discrete card when there is one; choose the integrated GPU only to test it, it is much slower. Takes effect at the next start.\nPerformance: picking the integrated GPU tanks the frame rate; leave it on automatic except to test.",
     [UI_MENU_GPU_AUTO] = "Automatic",
     [UI_MENU_PERF_OVERLAY] = "Performance overlay",
     [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times with a graph, CPU, GPU and "
-                                  "memory load, temperatures and the render thread's waits. F10 cycles the modes.",
+                                  "memory load, temperatures and the render thread's waits. F10 cycles the modes.\nPerformance: negligible impact.",
     [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full",
     // printf format of the overlay line in FPS mode: the frame rate
     [UI_PERF_LINE_FPS] = "%.0f fps",
@@ -85,171 +85,171 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OUTPUT_RES_DESC] = "The size the game draws its picture and interface in. Above 1920 x 1080 the game needs "
                                 "more video memory and GPU time. A wider size (21:9) widens the camera's view and moves "
                                 "the HUD to the screen's corners; a taller one (16:10, 3:2) moves it to the top "
-                                "and bottom edges.",
+                                "and bottom edges.\nPerformance: raising it costs GPU and VRAM in proportion to the area; lowering it is the most direct lever when GPU-bound.",
     [UI_MENU_HUD_WIDTH] = "HUD width",
     [UI_MENU_HUD_WIDTH_DESC] = "On a screen wider than 16:9, how far apart the HUD's left and right sides are. Full puts "
                                "them at the screen's edges; 21:9 or 16:9 keeps the HUD within the middle of the screen "
-                               "of that shape. A missing layout is made in the background and used after a restart.",
+                               "of that shape. A missing layout is made in the background and used after a restart.\nPerformance: no impact.",
     [UI_MENU_HUD_WIDTH_FULL] = "Full screen",
     [UI_MENU_RENDER_SCALE] = "3D render scale",
     [UI_MENU_RENDER_SCALE_DESC] = "Size of the 3D scene relative to the game resolution; the game's FSR scales it to "
-                                  "that size. Above 100 % smooths jagged edges (supersampling) at a high GPU cost.",
+                                  "that size. Above 100 % smooths jagged edges (supersampling) at a high GPU cost.\nPerformance: below 100 frees GPU time; above it costs GPU and VRAM.",
     [UI_MENU_RENDER_SCALE_GAME] = "Game (83 %)",
     [UI_MENU_DYNAMIC_RES] = "Dynamic resolution",
-    [UI_MENU_DYNAMIC_RES_DESC] = "Lets the game lower the 3D scene to 90 or 80 %. It judges by an estimate made for the Switch that ignores your GPU, so wide scenes drop even on a fast PC. Off keeps the render scale.",
+    [UI_MENU_DYNAMIC_RES_DESC] = "Lets the game lower the 3D scene to 90 or 80 %. It judges by an estimate made for the Switch that ignores your GPU, so wide scenes drop even on a fast PC. Off keeps the render scale.\nPerformance: can free GPU time by lowering the scene, but its judgement is the Switch's and it can lower needlessly.",
     [UI_MENU_UPSCALER] = "Scaling to the window",
     [UI_MENU_UPSCALER_DESC] = "How the picture is scaled when the window is larger than the game resolution. FSR keeps "
-                              "edges and detail sharper than bilinear.",
+                              "edges and detail sharper than bilinear.\nPerformance: costs some GPU time; turning it off frees a little.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Bilinear",
     [UI_MENU_ASPECT] = "Picture shape",
     [UI_MENU_ASPECT_DESC] = "When the window's shape differs from the game resolution's (a 16:9 picture on a 21:9 "
-                            "screen): keep the picture's shape with black bars, or stretch it over the window.",
+                            "screen): keep the picture's shape with black bars, or stretch it over the window.\nPerformance: no impact.",
     [UI_MENU_ASPECT_FIT] = "Black bars", [UI_MENU_ASPECT_STRETCH] = "Stretch",
     [UI_MENU_MOVIE_ASPECT] = "Movie shape",
     [UI_MENU_MOVIE_ASPECT_DESC] = "When the game resolution is not 16:9, keep the cutscene movies' own shape with black "
-                                  "bars, or stretch them over the whole picture. Applies from the next movie.",
+                                  "bars, or stretch them over the whole picture. Applies from the next movie.\nPerformance: no impact.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Black bars", [UI_MENU_MOVIE_ASPECT_STRETCH] = "Stretch",
     [UI_MENU_FOV] = "Field of view",
-    [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own. Game versions 1.1.0, 1.2.1 and 1.4.3.",
+    [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own. Game versions 1.1.0, 1.2.1 and 1.4.3.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_VERT_PLUS] = "Keep the 16:9 width",
-    [UI_MENU_VERT_PLUS_DESC] = "On screens narrower than 16:9 (Steam Deck, 16:10, 4:3) the camera shows the same width of the world as at 16:9, and more above and below. No effect at 16:9 or wider.",
+    [UI_MENU_VERT_PLUS_DESC] = "On screens narrower than 16:9 (Steam Deck, 16:10, 4:3) the camera shows the same width of the world as at 16:9, and more above and below. No effect at 16:9 or wider.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_SHADOW_RES] = "Shadow map size",
     [UI_MENU_SHADOW_RES_DESC] = "Size of the sun's shadow map. The game's own size changes with the view, down to about 400 "
                                 "near the ground, so leaf shadows look blocky and jump; a fixed size keeps them still and "
                                 "sharper. Above 1024 the shadows cost more GPU time and video memory; 256 is coarser than the "
-                                "game's own and is for integrated GPUs short of memory bandwidth.",
+                                "game's own and is for integrated GPUs short of memory bandwidth.\nPerformance: a large fixed map costs GPU and VRAM; the game's own size is the cheap choice.",
     [UI_MENU_SHADOW_RES_GAME] = "Game (changes)",
     [UI_MENU_ANISO] = "Texture filtering",
-    [UI_MENU_ANISO_DESC] = "Anisotropic filtering of surface textures: ground, roads and walls seen at a shallow angle stay sharp into the distance instead of blurring. Game: the level the game asks for, as on the Switch.",
+    [UI_MENU_ANISO_DESC] = "Anisotropic filtering of surface textures: ground, roads and walls seen at a shallow angle stay sharp into the distance instead of blurring. Game: the level the game asks for, as on the Switch.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_ANISO_GAME] = "Game",
     [UI_MENU_LOD_STEADY] = "Steady detail under load",
-    [UI_MENU_LOD_STEADY_DESC] = "Skips the game's setup for lowering model and texture detail when the frame rate drops, as the emulator mod Disable LOD Quality Reduction does. Game versions 1.1.0, 1.2.1 and 1.4.3. Leave it off on weak PCs: there this drop keeps the frame rate up.",
+    [UI_MENU_LOD_STEADY_DESC] = "Skips the game's setup for lowering model and texture detail when the frame rate drops, as the emulator mod Disable LOD Quality Reduction does. Game versions 1.1.0, 1.2.1 and 1.4.3. Leave it off on weak PCs: there this drop keeps the frame rate up.\nPerformance: keeps detail high at all times; costs GPU and VRAM when the game would lower detail.",
     [UI_MENU_SHARPNESS] = "FSR sharpness",
-    [UI_MENU_SHARPNESS_DESC] = "Sharpening after FSR scaling; 0 turns it off.",
+    [UI_MENU_SHARPNESS_DESC] = "Sharpening after FSR scaling; 0 turns it off.\nPerformance: costs some GPU time; turning it off frees a little.",
     [UI_MENU_COLOR] = "Colour",
     [UI_MENU_COLOR_PRESET] = "Colour profile",
     [UI_MENU_COLOR_PRESET_DESC] = "Sets the four values below. Vivid: more contrast and saturation, shadows opened a "
                                   "little (made for OLED screens). Clarity: a little more contrast, saturation and "
                                   "brightness. Moving a value makes the profile Custom. The HUD changes with the picture; "
-                                  "this menu does not.",
+                                  "this menu does not.\nPerformance: the colour pass measured about 0.92 ms of GPU time per real frame; the sliders below add no cost.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
     [UI_MENU_COLOR_AWAKENED] = "Awakened",
     [UI_MENU_COLOR_NATURALFRIO] = "Natural Cold",
-    [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every colour; 0 leaves it.",
+    [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every colour; 0 leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_CONTRAST] = "Contrast",
-    [UI_MENU_COLOR_CONTRAST_DESC] = "Spreads colours away from mid-grey (above 100 %) or towards it; 100 % leaves them.",
+    [UI_MENU_COLOR_CONTRAST_DESC] = "Spreads colours away from mid-grey (above 100 %) or towards it; 100 % leaves them.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_SATURATION] = "Saturation",
-    [UI_MENU_COLOR_SATURATION_DESC] = "Colour strength against grey; 100 % leaves it.",
+    [UI_MENU_COLOR_SATURATION_DESC] = "Colour strength against grey; 100 % leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
-    [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.",
+    [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.\nPerformance: negligible impact.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
                          "Wayland compositor with colour management; without it the picture stays SDR. Applies after a "
-                         "restart. The colour profile above is for SDR and is not used in HDR.",
+                         "restart. The colour profile above is for SDR and is not used in HDR.\nPerformance: costs some GPU time; turning it off frees a little.",
     [UI_MENU_HDR_PEAK] = "Peak brightness",
-    [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.",
+    [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.\nPerformance: negligible impact.",
     [UI_MENU_HDR_GAME] = "Game brightness",
     [UI_MENU_HDR_GAME_DESC] = "Nits of the picture's white (paper white). 203 is the HDR reference; raise it in a "
-                              "bright room.",
+                              "bright room.\nPerformance: negligible impact.",
     [UI_MENU_HDR_UI] = "HUD and menu brightness",
-    [UI_MENU_HDR_UI_DESC] = "Nits of the HUD's and this menu's white.",
+    [UI_MENU_HDR_UI_DESC] = "Nits of the HUD's and this menu's white.\nPerformance: negligible impact.",
     [UI_MENU_HDR_HUE] = "Highlight hue correction",
     [UI_MENU_HDR_HUE_DESC] = "Bright colours such as fire and sparks turn towards white as in the game's own SDR picture, "
-                             "matching the light they cast; 0 keeps them fully saturated.",
+                             "matching the light they cast; 0 keeps them fully saturated.\nPerformance: negligible impact.",
     [UI_MENU_SHADOW_SCALE] = "Shadow resolution",
     [UI_MENU_SHADOW_SCALE_DESC] = "Draws the sun's shadow maps this many times larger on each side than the game's 960x960: "
-                                  "sharper shadow edges and leaf shadows. Takes effect at the next start.",
+                                  "sharper shadow edges and leaf shadows. Takes effect at the next start.\nPerformance: each step multiplies the GPU shadow work; lowering it frees frames.",
     [UI_MENU_PCSS] = "Soft shadows",
     [UI_MENU_PCSS_DESC] = "Sun shadows sharp where an object meets the ground and softer the further the shadow falls "
-                          "(PCSS). 0 keeps the game's filter. Takes effect at the next start.",
+                          "(PCSS). 0 keeps the game's filter. Takes effect at the next start.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_AO] = "Ambient occlusion",
-    [UI_MENU_AO_DESC] = "Choose the game's SSAO, the Vulkan HBAO+ style effect, or XeGTAO with depth-aware filtering.",
+    [UI_MENU_AO_DESC] = "Choose the game's SSAO, the Vulkan HBAO+ style effect, or XeGTAO with depth-aware filtering.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame (1.8 to 9.5 depending on the scene); lowering the quality or turning it off frees the most frames.",
     [UI_MENU_AO_SSAO] = "SSAO (Game)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
     [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO quality",
-    [UI_MENU_AO_QUALITY_DESC] = "Higher presets sample more directions and take more GPU time.",
+    [UI_MENU_AO_QUALITY_DESC] = "Higher presets sample more directions and take more GPU time.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame; each step down frees GPU time.",
     [UI_MENU_AO_LOW] = "Low",
     [UI_MENU_AO_MEDIUM] = "Medium",
     [UI_MENU_AO_HIGH] = "High",
     [UI_MENU_AO_ULTRA] = "Ultra",
     [UI_MENU_AO_STRENGTH] = "AO strength",
-    [UI_MENU_AO_STRENGTH_DESC] = "How much ambient occlusion darkens the scene. Zero disables the effect.",
+    [UI_MENU_AO_STRENGTH_DESC] = "How much ambient occlusion darkens the scene. Zero disables the effect.\nPerformance: strength does not change the cost; only turning it fully off (0) frees the effect's GPU time.",
     [UI_MENU_AO_RADIUS] = "AO radius",
-    [UI_MENU_AO_RADIUS_DESC] = "Scales the distance over which nearby geometry casts ambient occlusion.",
+    [UI_MENU_AO_RADIUS_DESC] = "Scales the distance over which nearby geometry casts ambient occlusion.\nPerformance: radius barely changes the cost; quality is what matters.",
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
-                                     "Traced on the screen after lighting. Takes effect at the next start.",
+                                     "Traced on the screen after lighting. Takes effect at the next start.\nPerformance: together with AO it measured about 5.3 ms of GPU time per frame on high; turning it off frees GPU time.",
     [UI_MENU_WATER_REFLECTIONS] = "Water reflections",
     [UI_MENU_WATER_REFLECTIONS_DESC] = "The world mirrored on the water, which the game's own water does not do. "
                                        "Natural keeps the ripples in the reflection, Clear fewer of them. Only what "
                                        "is on screen can be reflected, so reflections fade toward the picture's edges. "
-                                       "Applies at once.",
+                                       "Applies at once.\nPerformance: the water pass measured about 0.49 ms of GPU time per frame.",
     [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Clear",
     [UI_MENU_SURFACE_REFLECTIONS] = "Surface reflections",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The same on smooth surfaces: polished stone, ice, metal. Soft blurs the "
                                          "reflection more on rougher surfaces, Sharp mirrors on every smooth one. "
-                                         "Applies at once.",
+                                         "Applies at once.\nPerformance: costs GPU time depending on the scene; turning it off frees frames in polished interiors.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
     [UI_MENU_REFLECTIONS_OFF] = "Off",
     [UI_MENU_GOD_RAYS] = "Light shafts",
     [UI_MENU_GOD_RAYS_DESC] = "Shafts of light from the sun or the moon: a radial gather over the bright sky, cut by "
                               "silhouettes and by the game's own sun visibility, added over the lit scene. Not "
-                              "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.",
+                              "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.\nPerformance: measured about 0.32 ms of GPU time per frame; cheap.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Light", [UI_MENU_GOD_RAYS_STRONG] = "Strong",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
-                                  "Takes effect at the next start.",
+                                  "Takes effect at the next start.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_GRASS_RANGE] = "Grass map range",
     [UI_MENU_GRASS_RANGE_DESC] = "Size of the near grass map around the camera (the game's: 62.5 m). Higher keeps the "
                                  "map's detail further out; its textures and heap grow with the area, so it costs "
                                  "memory and GPU time. How far the blades themselves reach is the next row. Takes "
-                                 "effect at the next start.",
+                                 "effect at the next start.\nPerformance: cost grows with the area (squared); raising it a lot costs CPU, GPU and heap memory.",
     [UI_MENU_GRASS_BLADE_RANGE] = "Grass blade range",
     [UI_MENU_GRASS_BLADE_RANGE_DESC] =
         "How far the grass blades themselves reach, linearly: 200 % is about 125 m, 300 % about 188 m. Automatic "
         "keeps the reach the map range alone used to give (map 400 %: blades about 125 m). Higher draws more blades "
         "and far grass, which costs CPU and GPU time, and the game's own LOD clamp can cap the furthest values. "
-        "Game versions 1.4.3 and 1.1.0; on 1.2.1 only the map moves. Takes effect at the next start.",
+        "Game versions 1.4.3 and 1.1.0; on 1.2.1 only the map moves. Takes effect at the next start.\nPerformance: more blades cost GPU time in proportion to the distance; lowering it frees frames in grasslands.",
     [UI_MENU_CLARITY] = "Fog and bloom",
-    [UI_MENU_CLARITY_DESC] = "Reduces distance fog, thins out volumetric fog, and softens bloom in the open world and caves. Takes effect on next start.",
+    [UI_MENU_CLARITY_DESC] = "Reduces distance fog, thins out volumetric fog, and softens bloom in the open world and caves. Takes effect on next start.\nPerformance: costs some GPU time in the colour pass; turning it off frees a little.",
     [UI_MENU_CLARITY_SUBTLE] = "Subtle (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Balanced (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Crystal (5x)",
     [UI_MENU_DARK_NIGHTS] = "Darker nights",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
     [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
                                  "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
                                  "behind moving characters, a little more flicker. K: the sharpest model in every mode. "
-                                 "Applies at once.",
+                                 "Applies at once.\nPerformance: negligible impact.",
     [UI_MENU_DLSS_PRESET_DEFAULT] = "Automatic", [UI_MENU_DLSS_PRESET_K] = "K (sharpest)",
     [UI_MENU_DLSS_PRESET_J] = "J (less ghosting)",
     [UI_MENU_DLSS_CHARS] = "DLSS character trails",
     [UI_MENU_DLSS_CHARS_DESC] = "Reduces the faint trails behind moving characters, animals and what they hold: DLSS takes "
                                 "less of the previous frames there. Stronger removes more of the trails and leaves those "
-                                "edges a little less smooth. Applies at once.",
+                                "edges a little less smooth. Applies at once.\nPerformance: negligible impact.",
     [UI_MENU_DLSS_CHARS_OFF] = "Off", [UI_MENU_DLSS_CHARS_LIGHT] = "Light", [UI_MENU_DLSS_CHARS_MEDIUM] = "Medium",
     [UI_MENU_DLSS_CHARS_FULL] = "Full",
     [UI_MENU_DLSS] = "Upscaling mode",
     [UI_MENU_DLSS_DESC] = "Native anti-aliases the 3D scene at full resolution. Quality, Balanced, Performance and Ultra "
                           "Performance draw it at 67, 58, 50 and 33 % and let the upscaler (DLSS or FSR 3.1) scale it "
-                          "up, which saves GPU time; they replace the 3D render scale. Takes effect at once.",
+                          "up, which saves GPU time; they replace the 3D render scale. Takes effect at once.\nPerformance: modes below Native free GPU time; Native costs GPU time for the smoothing.",
     [UI_MENU_DLSS_DLAA] = "Native", [UI_MENU_DLSS_QUALITY] = "Quality", [UI_MENU_DLSS_BALANCED] = "Balanced",
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
-    [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
+    [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_AA] = "Anti-aliasing",
     [UI_MENU_AA_DESC] = "Edge smoothing at the end of the frame: off, the game's own FXAA, or SMAA 1x, which keeps fine "
-                        "detail sharper than FXAA. With an upscaler on, the game's FXAA stands.",
+                        "detail sharper than FXAA. With an upscaler on, the game's FXAA stands.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_SMAA] = "SMAA",
     [UI_MENU_REFLEX] = "Low Latency",
-    [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
+    [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.\nPerformance: gives no frames; lowers latency. Boost also raises GPU clocks and power draw.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
     [UI_MENU_REFLEX_OFF] = "Off",
     [UI_MENU_REFLEX_ON] = "On",
@@ -260,7 +260,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "RTX GPU and " DLSS_FILE " next to " EXE_FILE "; AMD FSR 3.1 runs on any GPU; AMD FSR 4 "
                                     "(Windows) needs a Radeon GPU AMD offers it for and " FFX_FILES " next to " EXE_FILE ". Off keeps "
                                     "the game's own scaling and FXAA. The HUD is not touched; the upscaler and sharpness "
-                                    "above still fit the game image to the window. Takes effect after a restart.",
+                                    "above still fit the game image to the window. Takes effect after a restart.\nPerformance: modes below Native draw the scene smaller and free GPU time; Native costs some GPU time for the temporal smoothing.",
     [UI_MENU_SCENE_UPSCALER_OFF] = "Off", [UI_MENU_SCENE_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_SCENE_UPSCALER_FSR3] = "AMD FSR 3.1", [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: not offered for this GPU",
@@ -269,50 +269,50 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: needs an NVIDIA RTX GPU",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: " DLSS_FILE " is missing",
     [UI_MENU_FSR_SHARPNESS] = "FSR sharpness",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Sharpening of the 3D scene after AMD FSR 3.1 or FSR 4; 0 turns it off.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Sharpening of the 3D scene after AMD FSR 3.1 or FSR 4; 0 turns it off.\nPerformance: costs some GPU time; turning it off frees a little.",
 
     [UI_MENU_FPS_LIMIT] = "Frame rate limit",
     [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws. Above 60 is experimental and needs Game speed "
-                               "follows the clock.",
+                               "follows the clock.\nPerformance: raising it asks for more CPU and GPU; above 60 is experimental and can break physics or animations.",
     [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_40] = "40 FPS", [UI_MENU_FPS_45] = "45 FPS",
     [UI_MENU_FPS_60] = "60 FPS", [UI_MENU_FPS_90] = "90 FPS", [UI_MENU_FPS_120] = "120 FPS", [UI_MENU_FPS_144] = "144 FPS",
     // the monitor's refresh rate; printf format with the rate in Hz when it is known
     [UI_MENU_FPS_DISPLAY] = "Monitor rate", [UI_MENU_FPS_DISPLAY_HZ] = "Monitor rate (%.0f Hz)",
     [UI_MENU_FRAME_QUEUE] = "Frame queue",
     [UI_MENU_FRAME_QUEUE_DESC] = "The game starts a frame while the previous one waits for its turn on screen: far fewer "
-                                 "dropped frames at the limit, up to one frame more input delay. Applies at once.",
+                                 "dropped frames at the limit, up to one frame more input delay. Applies at once.\nPerformance: does not change the frame rate; it changes latency and presentation smoothness.",
     [UI_MENU_FRAME_GEN] = "Frame generation", [UI_MENU_FRAME_GEN_OFF] = "Off", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
     [UI_MENU_FRAME_GEN_DESC] = "A generated picture between each two the game draws: twice the pictures on screen, the "
                                "game at half the frame limit and the controls about half a frame later. For displays "
-                               "of 120 Hz and more. Not with DLSS or HDR. Applies at once.",
+                               "of 120 Hz and more. Not with DLSS or HDR. Applies at once.\nPerformance: generation measured about 4.25 ms of GPU and 1.4 ms of CPU per generated frame; it doubles the shown frames without the game drawing more.",
     [UI_MENU_REALTIME] = "Game speed follows the clock",
-    [UI_MENU_REALTIME_DESC] = "Steps the game by real time, so a slow frame does not slow the game down.",
+    [UI_MENU_REALTIME_DESC] = "Steps the game by real time, so a slow frame does not slow the game down.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_CLOTH_REALTIME] = "Cloth on the clock",
-    [UI_MENU_CLOTH_REALTIME_DESC] = "Steps cloth and hair by real time as well.",
+    [UI_MENU_CLOTH_REALTIME_DESC] = "Steps cloth and hair by real time as well.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_HIGHFPS_FIX] = "High frame rate fixes",
-    [UI_MENU_HIGHFPS_FIX_DESC] = "Corrects physics that misbehave above 30 frames per second, and objects that stay see-through or invisible above 60.",
+    [UI_MENU_HIGHFPS_FIX_DESC] = "Corrects physics that misbehave above 30 frames per second, and objects that stay see-through or invisible above 60.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_CLIMB_FIX] = "Climbing speed fix",
-    [UI_MENU_CLIMB_FIX_DESC] = "Keeps climbing walls and ladders at full speed above 60 frames per second, so Link reaches the top.",
-    [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Language of the game's text and voices.",
+    [UI_MENU_CLIMB_FIX_DESC] = "Keeps climbing walls and ladders at full speed above 60 frames per second, so Link reaches the top.\nStability: experimental; if something looks wrong, turn this off first.",
+    [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Language of the game's text and voices.\nPerformance: no impact.",
     [UI_MENU_GAME_LANG_AUTO] = "Automatic",
     [UI_MENU_OPERATION_MODE] = "Console mode",
-    [UI_MENU_OPERATION_MODE_DESC] = "Whether the game thinks it runs docked or handheld.",
+    [UI_MENU_OPERATION_MODE_DESC] = "Whether the game thinks it runs docked or handheld.\nPerformance: no impact.",
     [UI_MENU_MODE_DOCKED] = "Docked", [UI_MENU_MODE_HANDHELD] = "Handheld",
     [UI_MENU_ASSUME_FOCUS] = "Keep running out of focus",
     [UI_MENU_ASSUME_FOCUS_DESC] = "On (the default), the game keeps running while you are in another window, and the "
                                   "keyboard stays quiet until the window is in front again. Off, it pauses when its "
                                   "window loses focus, as on the Switch when Home is pressed; a load interrupted that "
-                                  "way can stop for good.",
+                                  "way can stop for good.\nPerformance: no impact.",
 
     [UI_MENU_PLAY_TIME] = "Play time",
     [UI_MENU_PLAY_TIME_DESC] = "Time in the game over all runs, counted while the game window has the focus and the game "
-                               "draws frames. Kept in playtime.txt in the profile folder, next to the saves.",
+                               "draws frames. Kept in playtime.txt in the profile folder, next to the saves.\nPerformance: no impact.",
     [UI_MENU_PLAY_TIME_HM] = "%llu h %02u min", [UI_MENU_PLAY_TIME_SESSION] = "this run: %s",
     [UI_MENU_MODS_BUILTIN] = "Built into the port", [UI_MENU_MODS_INSTALLED] = "Installed mods",
     [UI_MENU_MODS_NONE] = "No mods yet. Unpack a mod into the mods folder, one folder per mod with its romfs folder "
                           "inside, and restart the game. TKMM can export its merged mods into a folder there too.",
     [UI_MENU_MODS_OPEN] = "Open mods folder",
-    [UI_MENU_MODS_OPEN_DESC] = "Shows the folder the game loads mods from. It is created if it is missing.",
+    [UI_MENU_MODS_OPEN_DESC] = "Shows the folder the game loads mods from. It is created if it is missing.\nPerformance: no impact.",
     [UI_MENU_MODS_ROW_DESC] = "Game files it replaces: %u. New files it adds: %u.",
     [UI_MENU_MODS_OVERRIDDEN] = "%u of its files come from %s, which is higher in the list.",
     [UI_MENU_MODS_MOVE_HINT] = "The top face button or Ctrl+Up moves it up, the left face button or Ctrl+Down moves it "
@@ -333,35 +333,35 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_UNUSED] = "not used",
     [UI_MENU_MODS_FPS60] = "60 FPS patch",
     [UI_MENU_MODS_FPS60_DESC] = "The port's own patch for 60 frames per second. Set it with Frame rate limit on the "
-                                "Game tab.",
+                                "Game tab.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_MODS_RES] = "Resolution patch",
     [UI_MENU_MODS_RES_DESC] = "The port's own patch for resolutions above 1080p. Set it with Game resolution on the "
-                              "Screen tab.",
+                              "Screen tab.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_MODS_QUICKMENU] = "Quick menu fix",
     [UI_MENU_MODS_QUICKMENU_DESC] = "The port's fix for the black background of the weapon, shield and material menus "
-                                    "at 60 FPS.",
+                                    "at 60 FPS.\nStability: experimental; if something looks wrong, turn this off first.",
 
-    [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game.",
-    [UI_MENU_VOLUME_MUSIC] = "Music volume", [UI_MENU_VOLUME_MUSIC_DESC] = "Volume of background music.",
-    [UI_MENU_VOLUME_SFX] = "SFX volume", [UI_MENU_VOLUME_SFX_DESC] = "Volume of sound effects.",
-    [UI_MENU_VOLUME_VOICE] = "Voice volume", [UI_MENU_VOLUME_VOICE_DESC] = "Volume of character voices.",
+    [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game.\nPerformance: no impact.",
+    [UI_MENU_VOLUME_MUSIC] = "Music volume", [UI_MENU_VOLUME_MUSIC_DESC] = "Volume of background music.\nPerformance: no impact.",
+    [UI_MENU_VOLUME_SFX] = "SFX volume", [UI_MENU_VOLUME_SFX_DESC] = "Volume of sound effects.\nPerformance: no impact.",
+    [UI_MENU_VOLUME_VOICE] = "Voice volume", [UI_MENU_VOLUME_VOICE_DESC] = "Volume of character voices.\nPerformance: no impact.",
     [UI_MENU_AUDIO_CHANNELS] = "Speakers",
     [UI_MENU_AUDIO_CHANNELS_DESC] = "Stereo or 5.1 surround output. Automatic picks 5.1 when the Windows speaker setup "
-                                    "has six or more channels. Applies after a restart.",
+                                    "has six or more channels. Applies after a restart.\nPerformance: no impact.",
     [UI_MENU_CHANNELS_AUTO] = "Automatic", [UI_MENU_CHANNELS_STEREO] = "Stereo", [UI_MENU_CHANNELS_51] = "5.1 surround",
     [UI_MENU_AUDIO_DEVICE] = "Output device",
     [UI_MENU_AUDIO_DEVICE_DESC] = "Where the sound plays. System default follows the Windows default device. A chosen "
                                   "device that is unplugged falls back to the system default until it is back. "
-                                  "Applies at once.",
+                                  "Applies at once.\nPerformance: no impact.",
     [UI_MENU_AUDIO_DEVICE_DEFAULT] = "System default",
 
-    [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Aiming with the controller's gyroscope: tilt the controller to fine-aim the bow, the camera and Ultrahand while the right stick still turns the view. Needs a controller with a gyroscope.",
+    [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Aiming with the controller's gyroscope: tilt the controller to fine-aim the bow, the camera and Ultrahand while the right stick still turns the view. Needs a controller with a gyroscope.\nPerformance: no impact.",
     [UI_MENU_GYRO_CALIBRATION] = "Gyro bias calibration",
     [UI_MENU_GYRO_CALIBRATION_DESC] = "Subtracts the controller's resting drift, measured with the calibrate row "
-                                      "below. The measured values stay saved when this is off.",
+                                      "below. The measured values stay saved when this is off.\nPerformance: no impact.",
     [UI_MENU_GYRO_CALIBRATE] = "Calibrate gyro",
     [UI_MENU_GYRO_CALIBRATE_DESC] = "Measures the gyroscope's resting drift and removes it. Put the controller down or "
-                                    "hold it still for two seconds.",
+                                    "hold it still for two seconds.\nPerformance: no impact.",
     [UI_MENU_GYRO_CALIBRATE_WAIT] = "Calibrating...",
     [UI_MENU_GYRO_CALIBRATED] = "%s, calibrated",
     [UI_MENU_GYRO_CALIBRATE_FAILED] = "Calibration failed",
@@ -369,18 +369,18 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "Gyro drift learning at rest",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Learns the drift left in the gyro whenever the controller lies still on a "
                                     "table, and subtracts it. For a bow aim that slowly slides even after "
-                                    "calibration. A controller held in the hand is not learned from. Experimental.",
+                                    "calibration. A controller held in the hand is not learned from. Experimental.\nPerformance: no impact.",
     [UI_MENU_RUMBLE_STRENGTH] = "Vibration strength",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.",
+    [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.\nPerformance: no impact.",
     [UI_MENU_RUMBLE_CURVE] = "Vibration curve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Lower values make weak vibration stronger.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Lower values make weak vibration stronger.\nPerformance: no impact.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Trigger vibration (Xbox)",
-    [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Vibrates the triggers of an Xbox controller too.",
+    [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Vibrates the triggers of an Xbox controller too.\nPerformance: no impact.",
     [UI_MENU_PAD_LAYOUT] = "Button layout",
     [UI_MENU_PAD_LAYOUT_DESC] = "Which button is A. Nintendo: the right one, as on a Switch. Xbox: the bottom one, as "
                                 "labelled on an Xbox controller (cross on a PlayStation controller). Automatic picks "
                                 "Nintendo for controllers with Nintendo labels and Xbox for the others. Which "
-                                "controller the game's prompts show is set under Button prompts.",
+                                "controller the game's prompts show is set under Button prompts.\nPerformance: no impact.",
     [UI_MENU_PAD_LAYOUT_AUTO] = "Automatic", [UI_MENU_PAD_LAYOUT_NINTENDO] = "Nintendo (A right)",
     [UI_MENU_PAD_LAYOUT_XBOX] = "Xbox (A bottom)",
     [UI_MENU_PAD_LAYOUT_IN_USE] = "in use: %s",
@@ -393,7 +393,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                              "mouse buttons of the keyboard's default layout (E, Shift, Space, left click...) and the "
                              "mouse for the camera. The game reads its prompts at start, so they change after a "
                              "restart. They are part of the game's files, so a button you remap in Controls keeps its "
-                             "old prompt on screen.",
+                             "old prompt on screen.\nPerformance: no impact.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "prompt files missing: run the setup again",
@@ -404,32 +404,32 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OUTPUT_RES_PREPARING] = "layout being made in the background; used at the next start",
     [UI_MENU_PROMPTS_PREPARING] = "prompt files being made in the background; used at the next start",
     [UI_MENU_PREPARE_RETRY] = "Try again",
-    [UI_MENU_PREPARE_RETRY_DESC] = "Starts the setup's tools again to make the missing interface layout or button prompt files in the background. The game keeps running; it uses them from its next start.",
+    [UI_MENU_PREPARE_RETRY_DESC] = "Starts the setup's tools again to make the missing interface layout or button prompt files in the background. The game keeps running; it uses them from its next start.\nPerformance: no impact.",
     [UI_MENU_SHAPE_PREPARE_FAILED] = "the setup's tools did not start: run the setup again",
     [UI_MENU_PROMPTS_OFF_MODS] = "off: a RomFS mod replaces their files",
     [UI_MENU_PROMPTS_OFF_PATCHES] = "off while TOTK_ROMFS_PATCHES is set",
     [UI_MENU_RESTART] = "Restart now",
     [UI_MENU_RESTART_DESC] = "Closes the game and starts it again with the new prompts. Progress since your last save "
-                             "is lost.",
+                             "is lost.\nStability: unsaved progress is lost on restart.",
     [UI_MENU_RESTART_CONFIRM] = "Restart the game now? Progress since your last save is lost.",
     [UI_MENU_RESTART_YES] = "Restart",
     [UI_MENU_RESTART_SAVING] = "The game is saving: Restart is possible in a moment.",
     [UI_MENU_GROUP_STICKS] = "Analog sticks",
     [UI_MENU_LSTICK_DEADZONE] = "Left stick dead zone", [UI_MENU_RSTICK_DEADZONE] = "Right stick dead zone",
-    [UI_MENU_STICK_DEADZONE_DESC] = "How far the left stick moves before Link does. Raise it if Link walks on his own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it.",
+    [UI_MENU_STICK_DEADZONE_DESC] = "How far the left stick moves before Link does. Raise it if Link walks on his own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it.\nPerformance: no impact.",
     [UI_MENU_STICK_DEADZONE_NOW] = "stick now: %.0f %%",
     [UI_MENU_MOUSE_MODE] = "Mouse camera",
-    [UI_MENU_MOUSE_MODE_DESC] = "Direct: the camera turns by how far the mouse moves, as in a PC game, with no stick dead zone or curve. Stick emulation: the mouse acts as the right stick.",
+    [UI_MENU_MOUSE_MODE_DESC] = "Direct: the camera turns by how far the mouse moves, as in a PC game, with no stick dead zone or curve. Stick emulation: the mouse acts as the right stick.\nPerformance: no impact.",
     [UI_MENU_MOUSE_STICK] = "Stick emulation",
     [UI_MENU_MOUSE_DIRECT] = "Direct",
     [UI_MENU_MENU_CURSOR] = "Mouse in the game's menus",
-    [UI_MENU_MENU_CURSOR_DESC] = "In the game's own menus (title, inventory, shops, dialogue choices) the pointer shows: the item under it is selected, left click confirms, right click goes back. Only after the mouse or a key was used last, so a gamepad sees the menus unchanged (game 1.4.3).",
+    [UI_MENU_MENU_CURSOR_DESC] = "In the game's own menus (title, inventory, shops, dialogue choices) the pointer shows: the item under it is selected, left click confirms, right click goes back. Only after the mouse or a key was used last, so a gamepad sees the menus unchanged (game 1.4.3).\nPerformance: no impact.",
     [UI_MENU_MAP_CLICK] = "Left click on the map",
-    [UI_MENU_MAP_CLICK_DESC] = "On the Purah Pad's map, the left mouse button presses A at the map's cursor instead of the button it is bound to (Y by default). Needs Mouse in the game's menus (game 1.4.3).",
+    [UI_MENU_MAP_CLICK_DESC] = "On the Purah Pad's map, the left mouse button presses A at the map's cursor instead of the button it is bound to (Y by default). Needs Mouse in the game's menus (game 1.4.3).\nPerformance: no impact.",
     [UI_MENU_DIALOGUE_CLICK] = "Clicks in dialogue",
-    [UI_MENU_DIALOGUE_CLICK_DESC] = "While a dialogue box is open, left click presses B (it continues the text and skips its scroll) and right click presses A, instead of the buttons they are bound to (Y by default, which opens the dialogue log, and ZL). Dialogue choices keep the pointer: left click picks (game 1.4.3).",
+    [UI_MENU_DIALOGUE_CLICK_DESC] = "While a dialogue box is open, left click presses B (it continues the text and skips its scroll) and right click presses A, instead of the buttons they are bound to (Y by default, which opens the dialogue log, and ZL). Dialogue choices keep the pointer: left click picks (game 1.4.3).\nPerformance: no impact.",
     [UI_MENU_POINTER_IMAGE] = "Game pointer",
-    [UI_MENU_POINTER_IMAGE_DESC] = "While the cursor is not captured (the game's menus, this menu, after Esc), the window shows a gold arrowhead of its own instead of the system arrow, sized for the screen's scale.",
+    [UI_MENU_POINTER_IMAGE_DESC] = "While the cursor is not captured (the game's menus, this menu, after Esc), the window shows a gold arrowhead of its own instead of the system arrow, sized for the screen's scale.\nPerformance: no impact.",
     [UI_GAME_EXIT] = "Exit to Desktop",
     [UI_GAME_EXIT_CONFIRM] = "Exit to the desktop?\nProgress since your last save will be lost.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Exit to the desktop?",
@@ -438,13 +438,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (below To Title Screen) and at the "
         "bottom of the title menu, where a Switch 2 without the upgrade pack shows Nintendo Switch "
         "2 Edition. It asks first, then closes the game as Quit game does: progress since the last "
-        "save is lost. Game version 1.4.3 only.",
+        "save is lost. Game version 1.4.3 only.\nPerformance: no impact.",
     [UI_GAME_EXIT_CLOSING] = "Closing the game...",
     [UI_MENU_QUICKSAVE] = "Quick save and load",
-    [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save (the quicksave folder of the profile) and shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.",
+    [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save (the quicksave folder of the profile) and shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.\nStability: replaces the game's oldest autosave; the manual save is untouched.",
     [UI_MENU_QUICKSAVE_KEY] = "Quick save key",
     [UI_MENU_QUICKLOAD_KEY] = "Quick load key",
-    [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).",
+    [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).\nPerformance: no impact.",
     [UI_QS_SAVED] = "Game saved",
     [UI_QS_LOADING] = "Loading the quick save",
     [UI_QS_NOT_NOW] = "Quick save is not possible right now",
@@ -452,61 +452,61 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_QS_FAILED] = "Quick save failed: see totk.log",
     [UI_QS_LOAD_FAILED] = "Quick load failed: see totk.log",
     [UI_MENU_MOUSE_SENS] = "Mouse camera sensitivity",
-    [UI_MENU_MOUSE_SENS_DESC] = "How fast the mouse turns the camera.",
+    [UI_MENU_MOUSE_SENS_DESC] = "How fast the mouse turns the camera.\nPerformance: no impact.",
     [UI_MENU_WALK_KEY] = "Walk key",
     [UI_MENU_WALK_KEY_DESC] = "Hold it to tilt the keyboard's sticks part of the way, so the keyboard walks instead of "
-                              "runs. The walk scale sets how far. A controller and the mouse are not affected.",
+                              "runs. The walk scale sets how far. A controller and the mouse are not affected.\nPerformance: no impact.",
     [UI_MENU_WALK_KEY_TAKEN] = "also %s",
     [UI_MENU_WALK_SCALE] = "Walk scale",
     [UI_MENU_WALK_SCALE_DESC] = "The tilt the keyboard's sticks get while the walk key is held. Half is a walk, the "
-                                "full tilt a run.",
+                                "full tilt a run.\nPerformance: no impact.",
     [UI_MENU_FREECAM] = "Free camera",
     [UI_MENU_FREECAM_DESC] = "Lets a combo or a key below detach the view from Link and fly it. Off by default: "
         "with it off the game's camera code runs as shipped. Takes effect after a restart. "
-        "Game version 1.4.3.",
+        "Game version 1.4.3.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Turn on Free camera above, then restart",
     [UI_MENU_FREECAM_PAD] = "Free camera combo",
     [UI_MENU_FREECAM_PAD_DESC] = "Gamepad buttons pressed together that step the view through three stages: it leaves "
         "Link and flies, it stays where it was left while Link plays on, and it comes back. While it flies the game "
         "gets no input: the left stick flies along the view and sideways, the triggers up and down, the right stick "
         "turns, and each press of L or R halves or doubles the speed. Locked, Link walks where the left stick points "
-        "on screen. Game version 1.4.3.",
+        "on screen. Game version 1.4.3.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_FREECAM_PAD_V143] = "Game version 1.4.3 only",
     [UI_MENU_FREECAM_KEY] = "Free camera key",
     [UI_MENU_FREECAM_KEY_DESC] = "A key that steps the view through the same stages: it leaves Link and flies, it "
         "stays while Link plays on, and it comes back. While it flies: W A S D fly along the view and sideways, the "
         "keys bound to ZR and ZL (X and Z by default) up and down, the mouse and the arrow keys turn, and the keys "
-        "bound to L and R (Q and R) halve or double the speed. Game version 1.4.3.",
+        "bound to L and R (Q and R) halve or double the speed. Game version 1.4.3.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay tweaks",
-    [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mouse wheel controls for Ultrahand rotation and distance, item and weapon switching, and smooth map zoom.",
+    [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mouse wheel controls for Ultrahand rotation and distance, item and weapon switching, and smooth map zoom.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE] = "Ultrahand wheel rotation",
-    [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE_DESC] = "Turn objects held by Ultrahand directly with the mouse wheel.",
+    [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE_DESC] = "Turn objects held by Ultrahand directly with the mouse wheel.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS] = "Ultrahand C rotation axis",
-    [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS_DESC] = "Hold C while scrolling to turn held objects around the alternate axis.",
+    [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS_DESC] = "Hold C while scrolling to turn held objects around the alternate axis.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY] = "Ultrahand rotation sensitivity",
-    [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY_DESC] = "How fast the mouse wheel turns held objects.",
+    [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY_DESC] = "How fast the mouse wheel turns held objects.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE] = "Ultrahand wheel distance",
-    [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE_DESC] = "Right-click + mouse wheel pushes or pulls held objects.",
+    [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE_DESC] = "Right-click + mouse wheel pushes or pulls held objects.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_DISTANCE_SENSITIVITY] = "Ultrahand distance sensitivity",
-    [UI_MENU_GAMEPLAY_DISTANCE_SENSITIVITY_DESC] = "How fast the mouse wheel changes object distance.",
+    [UI_MENU_GAMEPLAY_DISTANCE_SENSITIVITY_DESC] = "How fast the mouse wheel changes object distance.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_WEAPON_WHEEL] = "Weapon wheel selection",
-    [UI_MENU_GAMEPLAY_WEAPON_WHEEL_DESC] = "Scroll mouse wheel in free roam to switch weapons. Confirm with E.",
+    [UI_MENU_GAMEPLAY_WEAPON_WHEEL_DESC] = "Scroll mouse wheel in free roam to switch weapons. Confirm with E.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY] = "Weapon wheel sensitivity",
-    [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY_DESC] = "Scroll steps needed to advance to the next weapon.",
+    [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY_DESC] = "Scroll steps needed to advance to the next weapon.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ITEM_WHEEL] = "Quick menu wheel selection",
-    [UI_MENU_GAMEPLAY_ITEM_WHEEL_DESC] = "Scroll mouse wheel to browse items while a quick-selection menu is open.",
+    [UI_MENU_GAMEPLAY_ITEM_WHEEL_DESC] = "Scroll mouse wheel to browse items while a quick-selection menu is open.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY] = "Quick menu wheel sensitivity",
-    [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY_DESC] = "Scroll steps needed to advance through items in quick-selection menus.",
+    [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY_DESC] = "Scroll steps needed to advance through items in quick-selection menus.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_ITEM_AD] = "Quick menu A / D navigation",
-    [UI_MENU_GAMEPLAY_ITEM_AD_DESC] = "Press A / D to navigate left and right in quick-selection menus.",
+    [UI_MENU_GAMEPLAY_ITEM_AD_DESC] = "Press A / D to navigate left and right in quick-selection menus.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_MAP_ZOOM] = "Smooth map zoom",
-    [UI_MENU_GAMEPLAY_MAP_ZOOM_DESC] = "Smooth inertial zoom on the Purah Pad map using the mouse wheel.",
+    [UI_MENU_GAMEPLAY_MAP_ZOOM_DESC] = "Smooth inertial zoom on the Purah Pad map using the mouse wheel.\nPerformance: no impact.",
     [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY] = "Map zoom sensitivity",
-    [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY_DESC] = "How fast the mouse wheel zooms the map.",
+    [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY_DESC] = "How fast the mouse wheel zooms the map.\nPerformance: no impact.",
     [UI_MENU_STICK_SENS] = "Stick camera speed",
     [UI_MENU_STICK_SENS_DESC] = "Multiplies the game's own right-stick camera speed, top speed included, at each of the "
-                                "game's five camera sensitivities. The mouse keeps its own setting.",
+                                "game's five camera sensitivities. The mouse keeps its own setting.\nPerformance: no impact.",
 
     [UI_BINDS_HELP] = "Select a cell and press A or Enter, then the key, mouse button or controller button. Delete or "
                       "X clears a cell. A key in use moves here; a controller button swaps with the one it replaces.",
@@ -517,7 +517,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_BINDS_CANCEL_HINT] = "Esc cancels, or wait %d s",
     [UI_BINDS_TAKEN] = "%s was taken from %s", [UI_BINDS_SWAPPED] = "%s swapped with %s",
     [UI_BINDS_RESET] = "Reset all buttons",
-    [UI_BINDS_RESET_DESC] = "Back to the default keys and controller buttons. The button layout above applies again: remapped controller buttons stay where you put them until this reset.",
+    [UI_BINDS_RESET_DESC] = "Back to the default keys and controller buttons. The button layout above applies again: remapped controller buttons stay where you put them until this reset.\nStability: you lose your remapped keys and buttons.",
     [UI_BIND_A] = "A", [UI_BIND_B] = "B", [UI_BIND_X] = "X", [UI_BIND_Y] = "Y",
     [UI_BIND_LCLICK] = "Left stick click", [UI_BIND_RCLICK] = "Right stick click", [UI_BIND_L] = "L",
     [UI_BIND_R] = "R", [UI_BIND_ZL] = "ZL", [UI_BIND_ZR] = "ZR", [UI_BIND_PLUS] = "Plus", [UI_BIND_MINUS] = "Minus",
@@ -588,11 +588,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_LOAD_FAILED] = "Not an amiibo dump (540-byte NTAG215): %s",
     [UI_MENU_AMIIBO_REMOVED] = "Amiibo lifted",
     [UI_MENU_AMIIBO_STATUS] = "Status: %s",
-    [UI_MENU_MENU_LANG] = "Menu language", [UI_MENU_MENU_LANG_DESC] = "Language of this menu and the overlay.",
+    [UI_MENU_MENU_LANG] = "Menu language", [UI_MENU_MENU_LANG_DESC] = "Language of this menu and the overlay.\nPerformance: no impact.",
     [UI_MENU_MENU_LANG_AUTO] = "Automatic (from Windows)",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Shows \"Playing TotK Recomp\" with the play time in your Discord status while the "
-                                 "game runs. discord_app_id and discord_image in totk.ini choose the application.",
+                                 "game runs. discord_app_id and discord_image in totk.ini choose the application.\nPerformance: negligible impact.",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
     [UI_MENU_GROUP_FRAME] = "Frame rate",
@@ -600,102 +600,102 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GROUP_TEXMEM] = "Textures and memory", [UI_MENU_GROUP_FIXES] = "Render fixes",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Diagnostics",
     [UI_MENU_ASYNC_PREEMPT] = "Virtual core preemption",
-    [UI_MENU_ASYNC_PREEMPT_DESC] = "Lets a game thread interrupt another one on the same virtual core.",
+    [UI_MENU_ASYNC_PREEMPT_DESC] = "Lets a game thread interrupt another one on the same virtual core.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_PREEMPT_OFF] = "Off", [UI_MENU_PREEMPT_ON] = "On", [UI_MENU_PREEMPT_INHERIT] = "Inheritance only",
     [UI_MENU_REPLAY_ASYNC] = "GPU frame prep on its own thread",
-    [UI_MENU_REPLAY_ASYNC_DESC] = "Prepares frames for the GPU on a separate thread instead of the game thread. Adds up to one frame of latency.",
+    [UI_MENU_REPLAY_ASYNC_DESC] = "Prepares frames for the GPU on a separate thread instead of the game thread. Adds up to one frame of latency.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_REPLAY_WORKERS] = "GPU frame prep threads",
-    [UI_MENU_REPLAY_WORKERS_DESC] = "Records large frames for the GPU on several threads at once. Helps when the CPU limits the frame rate; needs 8 or more logical processors. Off records on one thread.",
+    [UI_MENU_REPLAY_WORKERS_DESC] = "Records large frames for the GPU on several threads at once. Helps when the CPU limits the frame rate; needs 8 or more logical processors. Off records on one thread.\nPerformance: more threads help when CPU-bound, but going past the physical cores hurts the frame floor.",
     [UI_MENU_REPLAY_WORKERS_NOW] = "now: %s",
     [UI_MENU_TIMER_1MS] = "1 ms Windows timer",
-    [UI_MENU_TIMER_1MS_DESC] = "Raises the system timer resolution to 1 ms for steadier frame pacing.",
+    [UI_MENU_TIMER_1MS_DESC] = "Raises the system timer resolution to 1 ms for steadier frame pacing.\nPerformance: does not change the frame rate; it changes latency and presentation smoothness.",
     [UI_MENU_SYNC_AHEAD] = "One frame ahead of the GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "The game builds the next frame while the graphics card still draws the previous one. More frames per second, one frame more input delay.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "The game builds the next frame while the graphics card still draws the previous one. More frames per second, one frame more input delay.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_HOST_CHECKPOINT] = "Quick core hand-over",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "A game thread gives its virtual core to a more important one as soon as it leaves the port's own code, not at its next system call.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "A game thread gives its virtual core to a more important one as soon as it leaves the port's own code, not at its next system call.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_PIPE_WAIT] = "Waiting draw handling",
-    [UI_MENU_PIPE_WAIT_DESC] = "Default keeps the current scheduling with a reserved worker for waiting draws; Old (draw) uses the previous scheduling.",
+    [UI_MENU_PIPE_WAIT_DESC] = "Default keeps the current scheduling with a reserved worker for waiting draws; Old (draw) uses the previous scheduling.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_PIPE_WAIT_DEFAULT] = "Default", [UI_MENU_PIPE_WAIT_DRAW] = "Old (draw)",
     [UI_MENU_PIPE_SKIP] = "Draws skipped while a pipeline builds",
-    [UI_MENU_PIPE_SKIP_DESC] = "Which draws are dropped instead of waiting for their pipeline.",
+    [UI_MENU_PIPE_SKIP_DESC] = "Which draws are dropped instead of waiting for their pipeline.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_PIPE_SKIP_STRICT] = "Strict", [UI_MENU_PIPE_SKIP_ANY] = "Any",
     [UI_MENU_PIPE_SKIP_FULLSCREEN] = "Fullscreen passes",
     [UI_MENU_LIB_PREBUILD] = "Stage library prebuild",
-    [UI_MENU_LIB_PREBUILD_DESC] = "Builds shader stage libraries ahead of time in the background.",
+    [UI_MENU_LIB_PREBUILD_DESC] = "Builds shader stage libraries ahead of time in the background.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_LIB_PREBUILD_THREADS] = "Stage library prebuild threads",
-    [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "Threads used for the prebuild; Automatic picks a number from your CPU.",
+    [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "Threads used for the prebuild; Automatic picks a number from your CPU.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_PIPE_PREBUILD] = "Pipeline prebuild",
-    [UI_MENU_PIPE_PREBUILD_DESC] = "Builds the pipelines the game is known to need ahead of time, in the background, so they do not stall a frame when first used. Costs CPU and memory while it runs; turn it off only to compare or if it misbehaves.",
+    [UI_MENU_PIPE_PREBUILD_DESC] = "Builds the pipelines the game is known to need ahead of time, in the background, so they do not stall a frame when first used. Costs CPU and memory while it runs; turn it off only to compare or if it misbehaves.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_PREWARM_XLATE] = "Translator prewarm",
-    [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.",
+    [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_GPL] = "Graphics pipeline library",
-    [UI_MENU_GPL_DESC] = "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.",
+    [UI_MENU_GPL_DESC] = "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
     [UI_MENU_PIPE_FAST_ONLY] = "Fast pipelines only",
     [UI_MENU_PIPE_FAST_ONLY_DESC] = "Each graphics pipeline stays the fast link of its stage libraries; the optimised "
                                     "build never replaces it, and the pipeline cache file is neither read nor written. "
                                     "Faster start and no background builds, but the fast-linked shader code can render "
-                                    "slower on some GPUs. Off by default; try it and compare.",
-    [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where the Switch's compressed ASTC textures are decoded: on the GPU, by the GPU's native ASTC support when it has it, or on the CPU. Automatic picks the fastest the card offers; CPU is the slow fallback for cards without either.",
+                                    "slower on some GPUs. Off by default; try it and compare.\nPerformance and stability: experimental; saves background CPU work and can cost some GPU time, test it A/B restarting between values.",
+    [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where the Switch's compressed ASTC textures are decoded: on the GPU, by the GPU's native ASTC support when it has it, or on the CPU. Automatic picks the fastest the card offers; CPU is the slow fallback for cards without either.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_ASTC_AUTO] = "Automatic", [UI_MENU_ASTC_GPU] = "GPU shader", [UI_MENU_ASTC_NATIVE] = "Native",
     [UI_MENU_ASTC_CPU] = "CPU",
-    [UI_MENU_MEMORY] = "GPU memory mode", [UI_MENU_MEMORY_DESC] = "How game memory reaches the GPU. Automatic imports it on an integrated GPU and mirrors it into video memory on a discrete card; Verify checks the mirrors against the game memory and is only for diagnosing broken graphics, it is slow. Leave it on Automatic unless a bug report asks for another mode.",
+    [UI_MENU_MEMORY] = "GPU memory mode", [UI_MENU_MEMORY_DESC] = "How game memory reaches the GPU. Automatic imports it on an integrated GPU and mirrors it into video memory on a discrete card; Verify checks the mirrors against the game memory and is only for diagnosing broken graphics, it is slow. Leave it on Automatic unless a bug report asks for another mode.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
     [UI_MENU_MEMORY_AUTO] = "Automatic", [UI_MENU_MEMORY_IMPORT] = "Import", [UI_MENU_MEMORY_MIRROR] = "Mirror",
     [UI_MENU_MEMORY_VERIFY] = "Verify",
-    [UI_MENU_TEX_ALIAS] = "Texture aliasing", [UI_MENU_TEX_ALIAS_DESC] = "A new texture created over a live texture's memory starts with that content instead of empty.",
-    [UI_MENU_TEX_VRAM_PRESSURE] = "Texture memory limit", [UI_MENU_TEX_VRAM_PRESSURE_DESC] = "Percent of video memory above which textures the game released are dropped (they come back from storage when used again). 0 keeps them.",
-    [UI_MENU_ASTC_BC] = "Compress ASTC to BC3", [UI_MENU_ASTC_BC_DESC] = "With the GPU decoder: re-encodes decoded ASTC textures to BC3, a quarter of the video memory. Textures look slightly blockier. Auto: on for GPUs with 4 GB of video memory or less.",
-    [UI_MENU_LOD_GUARD] = "LOD guard", [UI_MENU_LOD_GUARD_DESC] = "Prevents objects flashing in the wrong place or a flat far field for a frame, by waiting for the game to finish rewriting level-of-detail data before the GPU reads it.",
+    [UI_MENU_TEX_ALIAS] = "Texture aliasing", [UI_MENU_TEX_ALIAS_DESC] = "A new texture created over a live texture's memory starts with that content instead of empty.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
+    [UI_MENU_TEX_VRAM_PRESSURE] = "Texture memory limit", [UI_MENU_TEX_VRAM_PRESSURE_DESC] = "Percent of video memory above which textures the game released are dropped (they come back from storage when used again). 0 keeps them.\nPerformance: raises VRAM use; on a tight card it can cause stutter or out-of-memory failures.",
+    [UI_MENU_ASTC_BC] = "Compress ASTC to BC3", [UI_MENU_ASTC_BC_DESC] = "With the GPU decoder: re-encodes decoded ASTC textures to BC3, a quarter of the video memory. Textures look slightly blockier. Auto: on for GPUs with 4 GB of video memory or less.\nPerformance: saves a lot of VRAM (textures take a quarter); on a 6 GB card it is the difference between playing and running out of memory.",
+    [UI_MENU_LOD_GUARD] = "LOD guard", [UI_MENU_LOD_GUARD_DESC] = "Prevents objects flashing in the wrong place or a flat far field for a frame, by waiting for the game to finish rewriting level-of-detail data before the GPU reads it.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
     [UI_MENU_FIX_C0] = "Constant buffer fix",
-    [UI_MENU_FIX_C0_DESC] = "Fills the driver-reserved constant bank c0 (storage sizes, dispatch size, point size, base instance) instead of reading zeros.",
+    [UI_MENU_FIX_C0_DESC] = "Fills the driver-reserved constant bank c0 (storage sizes, dispatch size, point size, base instance) instead of reading zeros.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
     [UI_MENU_FIX_ZERO] = "Zero new GPU memory",
-    [UI_MENU_FIX_ZERO_DESC] = "New GPU memory pools start zero-filled, as Switch memory does.",
+    [UI_MENU_FIX_ZERO_DESC] = "New GPU memory pools start zero-filled, as Switch memory does.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Particles after DLAA",
     [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "With DLAA, dust and other particles are drawn over the picture DLSS has "
                                         "already smoothed, as the game draws them without DLSS: small particles in "
                                         "fog (shrines) no longer vanish or leave trails. The fog and the clouds still "
                                         "go through DLSS, so distant edges against the sky stay clean. Off: DLSS also "
                                         "processes the particles, as before. DLAA mode only; the upscaling DLSS modes "
-                                        "always process them. Applies at once.",
+                                        "always process them. Applies at once.\nPerformance: negligible impact.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Fixed DLSS exposure",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS takes the brightness of the game's picture as it is instead of "
                                          "estimating the exposure from each frame: in dark scenes (the Depths) large "
                                          "fogged areas no longer turn darker or lighter for a frame while the camera "
-                                         "moves. Off: DLSS estimates the exposure itself, as before. Applies at once.",
+                                         "moves. Off: DLSS estimates the exposure itself, as before. Applies at once.\nPerformance: negligible impact.",
     [UI_MENU_BIND_SKIP] = "Skip repeated binds",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimisation: when a draw binds the same buffers and textures as the one before, the repeated binding work is skipped. Turn it off only to check whether it causes wrong graphics.",
-    [UI_MENU_SHADER_MEMO] = "Shader memo", [UI_MENU_SHADER_MEMO_DESC] = "Optimisation: remembers which shader program each draw state resolved to, instead of looking it up again. Turn it off only to check whether it causes wrong graphics.",
-    [UI_MENU_PIPE_MEMO] = "Pipeline memo", [UI_MENU_PIPE_MEMO_DESC] = "Optimisation: when a draw repeats the previous draw's pipeline state, the pipeline is reused instead of looked up again. Turn it off only to check whether it causes wrong graphics.",
-    [UI_MENU_TEX_MEMO] = "Texture binding memo", [UI_MENU_TEX_MEMO_DESC] = "Optimisation: remembers the texture descriptors built for earlier draws and reuses them when the same textures repeat. Turn it off only to check whether it causes wrong graphics.",
+    [UI_MENU_BIND_SKIP_DESC] = "Optimisation: when a draw binds the same buffers and textures as the one before, the repeated binding work is skipped. Turn it off only to check whether it causes wrong graphics.\nPerformance: on, it saves CPU time; turning it off is only for diagnosis.",
+    [UI_MENU_SHADER_MEMO] = "Shader memo", [UI_MENU_SHADER_MEMO_DESC] = "Optimisation: remembers which shader program each draw state resolved to, instead of looking it up again. Turn it off only to check whether it causes wrong graphics.\nPerformance: on, it saves CPU time; turning it off is only for diagnosis.",
+    [UI_MENU_PIPE_MEMO] = "Pipeline memo", [UI_MENU_PIPE_MEMO_DESC] = "Optimisation: when a draw repeats the previous draw's pipeline state, the pipeline is reused instead of looked up again. Turn it off only to check whether it causes wrong graphics.\nPerformance: on, it saves CPU time; turning it off is only for diagnosis.",
+    [UI_MENU_TEX_MEMO] = "Texture binding memo", [UI_MENU_TEX_MEMO_DESC] = "Optimisation: remembers the texture descriptors built for earlier draws and reuses them when the same textures repeat. Turn it off only to check whether it causes wrong graphics.\nPerformance: on, it saves CPU time; turning it off is only for diagnosis.",
     [UI_MENU_DESC_TEMPLATE] = "Descriptor templates",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimisation: writes a draw's descriptors in one bulk update instead of one by one. Turn it off only to check whether it causes wrong graphics.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimisation: writes a draw's descriptors in one bulk update instead of one by one. Turn it off only to check whether it causes wrong graphics.\nPerformance: on, it saves CPU time; turning it off is only for diagnosis.",
     [UI_MENU_PUSH_SKIP] = "Skip repeated push constants",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimisation: push constants that repeat the previous draw's are not written again. Turn it off only to check whether it causes wrong graphics.",
+    [UI_MENU_PUSH_SKIP_DESC] = "Optimisation: push constants that repeat the previous draw's are not written again. Turn it off only to check whether it causes wrong graphics.\nPerformance: on, it saves CPU time; turning it off is only for diagnosis.",
     [UI_MENU_SPLIT_DRAWS] = "Early GPU submission",
-    [UI_MENU_SPLIT_DRAWS_DESC] = "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.",
+    [UI_MENU_SPLIT_DRAWS_DESC] = "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_VK_VALIDATION] = "Validation layer",
-    [UI_MENU_VK_VALIDATION_DESC] = "Checks every Vulkan call and slows the game down a lot.",
+    [UI_MENU_VK_VALIDATION_DESC] = "Checks every Vulkan call and slows the game down a lot.\nPerformance: slows the game down a lot; only for diagnosing driver faults.",
     [UI_MENU_VK_VALIDATION_MISSING] = "The validation layer is not installed.",
     [UI_MENU_VK_DYN_VERTEX] = "Dynamic vertex state",
-    [UI_MENU_VK_DYN_VERTEX_DESC] = "Forces dynamic vertex input on or off; the default depends on the GPU.",
+    [UI_MENU_VK_DYN_VERTEX_DESC] = "Forces dynamic vertex input on or off; the default depends on the GPU.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
     [UI_MENU_VK_DYN_A2C] = "Dynamic alpha to coverage",
     [UI_MENU_VK_DYN_A2C_DESC] = "Forces dynamic alpha to coverage on or off. Default: off on AMD's driver for RDNA 2 and "
                                 "older, which draws characters black with it, and on Intel's Windows driver for "
-                                "integrated GPUs, which draws coloured noise on foliage; on elsewhere.",
-    [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Pins the shader subgroup size the translator assumes, where the driver allows it. A driver or card that reports another size can mistranslate shaders; leave it on unless a bug report asks to compare with it off.",
-    [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes per-frame timings and counters to the log for performance reports. It adds bookkeeping and a lot of log lines, so frames get slower; turn it on only while measuring.",
+                                "integrated GPUs, which draws coloured noise on foliage; on elsewhere.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
+    [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Pins the shader subgroup size the translator assumes, where the driver allows it. A driver or card that reports another size can mistranslate shaders; leave it on unless a bug report asks to compare with it off.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
+    [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes per-frame timings and counters to the log for performance reports. It adds bookkeeping and a lot of log lines, so frames get slower; turn it on only while measuring.\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_FLIGHT] = "Flight recorder",
-    [UI_MENU_FLIGHT_DESC] = "Keeps a short history and saves it when a frame freezes.",
+    [UI_MENU_FLIGHT_DESC] = "Keeps a short history and saves it when a frame freezes.\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Freeze threshold (ms)",
-    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "A frame slower than this many milliseconds counts as a freeze and saves the flight recorder's history to the log. Lower catches smaller hitches and saves more often.",
+    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "A frame slower than this many milliseconds counts as a freeze and saves the flight recorder's history to the log. Lower catches smaller hitches and saves more often.\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_PASS_CRUMBS] = "GPU pass marks",
-    [UI_MENU_PASS_CRUMBS_DESC] = "After a GPU crash, the log names the render pass that was running. Automatic: AMD only. On: also NVIDIA, at a small cost.",
+    [UI_MENU_PASS_CRUMBS_DESC] = "After a GPU crash, the log names the render pass that was running. Automatic: AMD only. On: also NVIDIA, at a small cost.\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_INPUT_RECORD] = "Input recording",
-    [UI_MENU_INPUT_RECORD_DESC] = "Writes every key, button and stick movement to a file, so a bug can be replayed from the recording. Turn it on only for a bug report; it records while you play.",
-    [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Shows the folder with the log files.",
+    [UI_MENU_INPUT_RECORD_DESC] = "Writes every key, button and stick movement to a file, so a bug can be replayed from the recording. Turn it on only for a bug report; it records while you play.\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
+    [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Shows the folder with the log files.\nPerformance: no impact.",
     [UI_MENU_COPY_INFO] = "Copy system info",
-    [UI_MENU_COPY_INFO_DESC] = "Copies GPU, driver, CPU, RAM and changed settings to the clipboard.",
+    [UI_MENU_COPY_INFO_DESC] = "Copies GPU, driver, CPU, RAM and changed settings to the clipboard.\nPerformance: no impact.",
     [UI_MENU_COPY_INFO_DONE] = "Copied", [UI_MENU_ACTION_FAILED] = "did not work",
-    [UI_MENU_RESET] = "Reset all settings to defaults", [UI_MENU_RESET_DESC] = "Puts every setting of every tab back to its default and writes totk.ini. Your mods, bindings and saved games are not touched. It asks before doing it.",
+    [UI_MENU_RESET] = "Reset all settings to defaults", [UI_MENU_RESET_DESC] = "Puts every setting of every tab back to its default and writes totk.ini. Your mods, bindings and saved games are not touched. It asks before doing it.\nStability: puts every setting back to its default; mods, bindings and saves are untouched.",
     [UI_MENU_RESET_CONFIRM] = "Reset every setting to its default?", [UI_MENU_RESET_YES] = "Reset",
     [UI_MENU_RESET_NO] = "Cancel",
 
@@ -725,17 +725,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                             "read them. For cheats that change the game's code, the game rebuilds itself at start (a "
                             "few minutes).",
     [UI_MENU_CHEATS_MOD] = "%s: %d cheats",
-    [UI_MENU_CHEAT_CODE_DESC] = "Changes the game's code. Switches at once.",
-    [UI_MENU_CHEAT_KEY_DESC] = "Changes the game's code while you hold %s. Switches at once.",
-    [UI_MENU_CHEAT_DATA_DESC] = "Writes the game's memory every frame while it is on.",
+    [UI_MENU_CHEAT_CODE_DESC] = "Changes the game's code. Switches at once.\nStability: changes the game's code; a badly made cheat can hang it.",
+    [UI_MENU_CHEAT_KEY_DESC] = "Changes the game's code while you hold %s. Switches at once.\nStability: changes the game's code while held; a badly made cheat can hang it.",
+    [UI_MENU_CHEAT_DATA_DESC] = "Writes the game's memory every frame while it is on.\nStability: writes the game's memory every frame; can hang it or corrupt the save.",
     [UI_MENU_CHEAT_MASTER] = "always on",
-    [UI_MENU_CHEAT_MASTER_DESC] = "The file's master code: it is always on.",
+    [UI_MENU_CHEAT_MASTER_DESC] = "The file's master code: it is always on.\nPerformance: no impact.",
     [UI_MENU_CHEAT_RESTORE] = "not needed",
-    [UI_MENU_CHEAT_RESTORE_DESC] = "It only writes the game's own code back. Switching a cheat off already does that.",
+    [UI_MENU_CHEAT_RESTORE_DESC] = "It only writes the game's own code back. Switching a cheat off already does that.\nPerformance: no impact.",
     [UI_MENU_CHEAT_REBUILD] = "after the rebuild",
     [UI_MENU_CHEAT_REBUILD_DESC] = "This cheat changes the game's code and is new or edited since the game was built. "
                                    "The game builds it in when it starts next (a few minutes), or use Rebuild the game "
-                                   "now.",
+                                   "now.\nStability: rebuilds the game with this cheat; takes minutes and unsaved progress is lost.",
     [UI_MENU_CHEAT_UNSUPPORTED] = "not supported",
     [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "This cheat cannot be used with this version of the game:",
     [UI_LW_STAGE_START] = "Getting ready",
@@ -767,7 +767,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CHEATS_REBUILD_DESC] = "Some cheats change the game's code and are not built into it: they are new or "
                                     "edited, or their last rebuild failed or was cancelled. Closes the game; the setup "
                                     "builds them in (a few minutes) and starts the game again. Progress since your "
-                                    "last save is lost.",
+                                    "last save is lost.\nStability: rebuilds the game with the cheats' code; takes minutes and unsaved progress is lost.",
     [UI_MENU_MODS_EXEFS_UNSUPPORTED] = "This mod patches the game code (exefs) in a way the port cannot apply, so the "
                                        "whole mod stays off. Its switch \"Use ... without its code\" below uses the "
                                        "rest of it. %s",
@@ -789,7 +789,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                        "the whole mod stays off. On: that code is left out and the rest of the mod is "
                                        "used: its RomFS files, cheats and the code patches that work. Its files may "
                                        "expect the missing code; switch it off again if the game misbehaves. Applies "
-                                       "at the next start.",
+                                       "at the next start.\nStability: the mod is used without its code; whatever depends on it will not work.",
     [UI_MENU_MODS_WITHOUT_CODE_ALL] = "On for every mod: mods_without_code = 1 in totk.ini.",
     [UI_MENU_MODS_EXEFS_SKIPPED] = "%u of its code patch files (exefs) cannot be applied and are left out: the rest of "
                                    "the mod is used. %s",
@@ -800,45 +800,45 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u of its code patch sites are overridden by %s, which is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
     [UI_MENU_FG_DT] = "Frame generation time delta",
-    [UI_MENU_FG_DT_DESC] = "What frame generation (and the FSR scene upscaler) is told as the frame's time delta, which it weighs its history by. Raw: the interval measured between prepares. EMA: an exponential average of it. Step: the game's simulation step, the one the motion vectors belong to. With recording threads the measured interval carries their contention, which can ghost; EMA and Step are the comparison against that. Read at start (fg_dt).",
+    [UI_MENU_FG_DT_DESC] = "What frame generation (and the FSR scene upscaler) is told as the frame's time delta, which it weighs its history by. Raw: the interval measured between prepares. EMA: an exponential average of it. Step: the game's simulation step, the one the motion vectors belong to. With recording threads the measured interval carries their contention, which can ghost; EMA and Step are the comparison against that. Read at start (fg_dt).\nPerformance: does not change the frame rate; it changes latency and presentation smoothness.",
     [UI_MENU_FG_DT_RAW] = "Raw", [UI_MENU_FG_DT_EMA] = "EMA", [UI_MENU_FG_DT_STEP] = "Sim step",
     [UI_MENU_FG_DRAWN] = "Generated picture waits for",
-    [UI_MENU_FG_DRAWN_DESC] = "Which submission the generated picture waits for before it is shown. This frame: the frame's own last submission, captured when its present was queued. Newest: the newest submission when the present thread takes the job, which may already be newer work. This frame can only shorten the wait; Newest is the old behaviour, for comparison runs. No effect without frame generation. Read at start (fg_drawn).",
+    [UI_MENU_FG_DRAWN_DESC] = "Which submission the generated picture waits for before it is shown. This frame: the frame's own last submission, captured when its present was queued. Newest: the newest submission when the present thread takes the job, which may already be newer work. This frame can only shorten the wait; Newest is the old behaviour, for comparison runs. No effect without frame generation. Read at start (fg_drawn).\nPerformance: does not change the frame rate; it changes latency and presentation smoothness.",
     [UI_MENU_FG_DRAWN_JOB] = "This frame", [UI_MENU_FG_DRAWN_ISSUED] = "Newest",
     [UI_MENU_FG_OBJECTS] = "Frame generation object motion",
-    [UI_MENU_FG_OBJECTS_DESC] = "Frame generation's motion vectors get the per-object pass over the camera's: moving characters and objects carry their own motion. Off: the camera's motion alone, and Link, whom the camera follows, shows twice in the generated pictures. Costs recording time on the replay thread. Read at start (fg_objects).",
+    [UI_MENU_FG_OBJECTS_DESC] = "Frame generation's motion vectors get the per-object pass over the camera's: moving characters and objects carry their own motion. Off: the camera's motion alone, and Link, whom the camera follows, shows twice in the generated pictures. Costs recording time on the replay thread. Read at start (fg_objects).\nPerformance: costs extra GPU and CPU per generated frame; turning it off frees a little in exchange for trails on objects.",
     [UI_MENU_RESHADE_DEPTH] = "Depth for ReShade",
-    [UI_MENU_RESHADE_DEPTH_DESC] = "Hands ReShade a depth buffer it can use, so its depth effects work. Windows only. Read at start (reshade_depth).",
+    [UI_MENU_RESHADE_DEPTH_DESC] = "Hands ReShade a depth buffer it can use, so its depth effects work. Windows only. Read at start (reshade_depth).\nPerformance: costs some GPU time; turning it off frees a little.",
     [UI_MENU_MOUSE_AIM_SCALE] = "Mouse aim sensitivity scale",
-    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplies the mouse camera sensitivity while aiming (bow, scope), on top of the sensitivity above. 1 keeps it the same (mouse_aim_scale).",
+    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplies the mouse camera sensitivity while aiming (bow, scope), on top of the sensitivity above. 1 keeps it the same (mouse_aim_scale).\nPerformance: no impact.",
     [UI_MENU_PAD_BACKGROUND] = "Controller in the background",
-    [UI_MENU_PAD_BACKGROUND_DESC] = "Whether a controller keeps working while the game window is not the active one. Automatic follows the platform. Read at start (pad_background).",
+    [UI_MENU_PAD_BACKGROUND_DESC] = "Whether a controller keeps working while the game window is not the active one. Automatic follows the platform. Read at start (pad_background).\nPerformance: no impact.",
     [UI_MENU_REPLAY_CHUNKS] = "Replay chunks",
-    [UI_MENU_REPLAY_CHUNKS_DESC] = "How many chunks a submission is split into for the recording threads. 0 picks from the recording thread count. Only with recording threads above 0. Read at start (replay_chunks).",
+    [UI_MENU_REPLAY_CHUNKS_DESC] = "How many chunks a submission is split into for the recording threads. 0 picks from the recording thread count. Only with recording threads above 0. Read at start (replay_chunks).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_REPLAY_CHUNK_DRAWS] = "Draws per chunk",
-    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "The most draws one replay chunk records before the next chunk starts. Smaller chunks balance the recording threads better and cost more hand-offs. Only with recording threads above 0. Read at start (replay_chunk_draws).",
+    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "The most draws one replay chunk records before the next chunk starts. Smaller chunks balance the recording threads better and cost more hand-offs. Only with recording threads above 0. Read at start (replay_chunk_draws).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_ONE_PER_CORE] = "One thread per physical core",
-    [UI_MENU_ONE_PER_CORE_DESC] = "Keeps the process on the first logical processor of each physical core, so busy threads stop sharing a core with a sibling thread. Can help or hurt; only applies when the CPU has hyperthreads. A/B alternates with the ab blocks. Read at start (one_per_core).",
+    [UI_MENU_ONE_PER_CORE_DESC] = "Keeps the process on the first logical processor of each physical core, so busy threads stop sharing a core with a sibling thread. Can help or hurt; only applies when the CPU has hyperthreads. A/B alternates with the ab blocks. Read at start (one_per_core).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_AB] = "A/B",
     [UI_MENU_KWORK] = "Guest thread shortcuts",
-    [UI_MENU_KWORK_DESC] = "Three shortcuts on the game's threads with the same results and less work: lock hand-offs walk only the threads waiting for the lock, host functions are found by address range, and an unchanged last-use mark is left unwritten. A/B alternates with the ab blocks. Read at start (kwork).",
+    [UI_MENU_KWORK_DESC] = "Three shortcuts on the game's threads with the same results and less work: lock hand-offs walk only the threads waiting for the lock, host functions are found by address range, and an unchanged last-use mark is left unwritten. A/B alternates with the ab blocks. Read at start (kwork).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_MIRROR_LAZY] = "Lazy mirror copies",
-    [UI_MENU_MIRROR_LAZY_DESC] = "Discrete GPU, mirror memory mode: copies only the 64 KiB granules of a mirror the replay touches, each on its first use, instead of the whole pool. Count copies as Off and logs the granules On would keep. A reader that declares fewer bytes than the GPU reads gets stale VRAM. Read at start (mirror_lazy).",
+    [UI_MENU_MIRROR_LAZY_DESC] = "Discrete GPU, mirror memory mode: copies only the 64 KiB granules of a mirror the replay touches, each on its first use, instead of the whole pool. Count copies as Off and logs the granules On would keep. A reader that declares fewer bytes than the GPU reads gets stale VRAM. Read at start (mirror_lazy).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_MIRROR_LAZY_COUNT] = "Count only",
     [UI_MENU_FX_TIMES] = "Effect GPU times in the log",
-    [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, water, SSR, god rays, SMAA, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).",
+    [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, water, SSR, god rays, SMAA, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_FG_TIMES] = "Frame generation times in the log",
-    [UI_MENU_FG_TIMES_DESC] = "Every 600 generated frames a log line gives frame generation's GPU times and the recording time. Off turns its GPU timestamps off. Read at start (fg_times).",
+    [UI_MENU_FG_TIMES_DESC] = "Every 600 generated frames a log line gives frame generation's GPU times and the recording time. Off turns its GPU timestamps off. Read at start (fg_times).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_FG_CACHE] = "Frame generation view cache",
-    [UI_MENU_FG_CACHE_DESC] = "Caches frame generation's image views and skips descriptor writes that repeat the last one. Off is the comparison and isolation switch; the counters still count under the frame generation times log. Read at start (fg_cache).",
+    [UI_MENU_FG_CACHE_DESC] = "Caches frame generation's image views and skips descriptor writes that repeat the last one. Off is the comparison and isolation switch; the counters still count under the frame generation times log. Read at start (fg_cache).\nPerformance: on, it saves CPU time while generating; turning it off is only for comparison or diagnosis.",
     [UI_MENU_CORE_DIAG] = "Virtual core wait diagnosis",
-    [UI_MENU_CORE_DIAG_DESC] = "Records why ready guest threads wait for a virtual core and for how long, with a histogram in the log. Turns on extra tracking and writes many log lines; frames get slower. Read at start (core_diag).",
+    [UI_MENU_CORE_DIAG_DESC] = "Records why ready guest threads wait for a virtual core and for how long, with a histogram in the log. Turns on extra tracking and writes many log lines; frames get slower. Read at start (core_diag).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_CONSOLE] = "Keep the console window",
-    [UI_MENU_CONSOLE_DESC] = "Keeps the console window of a game run and shows no loading window. Read at start (console).",
+    [UI_MENU_CONSOLE_DESC] = "Keeps the console window of a game run and shows no loading window. Read at start (console).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_MODS_REBUILD] = "Rebuild mods at start",
-    [UI_MENU_MODS_REBUILD_DESC] = "Automatic rebuilds a mod whose code is not built yet when the game starts. Off never starts that rebuild. Read at start (mods_rebuild).",
-    [UI_MENU_QUICKLOAD_KEY_DESC] = "The key that loads the quick save again; F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves it without a key. While quick save is on, the key does nothing else (a note shows when a binding also uses it). totk.ini takes any key name of the bindings (quickload_key).",
-    [UI_MENU_RSTICK_DEADZONE_DESC] = "How far the right stick moves before the camera turns. Raise it if the camera drifts on its own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it. Too high makes small camera moves jump instead of gliding.",
+    [UI_MENU_MODS_REBUILD_DESC] = "Automatic rebuilds a mod whose code is not built yet when the game starts. Off never starts that rebuild. Read at start (mods_rebuild).\nStability: rebuilds mods with unbuilt code at start; takes minutes the first time.",
+    [UI_MENU_QUICKLOAD_KEY_DESC] = "The key that loads the quick save again; F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves it without a key. While quick save is on, the key does nothing else (a note shows when a binding also uses it). totk.ini takes any key name of the bindings (quickload_key).\nPerformance: no impact.",
+    [UI_MENU_RSTICK_DEADZONE_DESC] = "How far the right stick moves before the camera turns. Raise it if the camera drifts on its own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it. Too high makes small camera moves jump instead of gliding.\nPerformance: no impact.",
     [UI_BIND_DESC_LEFT] = "Quick-select shields; in menus, moves the focus left.",
     [UI_BIND_DESC_UP] = "Quick-select materials to fuse or throw; in menus, moves the focus up.",
     [UI_BIND_DESC_RIGHT] = "Quick-select weapons; in menus, moves the focus right.",
@@ -851,13 +851,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_BIND_DESC_CAMERA_UP] = "Tilts the camera up, like pushing the right stick up. The mouse and the controller's right stick always work too.",
     [UI_BIND_DESC_CAMERA_RIGHT] = "Turns the camera right, like pushing the right stick right. The mouse and the controller's right stick always work too.",
     [UI_BIND_DESC_CAMERA_DOWN] = "Tilts the camera down, like pushing the right stick down. The mouse and the controller's right stick always work too.",
-    [UI_MENU_AMIIBO_OPEN_DESC] = "Choose the folder with your amiibo dumps (.bin or .nfc files of 540 bytes). The folder is remembered.",
-    [UI_MENU_AMIIBO_DEFAULT_DIR_DESC] = "Go back to the amiibo folder beside the game (./amiibo) and list it again.",
-    [UI_MENU_AMIIBO_REFRESH_DESC] = "List the current folder again, after copying new dumps into it.",
-    [UI_MENU_AMIIBO_TAP_DESC] = "Put the chosen dump on the emulated NFC reader, as if you held the amiibo to the controller. The game reads it when it asks for an amiibo.",
-    [UI_MENU_AMIIBO_REMOVE_DESC] = "Take the amiibo off the reader. Do it when the game asks you to remove it, or to tap another one.",
-    [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Take the amiibo off the reader by itself a few seconds after tapping, so the game can ask for the next one.",
-    [UI_MENU_AMIIBO_HOLD_DESC] = "How long the amiibo stays on the reader before it is removed by itself. Longer if the game has not read it yet.",
+    [UI_MENU_AMIIBO_OPEN_DESC] = "Choose the folder with your amiibo dumps (.bin or .nfc files of 540 bytes). The folder is remembered.\nPerformance: no impact.",
+    [UI_MENU_AMIIBO_DEFAULT_DIR_DESC] = "Go back to the amiibo folder beside the game (./amiibo) and list it again.\nPerformance: no impact.",
+    [UI_MENU_AMIIBO_REFRESH_DESC] = "List the current folder again, after copying new dumps into it.\nPerformance: no impact.",
+    [UI_MENU_AMIIBO_TAP_DESC] = "Put the chosen dump on the emulated NFC reader, as if you held the amiibo to the controller. The game reads it when it asks for an amiibo.\nPerformance: no impact.",
+    [UI_MENU_AMIIBO_REMOVE_DESC] = "Take the amiibo off the reader. Do it when the game asks you to remove it, or to tap another one.\nPerformance: no impact.",
+    [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Take the amiibo off the reader by itself a few seconds after tapping, so the game can ask for the next one.\nPerformance: no impact.",
+    [UI_MENU_AMIIBO_HOLD_DESC] = "How long the amiibo stays on the reader before it is removed by itself. Longer if the game has not read it yet.\nPerformance: no impact.",
     [UI_MENU_SEARCH] = "Search settings", [UI_MENU_APPLIES_NOW] = "applies at once",
     [UI_MENU_SHORTCUTS] = "L / R or Q / E: section   ·   /: search   ·   B or Esc: close",
 };
@@ -5168,11 +5168,11 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
 // Spanish
 static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Correr sin gastar aguante",
-    [UI_MENU_FREE_SPRINT_DESC] = "Esprintar y saltar en carrera no gasta aguante. Trepar, nadar y planear mantienen su coste.",
+    [UI_MENU_FREE_SPRINT_DESC] = "Esprintar y saltar en carrera no gasta aguante. Trepar, nadar y planear mantienen su coste.\nRendimiento: sin impacto.",
     [UI_MENU_WATER_PHYSICS] = "Agua física",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Los personajes, los objetos y los proyectiles generan olas en el agua normal. Las olas deforman la superficie y hacen subir y bajar los objetos que flotan. Experimental en 1.4.3.",
+    [UI_MENU_WATER_PHYSICS_DESC] = "Los personajes, los objetos y los proyectiles generan olas en el agua normal. Las olas deforman la superficie y hacen subir y bajar los objetos que flotan. Experimental en 1.4.3.\nEstabilidad: experimental en 1.4.3.\nRendimiento: el pase de agua midió unos 0,49 ms de GPU por fotograma.",
     [UI_MENU_WATER_SURFACE] = "Superficie del agua",
-    [UI_MENU_WATER_SURFACE_DESC] = "Una superficie de agua física sobre el color nativo: olas de detalle, reflejo del cielo por Fresnel, refracción, brillo del sol y espuma en las orillas. Natural lo mantiene contenido, Realista añade detalle y más brillo. Apagado restaura el aspecto nativo. Las olas del agua física se integran en ella.",
+    [UI_MENU_WATER_SURFACE_DESC] = "Una superficie de agua física sobre el color nativo: olas de detalle, reflejo del cielo por Fresnel, refracción, brillo del sol y espuma en las orillas. Natural lo mantiene contenido, Realista añade detalle y más brillo. Apagado restaura el aspecto nativo. Las olas del agua física se integran en ella.\nRendimiento: añade coste de GPU en escenas con agua; Realista cuesta más que Natural y Apagado no cuesta nada.",
     [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
     [UI_MENU_WATER_SURFACE_REALISTIC] = "Realista",
     SWKBD("Introducir texto", "Introduce un nombre", "Caballo", "Aceptar", "Cancelar", "Mando: A = Aceptar, B = Cancelar"),
@@ -5197,23 +5197,23 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SAVE_FAILED] = "no se pudieron guardar los ajustes",
     [UI_MENU_VERSION] = "TotK Recomp %s, juego %s",
     [UI_MENU_FULLSCREEN] = "Pantalla completa",
-    [UI_MENU_FULLSCREEN_DESC] = "El juego ocupa toda la pantalla; F11 la alterna.",
+    [UI_MENU_FULLSCREEN_DESC] = "El juego ocupa toda la pantalla; F11 la alterna.\nRendimiento: sin impacto.",
     [UI_MENU_WINDOW_SIZE] = "Tamaño de la ventana",
-    [UI_MENU_WINDOW_SIZE_DESC] = "Tamaño de la ventana del juego fuera de la pantalla completa.",
+    [UI_MENU_WINDOW_SIZE_DESC] = "Tamaño de la ventana del juego fuera de la pantalla completa.\nRendimiento: sin impacto.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personalizado",
     [UI_MENU_PRESENT] = "Presentación",
-    [UI_MENU_PRESENT_DESC] = "Cómo llegan a la pantalla los fotogramas terminados. Mailbox muestra el fotograma más nuevo en cada refresco sin cortes y con poco retraso; VSync espera al refresco, con más retraso; Inmediato muestra cada fotograma en cuanto está listo, con el menor retraso y posibles cortes.",
+    [UI_MENU_PRESENT_DESC] = "Cómo llegan a la pantalla los fotogramas terminados. Mailbox muestra el fotograma más nuevo en cada refresco sin cortes y con poco retraso; VSync espera al refresco, con más retraso; Inmediato muestra cada fotograma en cuanto está listo, con el menor retraso y posibles cortes.\nRendimiento: no cambia los fotogramas; cambia la latencia y la suavidad al presentar.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Inmediato",
     [UI_MENU_PRESENT_IN_USE] = "en uso: %s",
     [UI_MENU_GPU] = "Tarjeta gráfica",
-    [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego. Automático elige la tarjeta discreta si la hay; elige la GPU integrada solo para probarla, es mucho más lenta. Se aplica al siguiente inicio.",
+    [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego. Automático elige la tarjeta discreta si la hay; elige la GPU integrada solo para probarla, es mucho más lenta. Se aplica al siguiente inicio.\nRendimiento: elegir la integrada hunde los fotogramas; déjalo en automático salvo para probar.",
     [UI_MENU_GPU_AUTO] = "Automática",
     [UI_MENU_PERF_OVERLAY] = "Indicador de rendimiento",
     [UI_MENU_PERF_OVERLAY_DESC] = "Fotogramas por segundo en la esquina superior derecha. Completo añade tiempos de "
                                   "fotograma con un gráfico, carga de CPU, GPU y memoria, temperaturas y las esperas "
-                                  "del hilo de renderizado. F10 cambia de modo.",
+                                  "del hilo de renderizado. F10 cambia de modo.\nRendimiento: impacto despreciable.",
     [UI_MENU_PERF_OFF] = "No",
     [UI_MENU_PERF_FPS] = "FPS",
     [UI_MENU_PERF_FULL] = "Completo",
@@ -5224,67 +5224,67 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_OUTPUT_RES_DESC] = "El tamaño en el que el juego dibuja su imagen e interfaz. Por encima de 1920 x 1080 "
                                 "el juego necesita más memoria de vídeo y tiempo de GPU. Un formato más ancho (21:9) "
                                 "amplía la vista de la cámara y lleva el HUD a las esquinas de la pantalla; uno más "
-                                "alto (16:10, Steam Deck) lo lleva a los bordes superior e inferior.",
+                                "alto (16:10, Steam Deck) lo lleva a los bordes superior e inferior.\nRendimiento: subirla cuesta GPU y VRAM en proporción al área; bajarla es la palanca más directa si falta GPU.",
     [UI_MENU_HUD_WIDTH] = "Ancho del HUD",
     [UI_MENU_HUD_WIDTH_DESC] = "En una pantalla más ancha que 16:9, cuánto se separan los lados izquierdo y derecho "
                                "del HUD. Pantalla completa los lleva a los bordes de la pantalla; 21:9 o 16:9 "
                                "mantiene el HUD en el centro de la pantalla con esa forma. Una distribución que falte "
-                               "se crea en segundo plano y se usa tras reiniciar.",
+                               "se crea en segundo plano y se usa tras reiniciar.\nRendimiento: sin impacto.",
     [UI_MENU_HUD_WIDTH_FULL] = "Pantalla completa",
     [UI_MENU_RENDER_SCALE] = "Escala de renderizado 3D",
     [UI_MENU_RENDER_SCALE_DESC] = "Tamaño de la escena 3D respecto a la resolución del juego; el FSR del juego la "
                                   "escala a ese tamaño. Por encima del 100 % suaviza los bordes dentados "
-                                  "(supermuestreo) con un alto coste de GPU.",
+                                  "(supermuestreo) con un alto coste de GPU.\nRendimiento: por debajo del 100 libera GPU; por encima cuesta GPU y VRAM.",
     [UI_MENU_RENDER_SCALE_GAME] = "Juego (83 %)",
     [UI_MENU_DYNAMIC_RES] = "Resolución dinámica",
     [UI_MENU_DYNAMIC_RES_DESC] = "Permite que el juego baje la escena 3D al 90 o al 80 %. Decide según una estimación "
                                  "hecha para Switch que no tiene en cuenta tu GPU, así que las escenas amplias bajan "
-                                 "incluso en un PC rápido. No: mantiene la escala de renderizado.",
+                                 "incluso en un PC rápido. No: mantiene la escala de renderizado.\nRendimiento: puede liberar GPU bajando la escena, pero su criterio es de Switch y puede bajar sin necesidad.",
     [UI_MENU_UPSCALER] = "Escalado a la ventana",
     [UI_MENU_UPSCALER_DESC] = "Cómo se escala la imagen cuando la ventana es mayor que la resolución del juego. FSR "
-                              "mantiene los bordes y los detalles más nítidos que el bilineal.",
+                              "mantiene los bordes y los detalles más nítidos que el bilineal.\nRendimiento: cuesta algo de GPU; apagarlo libera un poco.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1",
     [UI_MENU_UPSCALER_BILINEAR] = "Bilineal",
     [UI_MENU_ASPECT] = "Forma de la imagen",
     [UI_MENU_ASPECT_DESC] = "Cuando la forma de la ventana difiere de la de la resolución del juego (una imagen 16:9 "
-                            "en una pantalla 21:9): mantener la forma con franjas negras o estirarla sobre la ventana.",
+                            "en una pantalla 21:9): mantener la forma con franjas negras o estirarla sobre la ventana.\nRendimiento: sin impacto.",
     [UI_MENU_ASPECT_FIT] = "Franjas negras",
     [UI_MENU_ASPECT_STRETCH] = "Estirar",
     [UI_MENU_MOVIE_ASPECT] = "Forma de vídeos",
     [UI_MENU_MOVIE_ASPECT_DESC] = "Cuando la resolución del juego no es 16:9: mantener la forma propia de los vídeos "
                                   "de las cinemáticas con franjas negras o estirarlos sobre toda la imagen. Se aplica "
-                                  "desde el siguiente vídeo.",
+                                  "desde el siguiente vídeo.\nRendimiento: sin impacto.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Franjas negras",
     [UI_MENU_MOVIE_ASPECT_STRETCH] = "Estirar",
     [UI_MENU_FOV] = "Campo de visión",
     [UI_MENU_FOV_DESC] = "Cuánto del mundo muestra la cámara, en porcentaje del propio del juego. Solo la versión "
-                         "1.4.3 del juego.",
+                         "1.4.3 del juego.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_VERT_PLUS] = "Mantener el ancho de 16:9",
-    [UI_MENU_VERT_PLUS_DESC] = "En pantallas más estrechas que 16:9 (Steam Deck, 16:10, 4:3), la cámara muestra el mismo ancho del mundo que en 16:9, y más por arriba y por abajo. Sin efecto en 16:9 o más ancho.",
+    [UI_MENU_VERT_PLUS_DESC] = "En pantallas más estrechas que 16:9 (Steam Deck, 16:10, 4:3), la cámara muestra el mismo ancho del mundo que en 16:9, y más por arriba y por abajo. Sin efecto en 16:9 o más ancho.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_SHADOW_RES] = "Tamaño del mapa de sombras",
     [UI_MENU_SHADOW_RES_DESC] = "Tamaño del mapa de sombras del sol. El tamaño del juego cambia con la vista, hasta "
                                 "unos 400 cerca del suelo, por lo que las sombras de las hojas se ven pixeladas y "
                                 "saltan; un tamaño fijo las mantiene quietas y más nítidas. Por encima de 1024 las "
-                                "sombras cuestan más tiempo de GPU y memoria de vídeo.",
+                                "sombras cuestan más tiempo de GPU y memoria de vídeo.\nRendimiento: un mapa fijo grande cuesta GPU y VRAM; el tamaño del juego es lo barato.",
     [UI_MENU_SHADOW_RES_GAME] = "Juego (variable)",
     [UI_MENU_ANISO] = "Filtrado de texturas",
     [UI_MENU_ANISO_DESC] = "Filtrado anisótropo de las texturas: el suelo, los caminos y las paredes vistos en ángulo "
                            "rasante siguen nítidos en la distancia en lugar de difuminarse. Juego: el nivel que pide "
-                           "el juego, como en Switch.",
+                           "el juego, como en Switch.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_ANISO_GAME] = "Juego",
     [UI_MENU_LOD_STEADY] = "Detalle estable con carga",
     [UI_MENU_LOD_STEADY_DESC] = "Omite el ajuste del juego que reduce el detalle de modelos y texturas cuando bajan "
                                 "los fotogramas por segundo, como hace el mod de emulador Disable LOD Quality "
                                 "Reduction. Versiones 1.1.0, 1.2.1 y 1.4.3 del juego. Déjalo desactivado en PC poco "
-                                "potentes: ahí esa reducción mantiene los fotogramas por segundo.",
+                                "potentes: ahí esa reducción mantiene los fotogramas por segundo.\nRendimiento: mantiene detalle alto siempre; cuesta GPU y VRAM cuando el juego bajaría el detalle.",
     [UI_MENU_SHARPNESS] = "Nitidez de FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Enfoque tras el escalado FSR; 0 lo desactiva.",
+    [UI_MENU_SHARPNESS_DESC] = "Enfoque tras el escalado FSR; 0 lo desactiva.\nRendimiento: cuesta algo de GPU; apagarlo libera un poco.",
     [UI_MENU_COLOR] = "Color",
     [UI_MENU_COLOR_PRESET] = "Perfil de color",
     [UI_MENU_COLOR_PRESET_DESC] = "Fija los cuatro valores de abajo. Vivo: más contraste y saturación, sombras algo "
                                   "más abiertas (pensado para pantallas OLED). Claridad: algo más de contraste, "
                                   "saturación y brillo. Cambiar un valor pasa el perfil a Personalizado. El HUD "
-                                  "cambia con la imagen; este menú no.",
+                                  "cambia con la imagen; este menú no.\nRendimiento: el pase de color midió unos 0,92 ms de GPU por fotograma real; los ajustes de abajo no añaden coste.",
     [UI_MENU_COLOR_DEFAULT] = "El del juego",
     [UI_MENU_COLOR_VIVID] = "Vivo (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Claridad",
@@ -5292,109 +5292,109 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_AWAKENED] = "Awakened",
     [UI_MENU_COLOR_NATURALFRIO] = "Natural Frío",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brillo",
-    [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Se suma a cada color; 0 lo deja igual.",
+    [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Se suma a cada color; 0 lo deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_CONTRAST] = "Contraste",
     [UI_MENU_COLOR_CONTRAST_DESC] = "Aleja los colores del gris medio (por encima del 100 %) o los acerca; 100 % los "
-                                    "deja igual.",
+                                    "deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_SATURATION] = "Saturación",
-    [UI_MENU_COLOR_SATURATION_DESC] = "Intensidad del color frente al gris; 100 % la deja igual.",
+    [UI_MENU_COLOR_SATURATION_DESC] = "Intensidad del color frente al gris; 100 % la deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Por debajo de 1 aclara los tonos oscuros y medios, por encima de 1 los oscurece; 1 "
-                                 "los deja igual.",
+                                 "los deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Salida HDR",
     [UI_MENU_HDR_DESC] = "Luces brillantes en una pantalla HDR. Requiere el HDR activado en Windows («Usar HDR») o un "
                          "compositor Wayland con gestión del color; sin él la imagen sigue en SDR. Se aplica tras "
-                         "reiniciar. El perfil de color de arriba es para SDR y no se usa en HDR.",
+                         "reiniciar. El perfil de color de arriba es para SDR y no se usa en HDR.\nRendimiento: cuesta algo de GPU; apagarlo libera un poco.",
     [UI_MENU_HDR_PEAK] = "Brillo máximo",
-    [UI_MENU_HDR_PEAK_DESC] = "El pico de tu pantalla en nits; las luces más brillantes se detienen ahí.",
+    [UI_MENU_HDR_PEAK_DESC] = "El pico de tu pantalla en nits; las luces más brillantes se detienen ahí.\nRendimiento: impacto despreciable.",
     [UI_MENU_HDR_GAME] = "Brillo del juego",
     [UI_MENU_HDR_GAME_DESC] = "Nits del blanco de la imagen (blanco papel). 203 es la referencia HDR; súbelo en una "
-                              "habitación luminosa.",
+                              "habitación luminosa.\nRendimiento: impacto despreciable.",
     [UI_MENU_HDR_UI] = "Brillo del HUD y del menú",
-    [UI_MENU_HDR_UI_DESC] = "Nits del blanco del HUD y de este menú.",
+    [UI_MENU_HDR_UI_DESC] = "Nits del blanco del HUD y de este menú.\nRendimiento: impacto despreciable.",
     [UI_MENU_HDR_HUE] = "Corrección del tono de luces",
     [UI_MENU_HDR_HUE_DESC] = "Los colores brillantes, como el fuego y las chispas, tienden al blanco como en la "
                              "propia imagen SDR del juego, coincidiendo con la luz que emiten; 0 los mantiene "
-                             "totalmente saturados.",
+                             "totalmente saturados.\nRendimiento: impacto despreciable.",
     [UI_MENU_SHADOW_SCALE] = "Resolución de sombras",
     [UI_MENU_SHADOW_SCALE_DESC] = "Dibuja los mapas de sombras del sol tantas veces más grandes por lado que los "
                                   "960x960 del juego: bordes de sombra y sombras de hojas más nítidos. Se aplica en "
-                                  "el próximo inicio.",
+                                  "el próximo inicio.\nRendimiento: cada escalón multiplica el trabajo de sombras de la GPU; bajarlo libera fotogramas.",
     [UI_MENU_PCSS] = "Sombras suaves",
     [UI_MENU_PCSS_DESC] = "Sombras del sol nítidas donde un objeto toca el suelo y más suaves cuanto más lejos cae la "
-                          "sombra (PCSS). 0 mantiene el filtro del juego. Se aplica en el próximo inicio.",
+                          "sombra (PCSS). 0 mantiene el filtro del juego. Se aplica en el próximo inicio.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_AO] = "Oclusión ambiental",
-    [UI_MENU_AO_DESC] = "Elige el SSAO del juego, el efecto de estilo HBAO+ o XeGTAO con filtrado por profundidad.",
+    [UI_MENU_AO_DESC] = "Elige el SSAO del juego, el efecto de estilo HBAO+ o XeGTAO con filtrado por profundidad.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma (entre 1,8 y 9,5 según la escena); bajar la calidad o apagarlo es lo que más fotogramas libera.",
     [UI_MENU_AO_SSAO] = "SSAO (juego)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
     [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Calidad de XeGTAO",
-    [UI_MENU_AO_QUALITY_DESC] = "Los ajustes más altos muestrean más direcciones y requieren más tiempo de GPU.",
+    [UI_MENU_AO_QUALITY_DESC] = "Los ajustes más altos muestrean más direcciones y requieren más tiempo de GPU.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma; cada escalón que bajas libera GPU.",
     [UI_MENU_AO_LOW] = "Baja",
     [UI_MENU_AO_MEDIUM] = "Media",
     [UI_MENU_AO_HIGH] = "Alta",
     [UI_MENU_AO_ULTRA] = "Ultra",
     [UI_MENU_AO_STRENGTH] = "Intensidad de la oclusión",
-    [UI_MENU_AO_STRENGTH_DESC] = "Controla cuánto se oscurece la escena. Cero desactiva el efecto.",
+    [UI_MENU_AO_STRENGTH_DESC] = "Controla cuánto se oscurece la escena. Cero desactiva el efecto.\nRendimiento: la fuerza no cambia el coste; solo apagarlo del todo (0) libera la GPU del efecto.",
     [UI_MENU_AO_RADIUS] = "Radio de la oclusión",
-    [UI_MENU_AO_RADIUS_DESC] = "Ajusta la distancia a la que la geometría produce oclusión ambiental.",
+    [UI_MENU_AO_RADIUS_DESC] = "Ajusta la distancia a la que la geometría produce oclusión ambiental.\nRendimiento: el radio apenas cambia el coste; la calidad es la que manda.",
     [UI_MENU_CONTACT_SHADOWS] = "Sombras de contacto",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo "
                                      "las piedras, en la hierba y en los pliegues. Calculadas en pantalla tras la "
-                                     "iluminación. Se aplica en el próximo inicio.",
+                                     "iluminación. Se aplica en el próximo inicio.\nRendimiento: junto al AO midió unos 5,3 ms de GPU por fotograma en alto; apagarlo libera GPU.",
     [UI_MENU_SHADOW_RANGE] = "Alcance de las cascadas de sombras",
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones donde las sombras se vuelven más suaves (20, 40, 80 y 160 m en "
                                   "el juego). Reparte el mapa de sombras sobre más terreno: sube también la "
-                                  "resolución de sombras. Se aplica en el próximo inicio.",
+                                  "resolución de sombras. Se aplica en el próximo inicio.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_GRASS_RANGE] = "Alcance del mapa de hierba",
     [UI_MENU_GRASS_RANGE_DESC] = "Tamaño del mapa cercano de hierba alrededor de la cámara (en el juego: 62,5 m). "
                                  "Más mantiene el detalle del mapa más lejos; sus texturas y su memoria crecen con "
                                  "el área, así que cuesta memoria y tiempo de GPU. Hasta dónde llegan las briznas "
-                                 "es la fila siguiente. Se aplica en el próximo inicio.",
+                                 "es la fila siguiente. Se aplica en el próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); subirlo mucho cuesta CPU, GPU y memoria del montón.",
     [UI_MENU_GRASS_BLADE_RANGE] = "Alcance de las briznas",
     [UI_MENU_GRASS_BLADE_RANGE_DESC] =
         "Hasta dónde llegan las briznas en sí, de forma lineal: 200 % son unos 125 m y 300 % unos 188 m. Automático "
         "mantiene el alcance que antes daba solo el mapa (mapa a 400 %: briznas a unos 125 m). Más dibuja más "
         "briznas e hierba lejana, lo que cuesta tiempo de CPU y de GPU, y el límite LOD del propio juego puede "
         "recortar los valores más altos. Versiones 1.4.3 y 1.1.0 del juego; en 1.2.1 solo se mueve el mapa. Se "
-        "aplica en el próximo inicio.",
+        "aplica en el próximo inicio.\nRendimiento: más briznas cuestan GPU en proporción a la distancia; bajarlo libera fotogramas en praderas.",
     [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
     [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
                                        "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
                                        "lo que está en pantalla, así que los reflejos se desvanecen hacia los bordes de la "
-                                       "imagen. Se aplica al momento.",
+                                       "imagen. Se aplica al momento.\nRendimiento: el pase de agua midió unos 0,49 ms de GPU por fotograma.",
     [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Claro",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflejos en superficies",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "Lo mismo en superficies lisas: piedra pulida, hielo, metal. Suave difumina "
                                          "más el reflejo en las superficies más rugosas, Nítido refleja en todas las lisas. "
-                                         "Se aplica al momento.",
+                                         "Se aplica al momento.\nRendimiento: cuesta GPU según la escena; apagarlo libera fotogramas en interiores pulidos.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Suave", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Nítido",
     [UI_MENU_REFLECTIONS_OFF] = "Apagado",
     [UI_MENU_CLARITY] = "Niebla y resplandor",
-    [UI_MENU_CLARITY_DESC] = "Reduce la niebla de distancia, aclara la bruma volumétrica y suaviza el resplandor en el mundo abierto y las cuevas. Se aplica al siguiente inicio.",
+    [UI_MENU_CLARITY_DESC] = "Reduce la niebla de distancia, aclara la bruma volumétrica y suaviza el resplandor en el mundo abierto y las cuevas. Se aplica al siguiente inicio.\nRendimiento: cuesta algo de GPU en el pase de color; apagarlo libera un poco.",
     [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
     [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
     [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
     [UI_MENU_GOD_RAYS] = "Haces de luz",
-    [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.",
+    [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.\nRendimiento: midió unos 0,32 ms de GPU por fotograma; barato.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
     [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
                                  "para DLAA, Calidad y Equilibrado, M para Rendimiento, L para Ultrarrendimiento. J: "
                                  "algo menos de estelas tras los personajes en movimiento y algo más de parpadeo. K: "
-                                 "el modelo más nítido en todos los modos. Se aplica al momento.",
+                                 "el modelo más nítido en todos los modos. Se aplica al momento.\nRendimiento: impacto despreciable.",
     [UI_MENU_DLSS_PRESET_DEFAULT] = "Automático",
     [UI_MENU_DLSS_PRESET_K] = "K (más nítido)",
     [UI_MENU_DLSS_PRESET_J] = "J (menos estelas)",
     [UI_MENU_DLSS_CHARS] = "Estelas de personajes en DLSS",
     [UI_MENU_DLSS_CHARS_DESC] = "Reduce las leves estelas tras los personajes y animales en movimiento y lo que "
                                 "llevan: ahí DLSS toma menos de los fotogramas anteriores. Más fuerte elimina más "
-                                "estelas y deja esos bordes algo menos suaves. Se aplica al momento.",
+                                "estelas y deja esos bordes algo menos suaves. Se aplica al momento.\nRendimiento: impacto despreciable.",
     [UI_MENU_DLSS_CHARS_OFF] = "No",
     [UI_MENU_DLSS_CHARS_LIGHT] = "Leve",
     [UI_MENU_DLSS_CHARS_MEDIUM] = "Medio",
@@ -5403,7 +5403,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_DESC] = "Nativo suaviza los bordes de la escena 3D a resolución completa. Calidad, Equilibrado, "
                           "Rendimiento y Ultrarrendimiento la dibujan al 67, 58, 50 y 33 % y dejan que el escalador "
                           "(DLSS o FSR 3.1) la amplíe, lo que ahorra tiempo de GPU; sustituyen a la escala de "
-                          "renderizado 3D. Se aplica al momento.",
+                          "renderizado 3D. Se aplica al momento.\nRendimiento: los modos bajo Nativo liberan GPU; Nativo cuesta GPU por el suavizado.",
     [UI_MENU_DLSS_DLAA] = "Nativo",
     [UI_MENU_DLSS_QUALITY] = "Calidad",
     [UI_MENU_DLSS_BALANCED] = "Equilibrado",
@@ -5411,13 +5411,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "Ultrarrendimiento",
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
-                          "DLAA no hace falta.",
+                          "DLAA no hace falta.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_AA] = "Antialiasing",
     [UI_MENU_AA_DESC] = "El suavizado de bordes al final del fotograma: desactivado, el FXAA del propio juego o SMAA 1x, "
-                        "que conserva los detalles finos más nítidos que el FXAA. Con un escalador activo queda el FXAA del juego.",
+                        "que conserva los detalles finos más nítidos que el FXAA. Con un escalador activo queda el FXAA del juego.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_SMAA] = "SMAA",
     [UI_MENU_REFLEX] = "Baja latencia",
-    [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
+    [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.\nRendimiento: no da fotogramas; baja la latencia. Con Boost sube los relojes de la GPU y el consumo.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
     [UI_MENU_REFLEX_OFF] = "No",
     [UI_MENU_REFLEX_ON] = "Sí",
@@ -5429,21 +5429,21 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                     "junto a " EXE_FILE "; AMD FSR 3.1 funciona en cualquier GPU. No: mantiene el "
                                     "escalado y el FXAA propios del juego. El HUD no se toca; el escalado y la "
                                     "nitidez de arriba siguen ajustando la imagen del juego a la ventana. Se aplica "
-                                    "tras reiniciar.",
+                                    "tras reiniciar.\nRendimiento: en modos bajo Nativo dibuja la escena más pequeña y libera GPU; Nativo cuesta algo de GPU por el suavizado temporal.",
     [UI_MENU_SCENE_UPSCALER_OFF] = "No",
     [UI_MENU_SCENE_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_SCENE_UPSCALER_FSR3] = "AMD FSR 3.1",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: necesita una GPU NVIDIA RTX",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: falta " DLSS_FILE,
     [UI_MENU_FSR_SHARPNESS] = "Nitidez de FSR",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Nitidez de la escena 3D tras AMD FSR 3.1 o FSR 4; 0 la desactiva.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Nitidez de la escena 3D tras AMD FSR 3.1 o FSR 4; 0 la desactiva.\nRendimiento: cuesta algo de GPU; apagarlo libera un poco.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: no disponible para esta GPU",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: faltan las bibliotecas FSR de AMD",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: solo en Windows",
     [UI_MENU_FPS_LIMIT] = "Límite de fotogramas",
     [UI_MENU_FPS_LIMIT_DESC] = "El máximo de fotogramas por segundo que dibuja el juego. Por encima de 60 es "
-                               "experimental y requiere «Velocidad del juego según el reloj».",
+                               "experimental y requiere «Velocidad del juego según el reloj».\nRendimiento: subirlo pide más CPU y GPU; por encima de 60 es experimental y puede romper físicas o animaciones.",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -5456,41 +5456,41 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_QUEUE] = "Cola de fotogramas",
     [UI_MENU_FRAME_QUEUE_DESC] = "El juego empieza un fotograma mientras el anterior espera su turno en pantalla: "
                                  "muchos menos fotogramas perdidos en el límite, hasta un fotograma más de latencia "
-                                 "de los controles. Se aplica al momento.",
+                                 "de los controles. Se aplica al momento.\nRendimiento: no cambia los fotogramas; cambia la latencia y la suavidad al presentar.",
     [UI_MENU_FRAME_GEN] = "Generación de fotogramas",
     [UI_MENU_FRAME_GEN_OFF] = "No",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
     [UI_MENU_FRAME_GEN_DESC] = "Una imagen generada entre cada dos que dibuja el juego: el doble de imágenes en "
                                "pantalla, el juego a la mitad del límite de fotogramas y los controles, alrededor de "
                                "medio fotograma más tarde. Para pantallas de 120 Hz o más. No funciona con DLSS ni "
-                               "HDR. Se aplica al momento.",
+                               "HDR. Se aplica al momento.\nRendimiento: generar midió unos 4,25 ms de GPU y 1,4 ms de CPU por fotograma generado; duplica los mostrados sin que el juego dibuje más.",
     [UI_MENU_REALTIME] = "Velocidad del juego según el reloj",
     [UI_MENU_REALTIME_DESC] = "Avanza el juego según el tiempo real, para que un fotograma lento no ralentice el "
-                              "juego.",
+                              "juego.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_CLOTH_REALTIME] = "Telas según el reloj",
-    [UI_MENU_CLOTH_REALTIME_DESC] = "Avanza también las telas y el pelo según el tiempo real.",
+    [UI_MENU_CLOTH_REALTIME_DESC] = "Avanza también las telas y el pelo según el tiempo real.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_HIGHFPS_FIX] = "Correcciones para muchos FPS",
     [UI_MENU_HIGHFPS_FIX_DESC] = "Corrige la física que falla por encima de 30 fotogramas por segundo y los objetos "
-                                 "que se quedan transparentes o invisibles por encima de 60.",
+                                 "que se quedan transparentes o invisibles por encima de 60.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_CLIMB_FIX] = "Corrección de escalada",
     [UI_MENU_CLIMB_FIX_DESC] = "Mantiene la escalada por paredes y escaleras a velocidad completa por encima de 60 "
-                               "fotogramas por segundo, para que Link llegue arriba.",
+                               "fotogramas por segundo, para que Link llegue arriba.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_GAME_LANG] = "Idioma del juego",
-    [UI_MENU_GAME_LANG_DESC] = "Idioma de los textos y las voces del juego.",
+    [UI_MENU_GAME_LANG_DESC] = "Idioma de los textos y las voces del juego.\nRendimiento: sin impacto.",
     [UI_MENU_GAME_LANG_AUTO] = "Automático",
     [UI_MENU_OPERATION_MODE] = "Modo de la consola",
-    [UI_MENU_OPERATION_MODE_DESC] = "Si el juego cree que funciona en modo TV o en modo portátil.",
+    [UI_MENU_OPERATION_MODE_DESC] = "Si el juego cree que funciona en modo TV o en modo portátil.\nRendimiento: sin impacto.",
     [UI_MENU_MODE_DOCKED] = "Modo TV",
     [UI_MENU_MODE_HANDHELD] = "Modo portátil",
     [UI_MENU_ASSUME_FOCUS] = "Seguir en segundo plano",
     [UI_MENU_ASSUME_FOCUS_DESC] = "Sí (predeterminado): el juego sigue mientras estás en otra ventana, y el teclado "
                                   "no responde hasta que la ventana vuelve al frente. No: se pausa cuando su ventana "
                                   "pierde el foco, como en Switch al pulsar Home; una carga interrumpida así puede "
-                                  "quedarse bloqueada.",
+                                  "quedarse bloqueada.\nRendimiento: sin impacto.",
     [UI_MENU_PLAY_TIME] = "Tiempo de juego",
     [UI_MENU_PLAY_TIME_DESC] = "Tiempo en el juego en todas las sesiones, contado mientras la ventana del juego tiene "
                                "el foco y el juego dibuja fotogramas. Se guarda en playtime.txt en la carpeta del "
-                               "perfil, junto a las partidas guardadas.",
+                               "perfil, junto a las partidas guardadas.\nRendimiento: sin impacto.",
     [UI_MENU_PLAY_TIME_HM] = "%llu h %02u min",
     [UI_MENU_PLAY_TIME_SESSION] = "esta sesión: %s",
     [UI_MENU_MODS_BUILTIN] = "Incluidos en el port",
@@ -5499,7 +5499,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                           "romfs dentro, y reinicia el juego. TKMM también puede exportar ahí sus mods combinados en "
                           "una carpeta.",
     [UI_MENU_MODS_OPEN] = "Abrir carpeta de mods",
-    [UI_MENU_MODS_OPEN_DESC] = "Muestra la carpeta de la que el juego carga los mods. Se crea si falta.",
+    [UI_MENU_MODS_OPEN_DESC] = "Muestra la carpeta de la que el juego carga los mods. Se crea si falta.\nRendimiento: sin impacto.",
     [UI_MENU_MODS_ROW_DESC] = "Archivos del juego que sustituye: %u. Archivos nuevos que añade: %u.",
     [UI_MENU_MODS_OVERRIDDEN] = "%u de sus archivos vienen de %s, que está más arriba en la lista.",
     [UI_MENU_MODS_MOVE_HINT] = "El botón superior o Ctrl+Arriba lo sube, el botón izquierdo o Ctrl+Abajo lo baja. "
@@ -5521,40 +5521,40 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_UNUSED] = "sin usar",
     [UI_MENU_MODS_FPS60] = "Parche de 60 FPS",
     [UI_MENU_MODS_FPS60_DESC] = "El parche propio del port para 60 fotogramas por segundo. Se ajusta con el límite de "
-                                "fotogramas en la pestaña Juego.",
+                                "fotogramas en la pestaña Juego.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_MODS_RES] = "Parche de resolución",
     [UI_MENU_MODS_RES_DESC] = "El parche propio del port para resoluciones por encima de 1080p. Se ajusta con la "
-                              "resolución del juego en la pestaña Pantalla.",
+                              "resolución del juego en la pestaña Pantalla.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_MODS_QUICKMENU] = "Corrección del menú rápido",
     [UI_MENU_MODS_QUICKMENU_DESC] = "La corrección del port para el fondo negro de los menús de armas, escudos y "
-                                    "materiales a 60 FPS.",
+                                    "materiales a 60 FPS.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_VOLUME] = "Volumen",
-    [UI_MENU_VOLUME_DESC] = "Volumen general del juego.",
+    [UI_MENU_VOLUME_DESC] = "Volumen general del juego.\nRendimiento: sin impacto.",
     [UI_MENU_VOLUME_MUSIC] = "Volumen de música",
-    [UI_MENU_VOLUME_MUSIC_DESC] = "Volumen de la música de fondo.",
+    [UI_MENU_VOLUME_MUSIC_DESC] = "Volumen de la música de fondo.\nRendimiento: sin impacto.",
     [UI_MENU_VOLUME_SFX] = "Volumen de efectos",
-    [UI_MENU_VOLUME_SFX_DESC] = "Volumen de los efectos de sonido.",
+    [UI_MENU_VOLUME_SFX_DESC] = "Volumen de los efectos de sonido.\nRendimiento: sin impacto.",
     [UI_MENU_VOLUME_VOICE] = "Volumen de voces",
-    [UI_MENU_VOLUME_VOICE_DESC] = "Volumen de las voces de los personajes.",
+    [UI_MENU_VOLUME_VOICE_DESC] = "Volumen de las voces de los personajes.\nRendimiento: sin impacto.",
     [UI_MENU_AUDIO_CHANNELS] = "Altavoces",
     [UI_MENU_AUDIO_CHANNELS_DESC] = "Salida estéreo o envolvente 5.1. Automático elige 5.1 cuando la configuración de "
-                                    "altavoces de Windows tiene seis canales o más. Se aplica tras reiniciar.",
+                                    "altavoces de Windows tiene seis canales o más. Se aplica tras reiniciar.\nRendimiento: sin impacto.",
     [UI_MENU_CHANNELS_AUTO] = "Automático",
     [UI_MENU_CHANNELS_STEREO] = "Estéreo",
     [UI_MENU_CHANNELS_51] = "Envolvente 5.1",
     [UI_MENU_AUDIO_DEVICE] = "Dispositivo de salida",
     [UI_MENU_AUDIO_DEVICE_DESC] = "Dónde suena el sonido. Predeterminado del sistema sigue al dispositivo "
                                   "predeterminado de Windows. Si el dispositivo elegido se desconecta, se usa el "
-                                  "predeterminado del sistema hasta que vuelva. Se aplica al momento.",
+                                  "predeterminado del sistema hasta que vuelva. Se aplica al momento.\nRendimiento: sin impacto.",
     [UI_MENU_AUDIO_DEVICE_DEFAULT] = "Predeterminado del sistema",
     [UI_MENU_MOTION] = "Control por movimiento",
-    [UI_MENU_MOTION_DESC] = "Apuntar con el giroscopio del mando: inclina el mando para afinar la puntería del arco, la cámara y la Ultramano mientras el stick derecho sigue girando la vista. Necesita un mando con giroscopio.",
+    [UI_MENU_MOTION_DESC] = "Apuntar con el giroscopio del mando: inclina el mando para afinar la puntería del arco, la cámara y la Ultramano mientras el stick derecho sigue girando la vista. Necesita un mando con giroscopio.\nRendimiento: sin impacto.",
     [UI_MENU_GYRO_CALIBRATION] = "Calibración del giroscopio",
     [UI_MENU_GYRO_CALIBRATION_DESC] = "Resta la deriva del mando en reposo, medida con la fila de calibración de "
-                                      "abajo. Los valores medidos siguen guardados cuando esto está desactivado.",
+                                      "abajo. Los valores medidos siguen guardados cuando esto está desactivado.\nRendimiento: sin impacto.",
     [UI_MENU_GYRO_CALIBRATE] = "Calibrar giroscopio",
     [UI_MENU_GYRO_CALIBRATE_DESC] = "Mide la deriva del giroscopio en reposo y la elimina. Deja el mando apoyado o "
-                                    "mantenlo quieto durante dos segundos.",
+                                    "mantenlo quieto durante dos segundos.\nRendimiento: sin impacto.",
     [UI_MENU_GYRO_CALIBRATE_WAIT] = "Calibrando...",
     [UI_MENU_GYRO_CALIBRATED] = "%s, calibrado",
     [UI_MENU_GYRO_CALIBRATE_FAILED] = "Calibración fallida",
@@ -5562,18 +5562,18 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "Aprender la deriva en reposo",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Aprende la deriva que queda en el giroscopio cada vez que el mando está quieto "
                                     "sobre una mesa, y la resta. Para una mira del arco que se desliza lentamente "
-                                    "incluso tras calibrar. No aprende de un mando sostenido en la mano. Experimental.",
+                                    "incluso tras calibrar. No aprende de un mando sostenido en la mano. Experimental.\nRendimiento: sin impacto.",
     [UI_MENU_RUMBLE_STRENGTH] = "Intensidad de la vibración",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Con qué fuerza vibra el mando.",
+    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Con qué fuerza vibra el mando.\nRendimiento: sin impacto.",
     [UI_MENU_RUMBLE_CURVE] = "Curva de vibración",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Los valores bajos refuerzan la vibración débil.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Los valores bajos refuerzan la vibración débil.\nRendimiento: sin impacto.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibración de gatillos (Xbox)",
-    [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Hace vibrar también los gatillos de un mando Xbox.",
+    [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Hace vibrar también los gatillos de un mando Xbox.\nRendimiento: sin impacto.",
     [UI_MENU_PAD_LAYOUT] = "Distribución de botones",
     [UI_MENU_PAD_LAYOUT_DESC] = "Qué botón es A. Nintendo: el derecho, como en Switch. Xbox: el inferior, como está "
                                 "rotulado en un mando Xbox (cruz en un mando PlayStation). Automático elige Nintendo "
                                 "para mandos con rótulos de Nintendo y Xbox para los demás. El mando que muestran los "
-                                "avisos del juego se elige en Iconos de botones.",
+                                "avisos del juego se elige en Iconos de botones.\nRendimiento: sin impacto.",
     [UI_MENU_PAD_LAYOUT_AUTO] = "Automático",
     [UI_MENU_PAD_LAYOUT_NINTENDO] = "Nintendo (A a la derecha)",
     [UI_MENU_PAD_LAYOUT_XBOX] = "Xbox (A abajo)",
@@ -5588,7 +5588,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                              "distribución predeterminada del teclado (E, Mayús, Espacio, clic izquierdo...) y el "
                              "ratón para la cámara. El juego lee sus avisos al iniciar, así que cambian tras "
                              "reiniciar. Forman parte de los archivos del juego, así que un botón que reasignes en "
-                             "Controles mantiene su aviso anterior en pantalla.",
+                             "Controles mantiene su aviso anterior en pantalla.\nRendimiento: sin impacto.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
     [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
@@ -5603,13 +5603,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_PREPARE_RETRY] = "Reintentar",
     [UI_MENU_PREPARE_RETRY_DESC] = "Vuelve a iniciar las herramientas del instalador para crear en segundo plano la "
                                    "distribución de la interfaz o los archivos de iconos de botones que faltan. El "
-                                   "juego sigue funcionando; los usará desde su próximo inicio.",
+                                   "juego sigue funcionando; los usará desde su próximo inicio.\nRendimiento: sin impacto.",
     [UI_MENU_SHAPE_PREPARE_FAILED] = "las herramientas del instalador no se iniciaron: vuelve a ejecutar el instalador",
     [UI_MENU_PROMPTS_OFF_MODS] = "desactivado: un mod RomFS sustituye sus archivos",
     [UI_MENU_PROMPTS_OFF_PATCHES] = "desactivado mientras TOTK_ROMFS_PATCHES esté definido",
     [UI_MENU_RESTART] = "Reiniciar ahora",
     [UI_MENU_RESTART_DESC] = "Cierra el juego y lo vuelve a iniciar con los nuevos iconos. Se pierde el progreso "
-                             "desde tu último guardado.",
+                             "desde tu último guardado.\nEstabilidad: la partida sin guardar se pierde al reiniciar.",
     [UI_MENU_RESTART_CONFIRM] = "¿Reiniciar el juego ahora? Se pierde el progreso desde tu último guardado.",
     [UI_MENU_RESTART_YES] = "Reiniciar",
     [UI_MENU_RESTART_SAVING] = "El juego está guardando: podrás reiniciar en un momento.",
@@ -5618,11 +5618,11 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_RSTICK_DEADZONE] = "Zona muerta del stick derecho",
     [UI_MENU_STICK_DEADZONE_DESC] = "Cuánto debe moverse el stick izquierdo antes de que Link se mueva. Súbela si el "
                                     "personaje camina solo: suelta el stick, lee «stick ahora» y pon "
-                                    "la zona muerta unos puntos por encima.",
+                                    "la zona muerta unos puntos por encima.\nRendimiento: sin impacto.",
     [UI_MENU_STICK_DEADZONE_NOW] = "stick ahora: %.0f %%",
     [UI_MENU_MOUSE_MODE] = "Cámara con ratón",
     [UI_MENU_MOUSE_MODE_DESC] = "Directo: la cámara gira según cuánto se mueve el ratón, como en un juego de PC, sin "
-                                "zona muerta ni curva de stick. Emulación de stick: el ratón actúa como el stick derecho.",
+                                "zona muerta ni curva de stick. Emulación de stick: el ratón actúa como el stick derecho.\nRendimiento: sin impacto.",
     [UI_MENU_MOUSE_STICK] = "Emulación de stick",
     [UI_MENU_MOUSE_DIRECT] = "Directo",
     [UI_MENU_MENU_CURSOR] = "Ratón en los menús del juego",
@@ -5630,21 +5630,21 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "de diálogo) aparece el puntero: se selecciona el elemento bajo él, el clic "
                                  "izquierdo confirma y el derecho vuelve atrás. Solo si lo último que se usó fue el "
                                  "ratón o una tecla, así que con un mando los menús no cambian (versión 1.4.3 del "
-                                 "juego).",
+                                 "juego).\nRendimiento: sin impacto.",
     [UI_MENU_MAP_CLICK] = "Clic izquierdo en el mapa",
     [UI_MENU_MAP_CLICK_DESC] = "En el mapa de la tableta Sheikah, el botón izquierdo del ratón pulsa A en el cursor "
                                "del mapa en lugar del botón al que está asignado (predeterminado: Y). Requiere «Ratón "
-                               "en los menús del juego» (versión 1.4.3 del juego).",
+                               "en los menús del juego» (versión 1.4.3 del juego).\nRendimiento: sin impacto.",
     [UI_MENU_DIALOGUE_CLICK] = "Clics en diálogos",
     [UI_MENU_DIALOGUE_CLICK_DESC] = "Mientras hay un cuadro de diálogo abierto, el clic izquierdo pulsa B (continúa "
                                     "el texto y salta su animación) y el clic derecho pulsa A, en lugar de los "
                                     "botones a los que están asignados (predeterminados: Y, que abre el registro de "
                                     "diálogos, y ZL). Las opciones de diálogo mantienen el puntero: el clic izquierdo "
-                                    "elige (versión 1.4.3 del juego).",
+                                    "elige (versión 1.4.3 del juego).\nRendimiento: sin impacto.",
     [UI_MENU_POINTER_IMAGE] = "Puntero del juego",
     [UI_MENU_POINTER_IMAGE_DESC] = "Mientras el cursor no está capturado (menús del juego, este menú, tras Esc), la "
                                    "ventana muestra su propia punta de flecha dorada en lugar de la flecha del "
-                                   "sistema, con un tamaño según la escala de la pantalla.",
+                                   "sistema, con un tamaño según la escala de la pantalla.\nRendimiento: sin impacto.",
     [UI_GAME_EXIT] = "Salir al escritorio",
     [UI_GAME_EXIT_CONFIRM] = "¿Salir al escritorio?\nSe perderá el progreso desde la última partida guardada.",
     [UI_GAME_EXIT_CONFIRM_TITLE] = "¿Salir al escritorio?",
@@ -5654,7 +5654,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
         "a la pantalla de título) y al final del menú de título, donde una Switch 2 sin el paquete "
         "de mejora muestra Nintendo Switch 2 Edition. Pregunta primero y luego cierra el juego como "
         "«Salir del juego»: se pierde el progreso desde la última partida guardada. Solo en la versión "
-        "1.4.3 del juego.",
+        "1.4.3 del juego.\nRendimiento: sin impacto.",
     [UI_GAME_EXIT_CLOSING] = "Cerrando el juego...",
     [UI_MENU_QUICKSAVE] = "Guardado y carga rápidos",
     [UI_MENU_QUICKSAVE_DESC] = "Una tecla guarda la partida al momento y otra carga ese guardado (las dos filas de "
@@ -5666,7 +5666,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                "la parte superior de la imagen. La carga rápida mantiene la imagen en \"Cargando el "
                                "guardado rápido\" mientras recorre fuera de la vista la lista de carga del juego, y "
                                "el juego carga el guardado rápido (unos 5 s). Donde el juego no haría un autoguardado "
-                               "por sí mismo (una cinemática, un diálogo), no se guarda nada y la línea lo indica.",
+                               "por sí mismo (una cinemática, un diálogo), no se guarda nada y la línea lo indica.\nEstabilidad: sustituye el autoguardado más viejo del juego; el guardado manual no se toca.",
     [UI_MENU_QUICKSAVE_KEY] = "Tecla de guardado rápido",
     [UI_MENU_QUICKLOAD_KEY] = "Tecla de carga rápida",
     [UI_MENU_QUICKSAVE_KEY_DESC] = "La tecla que inicia el guardado rápido o la carga rápida; F6 y F7 de forma "
@@ -5674,7 +5674,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                    "botón del ratón; Supr deja esa acción sin tecla. Mientras el guardado rápido está "
                                    "activado, las dos teclas no hacen nada más (aparece una nota cuando una "
                                    "asignación también usa la tecla). totk.ini acepta cualquier nombre de tecla de "
-                                   "las asignaciones (quicksave_key, quickload_key).",
+                                   "las asignaciones (quicksave_key, quickload_key).\nRendimiento: sin impacto.",
     [UI_QS_SAVED] = "Partida guardada",
     [UI_QS_LOADING] = "Cargando el guardado rápido",
     [UI_QS_NOT_NOW] = "El guardado rápido no es posible ahora",
@@ -5682,19 +5682,19 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_QS_FAILED] = "El guardado rápido falló: consulta totk.log",
     [UI_QS_LOAD_FAILED] = "La carga rápida falló: consulta totk.log",
     [UI_MENU_MOUSE_SENS] = "Sensibilidad de cámara con ratón",
-    [UI_MENU_MOUSE_SENS_DESC] = "Lo rápido que el ratón gira la cámara.",
+    [UI_MENU_MOUSE_SENS_DESC] = "Lo rápido que el ratón gira la cámara.\nRendimiento: sin impacto.",
     [UI_MENU_WALK_KEY] = "Tecla de caminar",
     [UI_MENU_WALK_KEY_DESC] = "Mantenla pulsada para inclinar los sticks del teclado solo en parte, de modo que el "
                               "teclado camine en lugar de correr. La escala de caminar fija cuánto. El mando y el "
-                              "ratón no se ven afectados.",
+                              "ratón no se ven afectados.\nRendimiento: sin impacto.",
     [UI_MENU_WALK_KEY_TAKEN] = "también %s",
     [UI_MENU_WALK_SCALE] = "Escala de caminar",
     [UI_MENU_WALK_SCALE_DESC] = "La inclinación de los sticks del teclado mientras se mantiene la tecla de caminar. "
-                                "La mitad es caminar, la inclinación completa correr.",
+                                "La mitad es caminar, la inclinación completa correr.\nRendimiento: sin impacto.",
     [UI_MENU_FREECAM] = "Cámara libre",
     [UI_MENU_FREECAM_DESC] = "Permite que una combinación o una tecla de abajo separe la vista de Link y la haga "
                              "volar. Desactivada de forma predeterminada: así el código de cámara del juego funciona "
-                             "tal como se publicó. Se aplica tras reiniciar. Versión 1.4.3 del juego.",
+                             "tal como se publicó. Se aplica tras reiniciar. Versión 1.4.3 del juego.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Activa «Cámara libre» arriba y reinicia",
     [UI_MENU_FREECAM_PAD] = "Botones de cámara libre",
     [UI_MENU_FREECAM_PAD_DESC] = "Botones del mando pulsados a la vez que pasan la vista por tres fases: se separa de "
@@ -5703,7 +5703,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "dirección de la vista y de lado, los gatillos arriba y abajo, el stick derecho "
                                  "gira, y cada pulsación de L o R divide a la mitad o duplica la velocidad. Con la "
                                  "vista fija, Link camina hacia donde apunta el stick izquierdo en la pantalla. "
-                                 "Versión 1.4.3 del juego.",
+                                 "Versión 1.4.3 del juego.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_FREECAM_PAD_V143] = "Solo la versión 1.4.3 del juego",
     [UI_MENU_FREECAM_KEY] = "Tecla de cámara libre",
     [UI_MENU_FREECAM_KEY_DESC] = "Una tecla que pasa la vista por las mismas fases: se separa de Link y vuela, se "
@@ -5711,46 +5711,46 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "vuelan en la dirección de la vista y de lado, las teclas asignadas a ZR y ZL (X y Z "
                                  "de forma predeterminada) arriba y abajo, el ratón y las flechas giran, y las teclas "
                                  "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.4.3 "
-                                 "del juego.",
+                                 "del juego.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Jugabilidad",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jugabilidad",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Controles con la rueda del ratón para el giro y la distancia de la "
-                                             "Ultramano, el cambio de objetos y armas, y un zoom suave del mapa.",
+                                             "Ultramano, el cambio de objetos y armas, y un zoom suave del mapa.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE] = "Giro de Ultramano con rueda",
     [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE_DESC] = "Gira directamente con la rueda del ratón los objetos sujetos con la "
-                                               "Ultramano.",
+                                               "Ultramano.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS] = "Ultramano: eje de giro con C",
     [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS_DESC] = "Mantén C mientras usas la rueda para girar los objetos sujetos "
-                                               "alrededor del eje alternativo.",
+                                               "alrededor del eje alternativo.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY] = "Sensibilidad de giro de Ultramano",
-    [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY_DESC] = "Lo rápido que la rueda del ratón gira los objetos sujetos.",
+    [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY_DESC] = "Lo rápido que la rueda del ratón gira los objetos sujetos.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE] = "Distancia de Ultramano con rueda",
-    [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE_DESC] = "Clic derecho + rueda del ratón acerca o aleja los objetos sujetos.",
+    [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE_DESC] = "Clic derecho + rueda del ratón acerca o aleja los objetos sujetos.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_DISTANCE_SENSITIVITY] = "Sensibilidad de distancia de Ultramano",
-    [UI_MENU_GAMEPLAY_DISTANCE_SENSITIVITY_DESC] = "Lo rápido que la rueda del ratón cambia la distancia del objeto.",
+    [UI_MENU_GAMEPLAY_DISTANCE_SENSITIVITY_DESC] = "Lo rápido que la rueda del ratón cambia la distancia del objeto.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_WEAPON_WHEEL] = "Elegir arma con la rueda",
     [UI_MENU_GAMEPLAY_WEAPON_WHEEL_DESC] = "Usa la rueda del ratón mientras exploras libremente para cambiar de arma. "
-                                           "Confirma con E.",
+                                           "Confirma con E.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY] = "Sensibilidad de rueda de armas",
-    [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY_DESC] = "Pasos de la rueda necesarios para pasar a la siguiente arma.",
+    [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY_DESC] = "Pasos de la rueda necesarios para pasar a la siguiente arma.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ITEM_WHEEL] = "Rueda en el menú rápido",
     [UI_MENU_GAMEPLAY_ITEM_WHEEL_DESC] = "Usa la rueda del ratón para recorrer los objetos mientras un menú de "
-                                         "selección rápida está abierto.",
+                                         "selección rápida está abierto.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY] = "Sensibilidad de rueda del menú rápido",
     [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY_DESC] = "Pasos de la rueda necesarios para avanzar entre los objetos de los "
-                                               "menús de selección rápida.",
+                                               "menús de selección rápida.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_ITEM_AD] = "Navegación A / D en menú rápido",
     [UI_MENU_GAMEPLAY_ITEM_AD_DESC] = "Pulsa A / D para moverte a la izquierda y a la derecha en los menús de "
-                                      "selección rápida.",
+                                      "selección rápida.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_MAP_ZOOM] = "Zoom suave del mapa",
     [UI_MENU_GAMEPLAY_MAP_ZOOM_DESC] = "Zoom suave con inercia en el mapa de la tableta Sheikah usando la rueda del "
-                                       "ratón.",
+                                       "ratón.\nRendimiento: sin impacto.",
     [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY] = "Sensibilidad de zoom del mapa",
-    [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY_DESC] = "Lo rápido que la rueda del ratón amplía o reduce el mapa.",
+    [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY_DESC] = "Lo rápido que la rueda del ratón amplía o reduce el mapa.\nRendimiento: sin impacto.",
     [UI_MENU_STICK_SENS] = "Velocidad de cámara con stick",
     [UI_MENU_STICK_SENS_DESC] = "Multiplica la velocidad de cámara del stick derecho del juego, velocidad máxima "
                                 "incluida, en cada una de las cinco sensibilidades de cámara del juego. El ratón "
-                                "conserva su propio ajuste.",
+                                "conserva su propio ajuste.\nRendimiento: sin impacto.",
     [UI_BINDS_HELP] = "Selecciona una celda y pulsa A o Intro, y luego la tecla, el botón del ratón o el botón del "
                       "mando. Supr o X vacía una celda. Una tecla ya en uso se mueve aquí; un botón del mando se "
                       "intercambia con el que sustituye.",
@@ -5768,7 +5768,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_BINDS_RESET] = "Restablecer todos los botones",
     [UI_BINDS_RESET_DESC] = "Vuelve a las teclas y botones del mando predeterminados. La distribución de botones de "
                             "arriba vuelve a aplicarse: los botones del mando reasignados se quedan donde los pusiste "
-                            "hasta este restablecimiento.",
+                            "hasta este restablecimiento.\nEstabilidad: pierdes tus teclas y botones reasignados.",
     [UI_BIND_A] = "A",
     [UI_BIND_B] = "B",
     [UI_BIND_X] = "X",
@@ -5895,12 +5895,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_REMOVED] = "Amiibo retirado",
     [UI_MENU_AMIIBO_STATUS] = "Estado: %s",
     [UI_MENU_MENU_LANG] = "Idioma del menú",
-    [UI_MENU_MENU_LANG_DESC] = "Idioma de este menú y del indicador de rendimiento.",
+    [UI_MENU_MENU_LANG_DESC] = "Idioma de este menú y del indicador de rendimiento.\nRendimiento: sin impacto.",
     [UI_MENU_MENU_LANG_AUTO] = "Automático (según Windows)",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Muestra \"Jugando a TotK Recomp\" con el tiempo de juego en tu estado de Discord "
                                  "mientras el juego está abierto. discord_app_id y discord_image en totk.ini eligen "
-                                 "la aplicación.",
+                                 "la aplicación.\nRendimiento: impacto despreciable.",
     [UI_MENU_ADV_WARNING] = "Estos ajustes son para pruebas y resolución de problemas. Cámbialos solo si sabes por "
                             "qué.",
     [UI_MENU_GROUP_FRAME] = "Fotogramas",
@@ -5911,86 +5911,86 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GROUP_VULKAN] = "Vulkan",
     [UI_MENU_GROUP_DIAG] = "Diagnóstico",
     [UI_MENU_ASYNC_PREEMPT] = "Apropiación de núcleos virtuales",
-    [UI_MENU_ASYNC_PREEMPT_DESC] = "Permite que un hilo del juego interrumpa a otro en el mismo núcleo virtual.",
+    [UI_MENU_ASYNC_PREEMPT_DESC] = "Permite que un hilo del juego interrumpa a otro en el mismo núcleo virtual.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_PREEMPT_OFF] = "No",
     [UI_MENU_PREEMPT_ON] = "Sí",
     [UI_MENU_PREEMPT_INHERIT] = "Solo herencia",
     [UI_MENU_REPLAY_ASYNC] = "Preparación de fotogramas GPU en su propio hilo",
     [UI_MENU_REPLAY_ASYNC_DESC] = "Prepara los fotogramas para la GPU en un hilo aparte en lugar del hilo del juego. "
-                                  "Añade hasta un fotograma de latencia.",
+                                  "Añade hasta un fotograma de latencia.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_REPLAY_WORKERS] = "Hilos de preparación GPU",
     [UI_MENU_REPLAY_WORKERS_DESC] = "Registra los fotogramas grandes para la GPU en varios hilos a la vez. Ayuda "
                                     "cuando la CPU limita los fotogramas por segundo; requiere 8 procesadores lógicos "
-                                    "o más. No: registra en un solo hilo.",
+                                    "o más. No: registra en un solo hilo.\nRendimiento: más hilos ayudan si la CPU limita, pero pasarse de los núcleos físicos empeora el suelo de fotogramas.",
     [UI_MENU_REPLAY_WORKERS_NOW] = "ahora: %s",
     [UI_MENU_TIMER_1MS] = "Temporizador de Windows de 1 ms",
     [UI_MENU_TIMER_1MS_DESC] = "Sube la resolución del temporizador del sistema a 1 ms para un ritmo de fotogramas "
-                               "más estable.",
+                               "más estable.\nRendimiento: no cambia los fotogramas; cambia la latencia y la suavidad al presentar.",
     [UI_MENU_SYNC_AHEAD] = "Un fotograma por delante de la GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "El juego prepara el siguiente fotograma mientras la tarjeta gráfica aún dibuja el anterior. Más fotogramas por segundo, un fotograma más de retraso de entrada.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "El juego prepara el siguiente fotograma mientras la tarjeta gráfica aún dibuja el anterior. Más fotogramas por segundo, un fotograma más de retraso de entrada.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_HOST_CHECKPOINT] = "Cesión rápida del núcleo",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Un hilo del juego cede su núcleo virtual a uno más importante en cuanto sale del código del port, no en su siguiente llamada al sistema.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "Un hilo del juego cede su núcleo virtual a uno más importante en cuanto sale del código del port, no en su siguiente llamada al sistema.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_PIPE_WAIT] = "Gestión de draws en espera",
     [UI_MENU_PIPE_WAIT_DESC] = "Predeterminado mantiene la planificación actual con un worker reservado para draws en "
-                               "espera; Antiguo (draw) usa la planificación anterior.",
+                               "espera; Antiguo (draw) usa la planificación anterior.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_PIPE_WAIT_DEFAULT] = "Predeterminado",
     [UI_MENU_PIPE_WAIT_DRAW] = "Antiguo (draw)",
     [UI_MENU_PIPE_SKIP] = "Draws omitidos mientras se crea un pipeline",
-    [UI_MENU_PIPE_SKIP_DESC] = "Qué draws se descartan en lugar de esperar a su pipeline.",
+    [UI_MENU_PIPE_SKIP_DESC] = "Qué draws se descartan en lugar de esperar a su pipeline.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_PIPE_SKIP_STRICT] = "Estricto",
     [UI_MENU_PIPE_SKIP_ANY] = "Cualquiera",
     [UI_MENU_PIPE_SKIP_FULLSCREEN] = "Pasadas a pantalla completa",
     [UI_MENU_LIB_PREBUILD] = "Precompilación de bibliotecas de etapas",
-    [UI_MENU_LIB_PREBUILD_DESC] = "Compila de antemano en segundo plano las bibliotecas de etapas de shaders.",
+    [UI_MENU_LIB_PREBUILD_DESC] = "Compila de antemano en segundo plano las bibliotecas de etapas de shaders.\nRendimiento: cuesta CPU; bajarlo o apagarlo libera fotogramas si la CPU limita.",
     [UI_MENU_LIB_PREBUILD_THREADS] = "Hilos de precompilación de bibliotecas",
     [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "Hilos usados para la precompilación; Automático elige un número según tu "
-                                          "CPU.",
+                                          "CPU.\nRendimiento: cuesta CPU; bajarlo o apagarlo libera fotogramas si la CPU limita.",
     [UI_MENU_PIPE_PREBUILD] = "Precompilación de pipelines",
-    [UI_MENU_PIPE_PREBUILD_DESC] = "Compila de antemano y en segundo plano los pipelines que el juego va a necesitar, para que no frenen un fotograma la primera vez que se usan. Cuesta CPU y memoria mientras trabaja; apágalo solo para comparar o si da problemas.",
+    [UI_MENU_PIPE_PREBUILD_DESC] = "Compila de antemano y en segundo plano los pipelines que el juego va a necesitar, para que no frenen un fotograma la primera vez que se usan. Cuesta CPU y memoria mientras trabaja; apágalo solo para comparar o si da problemas.\nRendimiento: cuesta CPU; bajarlo o apagarlo libera fotogramas si la CPU limita.",
     [UI_MENU_PREWARM_XLATE] = "Precalentamiento del traductor",
     [UI_MENU_PREWARM_XLATE_DESC] = "Hilos que traducen los shaders conocidos al iniciar; Automático usa la mitad de "
-                                   "los hilos de la CPU, 16 como máximo.",
+                                   "los hilos de la CPU, 16 como máximo.\nRendimiento: cuesta CPU; bajarlo o apagarlo libera fotogramas si la CPU limita.",
     [UI_MENU_GPL] = "Biblioteca de pipelines gráficos",
     [UI_MENU_GPL_DESC] = "Usa la extensión de bibliotecas de pipelines de Vulkan; desactívala si tu controlador falla "
-                         "con ella.",
+                         "con ella.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_PIPE_FAST_ONLY] = "Solo pipelines rápidos",
     [UI_MENU_PIPE_FAST_ONLY_DESC] = "Cada pipeline gráfico se queda como el enlace rápido de sus bibliotecas de etapa; "
                                     "la compilación optimizada nunca lo sustituye, y el archivo de caché de pipelines no "
                                     "se lee ni se escribe. Arranque más rápido y sin compilaciones en segundo plano, pero "
                                     "el código de shader del enlace rápido puede rendir menos en algunas GPU. "
-                                    "Apagado por defecto; pruébalo y compara.",
+                                    "Apagado por defecto; pruébalo y compara.\nRendimiento y estabilidad: experimental; ahorra trabajo de fondo de CPU y puede costar algo de GPU, pruébalo en A/B reiniciando entre valores.",
     [UI_MENU_ASTC] = "Descodificación de texturas ASTC",
-    [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC de la Switch: en la GPU, con el soporte ASTC nativo de la GPU si lo tiene, o en la CPU. Automático elige lo más rápido que ofrece la tarjeta; CPU es la salida lenta para tarjetas sin ninguna de las dos.",
+    [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC de la Switch: en la GPU, con el soporte ASTC nativo de la GPU si lo tiene, o en la CPU. Automático elige lo más rápido que ofrece la tarjeta; CPU es la salida lenta para tarjetas sin ninguna de las dos.\nRendimiento: cuesta CPU; bajarlo o apagarlo libera fotogramas si la CPU limita.",
     [UI_MENU_ASTC_AUTO] = "Automático",
     [UI_MENU_ASTC_GPU] = "Shader de GPU",
     [UI_MENU_ASTC_NATIVE] = "Nativo",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "Modo de memoria GPU",
-    [UI_MENU_MEMORY_DESC] = "Cómo llega la memoria del juego a la GPU. Automático la importa en una GPU integrada y la espeja en la memoria de vídeo en una tarjeta discreta; Verificar comprueba los espejos contra la memoria del juego y es solo para diagnosticar gráficos rotos, es lento. Déjalo en Automático salvo que un informe de error pida otro modo.",
+    [UI_MENU_MEMORY_DESC] = "Cómo llega la memoria del juego a la GPU. Automático la importa en una GPU integrada y la espeja en la memoria de vídeo en una tarjeta discreta; Verificar comprueba los espejos contra la memoria del juego y es solo para diagnosticar gráficos rotos, es lento. Déjalo en Automático salvo que un informe de error pida otro modo.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_MEMORY_AUTO] = "Automático",
     [UI_MENU_MEMORY_IMPORT] = "Importar",
     [UI_MENU_MEMORY_MIRROR] = "Espejo",
     [UI_MENU_MEMORY_VERIFY] = "Verificar",
     [UI_MENU_TEX_ALIAS] = "Alias de texturas",
     [UI_MENU_TEX_ALIAS_DESC] = "Una textura nueva creada sobre la memoria de una textura viva empieza con ese "
-                               "contenido en lugar de vacía.",
+                               "contenido en lugar de vacía.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_TEX_VRAM_PRESSURE] = "Límite de memoria de texturas",
     [UI_MENU_TEX_VRAM_PRESSURE_DESC] = "Porcentaje de memoria de vídeo por encima del cual se descartan las texturas "
                                        "que el juego liberó (vuelven del almacenamiento cuando se usan de nuevo). 0 "
-                                       "las conserva.",
+                                       "las conserva.\nRendimiento: sube el uso de VRAM; en tarjetas justas puede dar tirones o fallos de memoria.",
     [UI_MENU_ASTC_BC] = "Comprimir ASTC a BC3",
     [UI_MENU_ASTC_BC_DESC] = "Con el descodificador de GPU: recodifica las texturas ASTC descodificadas a BC3, una "
                              "cuarta parte de la memoria de vídeo. Para GPU de 4 GB o menos; las texturas se ven algo "
-                             "más pixeladas.",
+                             "más pixeladas.\nRendimiento: ahorra mucha VRAM (las texturas ocupan un cuarto); en una tarjeta de 6 GB es la diferencia entre jugar y quedarse sin memoria.",
     [UI_MENU_LOD_GUARD] = "Protección de LOD",
     [UI_MENU_LOD_GUARD_DESC] = "Evita que los objetos parpadeen en el lugar equivocado o que la lejanía se vea plana "
                                "durante un fotograma, esperando a que el juego termine de reescribir los datos de "
-                               "nivel de detalle antes de que la GPU los lea.",
+                               "nivel de detalle antes de que la GPU los lea.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_FIX_C0] = "Corrección del búfer de constantes",
     [UI_MENU_FIX_C0_DESC] = "Rellena el banco de constantes c0 reservado al controlador (tamaños de almacenamiento, "
-                            "tamaño de dispatch, tamaño de punto, instancia base) en lugar de leer ceros.",
+                            "tamaño de dispatch, tamaño de punto, instancia base) en lugar de leer ceros.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_FIX_ZERO] = "Poner a cero la memoria GPU nueva",
-    [UI_MENU_FIX_ZERO_DESC] = "Los nuevos bloques de memoria GPU empiezan llenos de ceros, como la memoria de Switch.",
+    [UI_MENU_FIX_ZERO_DESC] = "Los nuevos bloques de memoria GPU empiezan llenos de ceros, como la memoria de Switch.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Partículas tras DLAA",
     [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Con DLAA, el polvo y otras partículas se dibujan sobre la imagen que DLSS ya "
                                         "ha suavizado, como las dibuja el juego sin DLSS: las partículas pequeñas en "
@@ -5998,59 +5998,59 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                         "nubes siguen pasando por DLSS, así que los bordes lejanos contra el cielo "
                                         "quedan limpios. No: DLSS también procesa las partículas, como antes. Solo en "
                                         "el modo DLAA; los modos DLSS con escalado siempre los procesan. Se aplica al "
-                                        "momento.",
+                                        "momento.\nRendimiento: impacto despreciable.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Exposición fija de DLSS",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS toma el brillo de la imagen del juego tal cual en lugar de estimar la "
                                          "exposición en cada fotograma: en escenas oscuras (el Subsuelo) las grandes "
                                          "zonas con niebla ya no se oscurecen ni se aclaran durante un fotograma "
                                          "mientras se mueve la cámara. No: DLSS estima la exposición por sí mismo, "
-                                         "como antes. Se aplica al momento.",
+                                         "como antes. Se aplica al momento.\nRendimiento: impacto despreciable.",
     [UI_MENU_BIND_SKIP] = "Omitir enlaces repetidos",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimización: cuando un draw enlaza los mismos buffers y texturas que el anterior, se omite el trabajo de enlace repetido. Apágalo solo para comprobar si causa gráficos incorrectos.",
+    [UI_MENU_BIND_SKIP_DESC] = "Optimización: cuando un draw enlaza los mismos buffers y texturas que el anterior, se omite el trabajo de enlace repetido. Apágalo solo para comprobar si causa gráficos incorrectos.\nRendimiento: encendido ahorra CPU; apagarlo solo sirve para diagnosticar.",
     [UI_MENU_SHADER_MEMO] = "Memoria de shaders",
-    [UI_MENU_SHADER_MEMO_DESC] = "Optimización: recuerda a qué programa de shaders resolvió cada estado de draw, en vez de buscarlo otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Optimización: recuerda a qué programa de shaders resolvió cada estado de draw, en vez de buscarlo otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.\nRendimiento: encendido ahorra CPU; apagarlo solo sirve para diagnosticar.",
     [UI_MENU_PIPE_MEMO] = "Memoria de pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Optimización: cuando un draw repite el estado de pipeline del anterior, el pipeline se reutiliza en vez de buscarse otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Optimización: cuando un draw repite el estado de pipeline del anterior, el pipeline se reutiliza en vez de buscarse otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.\nRendimiento: encendido ahorra CPU; apagarlo solo sirve para diagnosticar.",
     [UI_MENU_TEX_MEMO] = "Memoria de enlaces de texturas",
-    [UI_MENU_TEX_MEMO_DESC] = "Optimización: recuerda los descriptores de texturas construidos para draws anteriores y los reutiliza cuando se repiten las mismas texturas. Apágalo solo para comprobar si causa gráficos incorrectos.",
+    [UI_MENU_TEX_MEMO_DESC] = "Optimización: recuerda los descriptores de texturas construidos para draws anteriores y los reutiliza cuando se repiten las mismas texturas. Apágalo solo para comprobar si causa gráficos incorrectos.\nRendimiento: encendido ahorra CPU; apagarlo solo sirve para diagnosticar.",
     [UI_MENU_DESC_TEMPLATE] = "Plantillas de descriptores",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimización: escribe los descriptores de un draw en una sola actualización en bloque en vez de uno a uno. Apágalo solo para comprobar si causa gráficos incorrectos.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimización: escribe los descriptores de un draw en una sola actualización en bloque en vez de uno a uno. Apágalo solo para comprobar si causa gráficos incorrectos.\nRendimiento: encendido ahorra CPU; apagarlo solo sirve para diagnosticar.",
     [UI_MENU_PUSH_SKIP] = "Omitir push constants repetidas",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimización: las push constants que repiten las del draw anterior no se escriben otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.",
+    [UI_MENU_PUSH_SKIP_DESC] = "Optimización: las push constants que repiten las del draw anterior no se escriben otra vez. Apágalo solo para comprobar si causa gráficos incorrectos.\nRendimiento: encendido ahorra CPU; apagarlo solo sirve para diagnosticar.",
     [UI_MENU_SPLIT_DRAWS] = "Envío anticipado a la GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envía el trabajo de GPU por partes cada N draws entre pasadas para que la GPU "
-                                 "empiece antes; 0 lo desactiva.",
+                                 "empiece antes; 0 lo desactiva.\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_VK_VALIDATION] = "Capa de validación",
-    [UI_MENU_VK_VALIDATION_DESC] = "Comprueba cada llamada a Vulkan y ralentiza mucho el juego.",
+    [UI_MENU_VK_VALIDATION_DESC] = "Comprueba cada llamada a Vulkan y ralentiza mucho el juego.\nRendimiento: ralentiza muchísimo; solo para diagnosticar fallos del driver.",
     [UI_MENU_VK_VALIDATION_MISSING] = "La capa de validación no está instalada.",
     [UI_MENU_VK_DYN_VERTEX] = "Estado de vértices dinámico",
     [UI_MENU_VK_DYN_VERTEX_DESC] = "Fuerza la entrada de vértices dinámica activada o desactivada; el valor "
-                                   "predeterminado depende de la GPU.",
+                                   "predeterminado depende de la GPU.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_VK_DYN_A2C] = "Alpha to coverage dinámico",
     [UI_MENU_VK_DYN_A2C_DESC] = "Fuerza el alpha to coverage dinámico activado o desactivado. Predeterminado: "
                                 "desactivado con el controlador de AMD para RDNA 2 y anteriores, que con él dibuja a "
-                                "los personajes en negro; activado en los demás.",
+                                "los personajes en negro; activado en los demás.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Fijar tamaño de subgrupo",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fija el tamaño de subgrupo de shaders que asume el traductor, donde el controlador lo permite. Un controlador o tarjeta que informe otro tamaño puede traducir mal los shaders; déjalo encendido salvo que un informe de error pida comparar apagado.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fija el tamaño de subgrupo de shaders que asume el traductor, donde el controlador lo permite. Un controlador o tarjeta que informe otro tamaño puede traducir mal los shaders; déjalo encendido salvo que un informe de error pida comparar apagado.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
     [UI_MENU_TRACE] = "Registro de rendimiento",
-    [UI_MENU_TRACE_DESC] = "Escribe tiempos y contadores por fotograma en el registro para informes de rendimiento. Añade contabilidad y muchas líneas de registro, así que los fotogramas van más lentos; enciéndelo solo mientras mides.",
+    [UI_MENU_TRACE_DESC] = "Escribe tiempos y contadores por fotograma en el registro para informes de rendimiento. Añade contabilidad y muchas líneas de registro, así que los fotogramas van más lentos; enciéndelo solo mientras mides.\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FLIGHT] = "Caja negra",
-    [UI_MENU_FLIGHT_DESC] = "Guarda un historial corto y lo escribe cuando un fotograma se congela.",
+    [UI_MENU_FLIGHT_DESC] = "Guarda un historial corto y lo escribe cuando un fotograma se congela.\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Umbral de congelación (ms)",
-    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Un fotograma más lento que estos milisegundos cuenta como congelación y guarda el historial del registrador de vuelo en el registro. Más bajo caza tirones menores y guarda más a menudo.",
+    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Un fotograma más lento que estos milisegundos cuenta como congelación y guarda el historial del registrador de vuelo en el registro. Más bajo caza tirones menores y guarda más a menudo.\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_PASS_CRUMBS] = "Marcas de pasadas GPU",
     [UI_MENU_PASS_CRUMBS_DESC] = "Tras un fallo de la GPU, el registro indica la pasada de renderizado que se estaba "
-                                 "ejecutando. Automático: solo AMD. Sí: también NVIDIA, con un pequeño coste.",
+                                 "ejecutando. Automático: solo AMD. Sí: también NVIDIA, con un pequeño coste.\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_INPUT_RECORD] = "Grabación de entradas",
-    [UI_MENU_INPUT_RECORD_DESC] = "Escribe cada tecla, botón y movimiento de stick en un archivo, para que un error se pueda reproducir desde la grabación. Enciéndelo solo para un informe de error; graba mientras juegas.",
+    [UI_MENU_INPUT_RECORD_DESC] = "Escribe cada tecla, botón y movimiento de stick en un archivo, para que un error se pueda reproducir desde la grabación. Enciéndelo solo para un informe de error; graba mientras juegas.\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_OPEN_LOG] = "Abrir carpeta de registros",
-    [UI_MENU_OPEN_LOG_DESC] = "Muestra la carpeta con los archivos de registro.",
+    [UI_MENU_OPEN_LOG_DESC] = "Muestra la carpeta con los archivos de registro.\nRendimiento: sin impacto.",
     [UI_MENU_COPY_INFO] = "Copiar información del sistema",
-    [UI_MENU_COPY_INFO_DESC] = "Copia la GPU, el controlador, la CPU, la RAM y los ajustes cambiados al portapapeles.",
+    [UI_MENU_COPY_INFO_DESC] = "Copia la GPU, el controlador, la CPU, la RAM y los ajustes cambiados al portapapeles.\nRendimiento: sin impacto.",
     [UI_MENU_COPY_INFO_DONE] = "Copiado",
     [UI_MENU_ACTION_FAILED] = "no funcionó",
     [UI_MENU_RESET] = "Restablecer todos los ajustes",
-    [UI_MENU_RESET_DESC] = "Devuelve cada ajuste de todas las pestañas a su valor predeterminado y escribe totk.ini. Tus mods, asignaciones y partidas guardadas no se tocan. Pregunta antes de hacerlo.",
+    [UI_MENU_RESET_DESC] = "Devuelve cada ajuste de todas las pestañas a su valor predeterminado y escribe totk.ini. Tus mods, asignaciones y partidas guardadas no se tocan. Pregunta antes de hacerlo.\nEstabilidad: deja todos los ajustes por defecto; mods, teclas y partidas no se tocan.",
     [UI_MENU_RESET_CONFIRM] = "¿Restablecer todos los ajustes a sus valores predeterminados?",
     [UI_MENU_RESET_YES] = "Restablecer",
     [UI_MENU_RESET_NO] = "Cancelar",
@@ -6105,25 +6105,25 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                             "mods\\<mod>\\cheats\\%s. Reinicia el juego para leerlos. Para los trucos que cambian el "
                             "código del juego, el juego se reconstruye al iniciar (unos minutos).",
     [UI_MENU_CHEATS_MOD] = "%s: %d trucos",
-    [UI_MENU_CHEAT_CODE_DESC] = "Cambia el código del juego. Se activa al momento.",
-    [UI_MENU_CHEAT_KEY_DESC] = "Cambia el código del juego mientras mantienes %s. Se activa al momento.",
-    [UI_MENU_CHEAT_DATA_DESC] = "Escribe en la memoria del juego en cada fotograma mientras está activado.",
+    [UI_MENU_CHEAT_CODE_DESC] = "Cambia el código del juego. Se activa al momento.\nEstabilidad: cambia el código del juego; un truco mal hecho puede colgarlo.",
+    [UI_MENU_CHEAT_KEY_DESC] = "Cambia el código del juego mientras mantienes %s. Se activa al momento.\nEstabilidad: cambia el código del juego mientras lo mantienes; un truco mal hecho puede colgarlo.",
+    [UI_MENU_CHEAT_DATA_DESC] = "Escribe en la memoria del juego en cada fotograma mientras está activado.\nEstabilidad: escribe la memoria del juego cada fotograma; puede colgarlo o corromper la partida.",
     [UI_MENU_CHEAT_MASTER] = "siempre activo",
-    [UI_MENU_CHEAT_MASTER_DESC] = "El código maestro del archivo: siempre está activo.",
+    [UI_MENU_CHEAT_MASTER_DESC] = "El código maestro del archivo: siempre está activo.\nRendimiento: sin impacto.",
     [UI_MENU_CHEAT_RESTORE] = "no hace falta",
     [UI_MENU_CHEAT_RESTORE_DESC] = "Solo vuelve a escribir el código original del juego. Desactivar un truco ya lo "
-                                   "hace.",
+                                   "hace.\nRendimiento: sin impacto.",
     [UI_MENU_CHEAT_REBUILD] = "tras la reconstrucción",
     [UI_MENU_CHEAT_REBUILD_DESC] = "Este truco cambia el código del juego y es nuevo o se editó desde que se "
                                    "construyó el juego. El juego lo incorpora en el próximo inicio (unos minutos), o "
-                                   "usa Reconstruir el juego ahora.",
+                                   "usa Reconstruir el juego ahora.\nEstabilidad: reconstruye el juego con este truco; tarda minutos y la partida sin guardar se pierde.",
     [UI_MENU_CHEAT_UNSUPPORTED] = "no compatible",
     [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "Este truco no se puede usar con esta versión del juego:",
     [UI_MENU_CHEATS_REBUILD] = "Reconstruir el juego ahora",
     [UI_MENU_CHEATS_REBUILD_DESC] = "Algunos trucos cambian el código del juego y no están incorporados: son nuevos o "
                                     "se editaron, o su última reconstrucción falló o se canceló. Cierra el juego; el "
                                     "instalador los incorpora (unos minutos) y vuelve a iniciar el juego. Se pierde "
-                                    "el progreso desde tu último guardado.",
+                                    "el progreso desde tu último guardado.\nEstabilidad: reconstruye el juego con el código de los trucos; tarda minutos y la partida sin guardar se pierde.",
     [UI_MENU_MODS_EXEFS_UNSUPPORTED] = "Este mod parchea el código del juego (exefs) de una forma que el port no "
                                        "puede aplicar, así que todo el mod queda desactivado. %s",
     [UI_MENU_MODS_EXEFS_OTHER] = "Sus parches de código (exefs) son para otra versión del juego.",
@@ -6145,7 +6145,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                        "código se omite y se usa el resto del mod: sus archivos RomFS, sus trucos y "
                                        "los parches de código que funcionan. Sus archivos pueden contar con el código "
                                        "que falta; vuelve a desactivarlo si el juego se comporta mal. Se aplica en el "
-                                       "próximo inicio.",
+                                       "próximo inicio.\nEstabilidad: el mod se usa sin su código; lo que dependa de él no funcionará.",
     [UI_MENU_MODS_WITHOUT_CODE_ALL] = "Activado para todos los mods: mods_without_code = 1 en totk.ini.",
     [UI_MENU_MODS_EXEFS_SKIPPED] = "%u de sus archivos de parches de código (exefs) no se pueden aplicar y se omiten: "
                                    "se usa el resto del mod. %s",
@@ -6185,45 +6185,45 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_LW_CLOSE] = "Cerrar y salir del juego",
     [UI_LW_THOUSANDS] = ".",
     [UI_MENU_FG_DT] = "Delta de tiempo de la generación de fotogramas",
-    [UI_MENU_FG_DT_DESC] = "Qué delta de tiempo se le dice a la generación de fotogramas (y al escalador FSR), con el que pondera su historial. Crudo: el intervalo medido entre preparaciones. EMA: una media exponencial de ese intervalo. Paso: el paso de simulación del juego, al que pertenecen los vectores de movimiento. Con hilos de grabación el intervalo medido carga su contención y puede dejar estelas; EMA y Paso son la comparación. Se lee al arrancar (fg_dt).",
+    [UI_MENU_FG_DT_DESC] = "Qué delta de tiempo se le dice a la generación de fotogramas (y al escalador FSR), con el que pondera su historial. Crudo: el intervalo medido entre preparaciones. EMA: una media exponencial de ese intervalo. Paso: el paso de simulación del juego, al que pertenecen los vectores de movimiento. Con hilos de grabación el intervalo medido carga su contención y puede dejar estelas; EMA y Paso son la comparación. Se lee al arrancar (fg_dt).\nRendimiento: no cambia los fotogramas; cambia la latencia y la suavidad al presentar.",
     [UI_MENU_FG_DT_RAW] = "Crudo", [UI_MENU_FG_DT_EMA] = "EMA", [UI_MENU_FG_DT_STEP] = "Paso de simulación",
     [UI_MENU_FG_DRAWN] = "La imagen generada espera a",
-    [UI_MENU_FG_DRAWN_DESC] = "A qué envío espera la imagen generada antes de mostrarse. Este fotograma: el último envío del propio fotograma, capturado al encolar su presentación. El más nuevo: el envío más reciente cuando el hilo de presentación toma el trabajo, que ya puede ser trabajo posterior. Este fotograma solo puede acortar la espera; El más nuevo es el comportamiento anterior, para comparar. Sin efecto sin generación de fotogramas. Se lee al arrancar (fg_drawn).",
+    [UI_MENU_FG_DRAWN_DESC] = "A qué envío espera la imagen generada antes de mostrarse. Este fotograma: el último envío del propio fotograma, capturado al encolar su presentación. El más nuevo: el envío más reciente cuando el hilo de presentación toma el trabajo, que ya puede ser trabajo posterior. Este fotograma solo puede acortar la espera; El más nuevo es el comportamiento anterior, para comparar. Sin efecto sin generación de fotogramas. Se lee al arrancar (fg_drawn).\nRendimiento: no cambia los fotogramas; cambia la latencia y la suavidad al presentar.",
     [UI_MENU_FG_DRAWN_JOB] = "Este fotograma", [UI_MENU_FG_DRAWN_ISSUED] = "El más nuevo",
     [UI_MENU_FG_OBJECTS] = "Movimiento de objetos en la generación",
-    [UI_MENU_FG_OBJECTS_DESC] = "Los vectores de movimiento de la generación de fotogramas llevan el pase por objeto sobre el de la cámara: personajes y objetos en movimiento llevan su propio movimiento. Apagado: solo el movimiento de la cámara, y Link, a quien la cámara sigue, se ve doble en las imágenes generadas. Cuesta tiempo de grabación en el hilo de replay. Se lee al arrancar (fg_objects).",
+    [UI_MENU_FG_OBJECTS_DESC] = "Los vectores de movimiento de la generación de fotogramas llevan el pase por objeto sobre el de la cámara: personajes y objetos en movimiento llevan su propio movimiento. Apagado: solo el movimiento de la cámara, y Link, a quien la cámara sigue, se ve doble en las imágenes generadas. Cuesta tiempo de grabación en el hilo de replay. Se lee al arrancar (fg_objects).\nRendimiento: cuesta GPU y CPU extra por fotograma generado; apagarlo libera un poco a cambio de estelas en objetos.",
     [UI_MENU_RESHADE_DEPTH] = "Profundidad para ReShade",
-    [UI_MENU_RESHADE_DEPTH_DESC] = "Le da a ReShade un búfer de profundidad utilizable, para que sus efectos de profundidad funcionen. Solo Windows. Se lee al arrancar (reshade_depth).",
+    [UI_MENU_RESHADE_DEPTH_DESC] = "Le da a ReShade un búfer de profundidad utilizable, para que sus efectos de profundidad funcionen. Solo Windows. Se lee al arrancar (reshade_depth).\nRendimiento: cuesta algo de GPU; apagarlo libera un poco.",
     [UI_MENU_MOUSE_AIM_SCALE] = "Escala de sensibilidad al apuntar",
-    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplica la sensibilidad de la cámara con ratón al apuntar (arco, catalejo), sobre la sensibilidad de arriba. 1 la deja igual (mouse_aim_scale).",
+    [UI_MENU_MOUSE_AIM_SCALE_DESC] = "Multiplica la sensibilidad de la cámara con ratón al apuntar (arco, catalejo), sobre la sensibilidad de arriba. 1 la deja igual (mouse_aim_scale).\nRendimiento: sin impacto.",
     [UI_MENU_PAD_BACKGROUND] = "Mando en segundo plano",
-    [UI_MENU_PAD_BACKGROUND_DESC] = "Si el mando sigue funcionando mientras la ventana del juego no es la activa. Automático sigue la plataforma. Se lee al arrancar (pad_background).",
+    [UI_MENU_PAD_BACKGROUND_DESC] = "Si el mando sigue funcionando mientras la ventana del juego no es la activa. Automático sigue la plataforma. Se lee al arrancar (pad_background).\nRendimiento: sin impacto.",
     [UI_MENU_REPLAY_CHUNKS] = "Chunks del replay",
-    [UI_MENU_REPLAY_CHUNKS_DESC] = "En cuántos chunks se parte un envío para los hilos de grabación. 0 elige según el número de hilos de grabación. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunks).",
+    [UI_MENU_REPLAY_CHUNKS_DESC] = "En cuántos chunks se parte un envío para los hilos de grabación. 0 elige según el número de hilos de grabación. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunks).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_REPLAY_CHUNK_DRAWS] = "Draws por chunk",
-    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "El máximo de draws que graba un chunk del replay antes de que empiece el siguiente. Chunks más pequeños equilibran mejor los hilos de grabación y cuestan más traspasos. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunk_draws).",
+    [UI_MENU_REPLAY_CHUNK_DRAWS_DESC] = "El máximo de draws que graba un chunk del replay antes de que empiece el siguiente. Chunks más pequeños equilibran mejor los hilos de grabación y cuestan más traspasos. Solo con hilos de grabación por encima de 0. Se lee al arrancar (replay_chunk_draws).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_ONE_PER_CORE] = "Un hilo por núcleo físico",
-    [UI_MENU_ONE_PER_CORE_DESC] = "Mantiene el proceso en el primer procesador lógico de cada núcleo físico, para que los hilos ocupados dejen de compartir núcleo con un hilo hermano. Puede ayudar o perjudicar; solo aplica si la CPU tiene hiperhilos. A/B alterna con los bloques ab. Se lee al arrancar (one_per_core).",
+    [UI_MENU_ONE_PER_CORE_DESC] = "Mantiene el proceso en el primer procesador lógico de cada núcleo físico, para que los hilos ocupados dejen de compartir núcleo con un hilo hermano. Puede ayudar o perjudicar; solo aplica si la CPU tiene hiperhilos. A/B alterna con los bloques ab. Se lee al arrancar (one_per_core).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_AB] = "A/B",
     [UI_MENU_KWORK] = "Atajos de los hilos del juego",
-    [UI_MENU_KWORK_DESC] = "Tres atajos en los hilos del juego con los mismos resultados y menos trabajo: los traspasos de bloqueo recorren solo los hilos que esperan el bloqueo, las funciones host se buscan por rango de direcciones y una marca de último uso sin cambios no se reescribe. A/B alterna con los bloques ab. Se lee al arrancar (kwork).",
+    [UI_MENU_KWORK_DESC] = "Tres atajos en los hilos del juego con los mismos resultados y menos trabajo: los traspasos de bloqueo recorren solo los hilos que esperan el bloqueo, las funciones host se buscan por rango de direcciones y una marca de último uso sin cambios no se reescribe. A/B alterna con los bloques ab. Se lee al arrancar (kwork).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_MIRROR_LAZY] = "Copias perezosas de espejos",
-    [UI_MENU_MIRROR_LAZY_DESC] = "GPU discreta, modo de memoria espejo: copia solo los gránulos de 64 KiB de un espejo que el replay toca, cada uno en su primer uso, en vez del pool entero. Solo contar copia como Apagado y registra los gránulos que Encendido conservaría. Un lector que declare menos bytes de los que la GPU lee recibe VRAM vieja. Se lee al arrancar (mirror_lazy).",
+    [UI_MENU_MIRROR_LAZY_DESC] = "GPU discreta, modo de memoria espejo: copia solo los gránulos de 64 KiB de un espejo que el replay toca, cada uno en su primer uso, en vez del pool entero. Solo contar copia como Apagado y registra los gránulos que Encendido conservaría. Un lector que declare menos bytes de los que la GPU lee recibe VRAM vieja. Se lee al arrancar (mirror_lazy).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_MIRROR_LAZY_COUNT] = "Solo contar",
     [UI_MENU_FX_TIMES] = "Tiempos GPU de efectos en el log",
-    [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, agua, SSR, god rays, SMAA, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).",
+    [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, agua, SSR, god rays, SMAA, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FG_TIMES] = "Tiempos de la generación en el log",
-    [UI_MENU_FG_TIMES_DESC] = "Cada 600 fotogramas generados una línea del log da los tiempos GPU de la generación de fotogramas y el tiempo de grabación. Apagado desactiva sus marcas de tiempo GPU. Se lee al arrancar (fg_times).",
+    [UI_MENU_FG_TIMES_DESC] = "Cada 600 fotogramas generados una línea del log da los tiempos GPU de la generación de fotogramas y el tiempo de grabación. Apagado desactiva sus marcas de tiempo GPU. Se lee al arrancar (fg_times).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FG_CACHE] = "Caché de vistas de la generación",
-    [UI_MENU_FG_CACHE_DESC] = "Cachea las vistas de imagen de la generación de fotogramas y omite escrituras de descriptores que repiten la anterior. Apagado es el interruptor de comparación y aislamiento; los contadores siguen contando en el log de tiempos de la generación. Se lee al arrancar (fg_cache).",
+    [UI_MENU_FG_CACHE_DESC] = "Cachea las vistas de imagen de la generación de fotogramas y omite escrituras de descriptores que repiten la anterior. Apagado es el interruptor de comparación y aislamiento; los contadores siguen contando en el log de tiempos de la generación. Se lee al arrancar (fg_cache).\nRendimiento: encendido ahorra CPU al generar; apagarlo solo sirve para comparar o diagnosticar.",
     [UI_MENU_CORE_DIAG] = "Diagnóstico de espera de núcleos",
-    [UI_MENU_CORE_DIAG_DESC] = "Registra por qué los hilos del juego listos esperan un núcleo virtual y cuánto, con un histograma en el log. Activa seguimiento extra y escribe muchas líneas; los fotogramas van más lentos. Se lee al arrancar (core_diag).",
+    [UI_MENU_CORE_DIAG_DESC] = "Registra por qué los hilos del juego listos esperan un núcleo virtual y cuánto, con un histograma en el log. Activa seguimiento extra y escribe muchas líneas; los fotogramas van más lentos. Se lee al arrancar (core_diag).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_CONSOLE] = "Mantener la ventana de consola",
-    [UI_MENU_CONSOLE_DESC] = "Mantiene la ventana de consola de la partida y no muestra ventana de carga. Se lee al arrancar (console).",
+    [UI_MENU_CONSOLE_DESC] = "Mantiene la ventana de consola de la partida y no muestra ventana de carga. Se lee al arrancar (console).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_MODS_REBUILD] = "Reconstruir mods al arrancar",
-    [UI_MENU_MODS_REBUILD_DESC] = "Automático reconstruye al arrancar un mod cuyo código aún no está construido. Apagado nunca inicia esa reconstrucción. Se lee al arrancar (mods_rebuild).",
-    [UI_MENU_QUICKLOAD_KEY_DESC] = "La tecla que vuelve a cargar el guardado rápido; F7 de forma predeterminada, como en Half-Life. Selecciona la celda y pulsa cualquier tecla o botón del ratón; Supr la deja sin tecla. Con el guardado rápido encendido, la tecla no hace otra cosa (una nota avisa si una asignación también la usa). totk.ini acepta cualquier nombre de tecla de las asignaciones (quickload_key).",
-    [UI_MENU_RSTICK_DEADZONE_DESC] = "Cuánto debe moverse el stick derecho antes de que gire la cámara. Súbela si la cámara se mueve sola: suelta el stick, lee \"stick ahora\" y pon la zona muerta unos puntos por encima. Demasiado alta hace que los giros pequeños de cámara salten en vez de deslizarse.",
+    [UI_MENU_MODS_REBUILD_DESC] = "Automático reconstruye al arrancar un mod cuyo código aún no está construido. Apagado nunca inicia esa reconstrucción. Se lee al arrancar (mods_rebuild).\nEstabilidad: reconstruye al arrancar los mods con código sin construir; tarda minutos la primera vez.",
+    [UI_MENU_QUICKLOAD_KEY_DESC] = "La tecla que vuelve a cargar el guardado rápido; F7 de forma predeterminada, como en Half-Life. Selecciona la celda y pulsa cualquier tecla o botón del ratón; Supr la deja sin tecla. Con el guardado rápido encendido, la tecla no hace otra cosa (una nota avisa si una asignación también la usa). totk.ini acepta cualquier nombre de tecla de las asignaciones (quickload_key).\nRendimiento: sin impacto.",
+    [UI_MENU_RSTICK_DEADZONE_DESC] = "Cuánto debe moverse el stick derecho antes de que gire la cámara. Súbela si la cámara se mueve sola: suelta el stick, lee \"stick ahora\" y pon la zona muerta unos puntos por encima. Demasiado alta hace que los giros pequeños de cámara salten en vez de deslizarse.\nRendimiento: sin impacto.",
     [UI_BIND_DESC_LEFT] = "Selección rápida de escudos; en los menús, mueve el foco a la izquierda.",
     [UI_BIND_DESC_UP] = "Selección rápida de materiales para fusionar o lanzar; en los menús, mueve el foco hacia arriba.",
     [UI_BIND_DESC_RIGHT] = "Selección rápida de armas; en los menús, mueve el foco a la derecha.",
@@ -6236,13 +6236,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_BIND_DESC_CAMERA_UP] = "Inclina la cámara hacia arriba, como empujar el stick derecho hacia arriba. El ratón y el stick derecho del mando también funcionan siempre.",
     [UI_BIND_DESC_CAMERA_RIGHT] = "Gira la cámara a la derecha, como empujar el stick derecho a la derecha. El ratón y el stick derecho del mando también funcionan siempre.",
     [UI_BIND_DESC_CAMERA_DOWN] = "Inclina la cámara hacia abajo, como empujar el stick derecho hacia abajo. El ratón y el stick derecho del mando también funcionan siempre.",
-    [UI_MENU_AMIIBO_OPEN_DESC] = "Elige la carpeta con tus volcados de amiibo (archivos .bin o .nfc de 540 bytes). La carpeta se recuerda.",
-    [UI_MENU_AMIIBO_DEFAULT_DIR_DESC] = "Vuelve a la carpeta amiibo junto al juego (./amiibo) y la lista de nuevo.",
-    [UI_MENU_AMIIBO_REFRESH_DESC] = "Lista de nuevo la carpeta actual, tras copiar volcados nuevos en ella.",
-    [UI_MENU_AMIIBO_TAP_DESC] = "Pone el volcado elegido en el lector NFC emulado, como si acercaras el amiibo al mando. El juego lo lee cuando pide un amiibo.",
-    [UI_MENU_AMIIBO_REMOVE_DESC] = "Retira el amiibo del lector. Hazlo cuando el juego te pida retirarlo, o para acercar otro.",
-    [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Retira el amiibo del lector por sí solo unos segundos después de acercarlo, para que el juego pueda pedir el siguiente.",
-    [UI_MENU_AMIIBO_HOLD_DESC] = "Cuánto tiempo se queda el amiibo en el lector antes de retirarse solo. Más tiempo si el juego aún no lo ha leído.",
+    [UI_MENU_AMIIBO_OPEN_DESC] = "Elige la carpeta con tus volcados de amiibo (archivos .bin o .nfc de 540 bytes). La carpeta se recuerda.\nRendimiento: sin impacto.",
+    [UI_MENU_AMIIBO_DEFAULT_DIR_DESC] = "Vuelve a la carpeta amiibo junto al juego (./amiibo) y la lista de nuevo.\nRendimiento: sin impacto.",
+    [UI_MENU_AMIIBO_REFRESH_DESC] = "Lista de nuevo la carpeta actual, tras copiar volcados nuevos en ella.\nRendimiento: sin impacto.",
+    [UI_MENU_AMIIBO_TAP_DESC] = "Pone el volcado elegido en el lector NFC emulado, como si acercaras el amiibo al mando. El juego lo lee cuando pide un amiibo.\nRendimiento: sin impacto.",
+    [UI_MENU_AMIIBO_REMOVE_DESC] = "Retira el amiibo del lector. Hazlo cuando el juego te pida retirarlo, o para acercar otro.\nRendimiento: sin impacto.",
+    [UI_MENU_AMIIBO_AUTO_REMOVE_DESC] = "Retira el amiibo del lector por sí solo unos segundos después de acercarlo, para que el juego pueda pedir el siguiente.\nRendimiento: sin impacto.",
+    [UI_MENU_AMIIBO_HOLD_DESC] = "Cuánto tiempo se queda el amiibo en el lector antes de retirarse solo. Más tiempo si el juego aún no lo ha leído.\nRendimiento: sin impacto.",
     [UI_MENU_SEARCH] = "Buscar ajustes", [UI_MENU_APPLIES_NOW] = "se aplica al momento",
     [UI_MENU_SHORTCUTS] = "L / R o Q / E: sección   ·   /: buscar   ·   B o Esc: cerrar",
 };
