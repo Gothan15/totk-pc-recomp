@@ -101,9 +101,8 @@ static int fx_init_locked(VkCtx *c) {
     fx_ms_per_tick = (double)period / 1e6;
     fx_mask = bits >= 64 ? ~0ull : (1ull << bits) - 1;
     __atomic_store_n(&fx_state, ST_ON, __ATOMIC_RELEASE);
-    rt_log("fx times: GPU timestamps on for ao/contacto, agua, ssr, godrays, gi, smaa and the present colour pass "
-    rt_log("fx times: GPU timestamps on for ao/contacto, agua, ssr, godrays, particulas, smaa and the present colour pass "
-           "(TOTK_FX_TIMES=1); a summary every ~10 s");
+    rt_log("fx times: GPU timestamps on for ao/contacto, agua, ssr, godrays, niebla, gi, particulas, smaa, "
+           "mojadas and the present colour pass (TOTK_FX_TIMES=1); a summary every ~10 s");
     return 1;
 }
 
