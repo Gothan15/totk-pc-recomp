@@ -180,9 +180,10 @@ static struct {
 // backend owns (the HUD-less and output pictures, the HDR copy, the SDK's own images; never the game's depth,
 // motion vectors or window texture, whose handles another image may reuse) and skip a descriptor write that
 // repeats the last one to the same set and binding. A cached view the backend destroys is kept and handed
-// back at the next registration with the same parameters; the caches are emptied when the owning images or
-// contexts are remade (images_for, sdk_destroy: the device is idle there), and a descriptor entry goes when
-// its set is freed or reallocated, its pool destroyed or reset, or the view or buffer it names is destroyed.
+// back at the next registration with the same parameters; the caches are emptied when the contexts are destroyed
+// (sdk_destroy: the device is idle there), the pictures' views alone when those are remade (images_for), and a
+// descriptor entry goes when its set is freed or reallocated, its pool destroyed or reset, or the view or buffer
+// it names is destroyed.
 // TOTK_FG_CACHE=0 turns both caches off (the counters still count, under TOTK_FG_TIMES).
 static struct {
     VkDevice device;
@@ -257,13 +258,31 @@ static void fc_desc_clear(void) {
     for (auto &e : FC.desc) e.state = 0;
 }
 
-// Every cached view destroyed and both caches emptied: the owning images or contexts are being remade and the
-// device is idle (images_for, sdk_destroy).
+// Every cached view destroyed and both caches emptied: the contexts are being destroyed and the device is idle
+// (sdk_destroy).
 static void fc_flush(void) {
     if (FC.device && FC.destroy_view)
         for (int i = 0; i < FC.nviews; i++) FC.destroy_view(FC.device, FC.views[i].view, nullptr);
     FC.nviews = 0, FC.nowned = 0;
     fc_desc_clear();
+}
+
+// Only the cached views of this file's pictures (the HUD-less and output pairs, the HDR copy) destroyed, and the
+// descriptor entries naming them emptied: images_for is remaking those pictures, but the backend's own images and
+// views live on in its contexts, and the prepare recorded just before still names them. Emptying everything here
+// destroyed views the backend held (its first registration's, on the frame frame generation is turned on in the
+// menu), and the next submission died in the driver on the dead objects.
+static void fc_flush_pictures(void) {
+    for (int i = 0; i < FC.nviews;) {
+        VkImage img = FC.views[i].image;
+        if (img == g.hl[0].img || img == g.hl[1].img || img == g.out[0].img || img == g.out[1].img ||
+            img == g.cur.img || img == g.hl_srgb.img) {
+            fc_desc_purge(VK_NULL_HANDLE, FC.views[i].view, VK_NULL_HANDLE);
+            if (FC.device && FC.destroy_view) FC.destroy_view(FC.device, FC.views[i].view, nullptr);
+            FC.views[i] = FC.views[--FC.nviews];
+        } else
+            i++;
+    }
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL fc_create_view(VkDevice d, const VkImageViewCreateInfo *ci,
@@ -378,6 +397,15 @@ static bool fc_desc_held(const VkWriteDescriptorSet *w) {
     }
 }
 
+// The entries a write the cache cannot hold overwrites: emptied, so a later single write is never skipped
+// against a value the set no longer holds.
+static void fc_desc_purge_write(const VkWriteDescriptorSet *w) {
+    for (auto &e : FC.desc)
+        if (e.state == 1 && e.set == w->dstSet && e.binding >= w->dstBinding &&
+            e.binding < w->dstBinding + w->descriptorCount)
+            e.state = 2;
+}
+
 static VKAPI_ATTR void VKAPI_CALL fc_update_desc(VkDevice d, uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc,
                                                  const VkCopyDescriptorSet *c) {
     FC.update_calls++, FC.desc_writes += nw;
@@ -389,6 +417,7 @@ static VKAPI_ATTR void VKAPI_CALL fc_update_desc(VkDevice d, uint32_t nw, const 
     uint32_t nk = 0;
     for (uint32_t i = 0; i < nw; i++) {
         if (!fc_desc_held(&w[i])) {
+            fc_desc_purge_write(&w[i]);
             if (nk < 256) kept[nk++] = w[i];
             continue;
         }
@@ -861,7 +890,7 @@ static bool images_for(VkCommandBuffer cb, uint32_t w, uint32_t h, VkFormat hl_f
         vk_queue_unlock();
         g.show_out = g.show_hl = VK_NULL_HANDLE;
     }
-    fc_flush();   // the pictures are being remade: their cached views go before the images do
+    fc_flush_pictures();   // the pictures are being remade: their cached views go before the images do
     if (g.hl_srgb_view) vkDestroyImageView(c->device, g.hl_srgb_view, NULL), g.hl_srgb_view = VK_NULL_HANDLE;
     img_free(c, &g.hl_srgb), img_free(c, &g.cur);
     for (int i = 0; i < 2; i++) img_free(c, &g.hl[i]), img_free(c, &g.out[i]);
