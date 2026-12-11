@@ -720,6 +720,25 @@ static void row_grass_range(void) {
     opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 6, UI_MENU_GRASS_RANGE_DESC);
 }
 
+// The blade reach itself, linear in metres; Automatic shows the reach it derives from the map range above (the old
+// square-root reach on 1.4.3, the map's own percentage on 1.1.0), so the row never promises metres it will not draw.
+static void row_grass_blade_range(void) {
+    static const char *const vals[] = {"auto", "50", "100", "150", "200", "300", "400"};
+    static const char *const metres[] = {"31 m (0.5x)", "62 m (1x)",  "94 m (1.5x)",
+                                         "125 m (2x)",  "188 m (3x)", "250 m (4x)"};
+    int map = cfg_int("TOTK_GRASS_RANGE");
+    map = map < 50 ? 50 : map > 400 ? 400 : map;
+    float blade = rt_game_version == 110 ? (float)map : 10.0f * sqrtf((float)map);
+    static char automatic[64];
+    if (rt_game_version == 121)   // no blade-distance site there: Automatic promises no metres
+        snprintf(automatic, sizeof automatic, "%s", menu_text(UI_MENU_AUTO));
+    else
+        snprintf(automatic, sizeof automatic, "%s (~%.0f m)", menu_text(UI_MENU_AUTO), 62.5f * blade / 100.0f);
+    const char *names[7] = {automatic, metres[0], metres[1], metres[2], metres[3], metres[4], metres[5]};
+    opt_choice_list("TOTK_GRASS_BLADE_RANGE", UI_MENU_GRASS_BLADE_RANGE, vals, names, 7,
+                    UI_MENU_GRASS_BLADE_RANGE_DESC);
+}
+
 static void row_clarity(void) {
     static const char *const vals[] = {"off", "subtle", "balanced", "crystal"};
     const char *const names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_CLARITY_SUBTLE),
@@ -906,6 +925,7 @@ static void tab_screen(float scale) {
     static const UiTextId god_rays[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
     row_grass_range();
+    row_grass_blade_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
     static const UiTextId water_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_WATER_REFLECTIONS_NATURAL,
