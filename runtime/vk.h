@@ -207,6 +207,11 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
+// vk_wet.c: wet surfaces and puddles in the rain (TOTK_WET_SURFACES).
+// vk_wet_frame reads the setting at each present; vk_wet_wanted: it is on and the pass can run.
+void vk_wet_frame(void);
+int vk_wet_wanted(void);
+void vk_wet_release(void);       // before the device goes away
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

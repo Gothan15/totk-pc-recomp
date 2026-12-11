@@ -1,0 +1,258 @@
+#version 450
+// Wet surfaces and puddles in the rain (runtime/vk_wet.c): the ground darkens, upward faces take a sky sheen,
+// droplets bead on rock and stone, and flat low patches become puddles with a rippled screen-space reflection, in
+// the manner of UltraCam's wet surfaces. It runs at the contact shadows' point, after the reflections, over the
+// lit scene colour and before the sky, the transparents and the bloom, so the HUD stays dry and sharp.
+//
+// Rain detection: the port has no weather state from the guest, so the rain is inferred from the picture itself.
+// One invocation per frame samples the open sky (linear depth at the far plane) on a coarse grid: rain sky is
+// mid-bright, desaturated and grey, and the game's sun visibility (the half-resolution lighting target's alpha)
+// is low while it rains in the day. Night is excluded by the sun's elevation, and the enclosure cube's upward
+// face says when rock covers the camera, so caves and interiors never get wet. The result feeds a persistent
+// wetness state (binding 6, one texel) that rises over about twenty seconds of rain and dries over about a
+// minute: surfaces stay wet a while after the rain stops, as they should. TOTK_WET_FORCE (0..1) overrides the
+// state for testing. The proxy is a heuristic: a heavily overcast dry day can raise some wetness, which is why
+// the levels are calibrated conservatively and the log line names the signal for what it is.
+//
+// What gets wet, read from the G-buffer as the reflections read it: target 0's classes (water itself, characters
+// and the Depths' gloom stay untouched) and target 3's smoothness in alpha (already glossy surfaces gain little).
+// The surface normal comes from the linear depth, exact on the flat ground puddles need. Droplets and puddle
+// patches are anchored in world XZ (the inverse-view axes, as the water surface takes them), so they stay put
+// while the camera moves. Puddle reflections march the mirrored ray through the depth like ssr.comp, fewer steps,
+// with the normal rippled by expanding rain rings; only what is on screen can reflect, and a miss leaves the
+// darkened ground, which already reads as wet.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D scene_tex;    // the lit scene, a copy with blurred mips (linear filter)
+layout(binding = 1) uniform sampler2D lin_depth;    // the game's linear depth: (z - near) / (far - near)
+layout(binding = 2) uniform sampler2D class_tex;    // G-buffer target 0
+layout(binding = 3) uniform sampler2D normal_tex;   // G-buffer target 3: smoothness in alpha
+layout(binding = 4) uniform sampler2D sun_vis;      // half-resolution lighting: alpha is sun visibility
+layout(binding = 5) uniform sampler2D up_face;      // the game's enclosure cube, upward face (layer 2 as a 2D view)
+layout(binding = 6, r32f) uniform image2D wet_state;   // one texel: the persistent wetness, 0 dry to 1 soaked
+#ifdef SCENE_DST
+layout(binding = 7, r11f_g11f_b10f) uniform writeonly image2D dst;   // the scene colour itself, in place
+#else
+layout(binding = 7, rgba16f) uniform writeonly image2D dst;          // a work image, blitted back into the scene
+#endif
+layout(push_constant) uniform P {
+    vec4 proj;      // projection x scale, y scale, far plane, near plane
+    vec4 size;      // the scene's width and height; 1 / the copy's width and height
+    vec4 world_x;   // inverse-view X axis (xyz) and the camera's world x (w), as the water surface takes them
+    vec4 world_z;   // inverse-view Z axis (xyz) and the camera's world z (w)
+    vec4 sun_time;  // world-space direction toward the sun (xyz), world time in seconds (w)
+    vec4 params;    // level (1 natural, 2 strong), seconds since the last frame, forced wetness (-1: infer),
+                    // flags: 1 sun visibility bound, 2 enclosure bound, 4 debug view
+} pc;
+
+ivec2 clamp_px(ivec2 q) { return clamp(q, ivec2(0), ivec2(pc.size.xy) - 1); }
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+float dist_at(ivec2 q) { return metres(texelFetch(lin_depth, clamp_px(q), 0).r); }
+
+vec3 view_at(vec2 px, float z) {
+    vec2 ndc = px / pc.size.xy * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec3 to_screen(vec3 v) {
+    float iw = -1.0 / v.z;
+    return vec3((0.5 + 0.5 * v.x * pc.proj.x * iw) * pc.size.x, (0.5 - 0.5 * v.y * pc.proj.y * iw) * pc.size.y, iw);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y);
+}
+
+float fbm2(vec2 p) {
+    return 0.55 * noise2(p) + 0.30 * noise2(p * 2.13 + 7.7) + 0.15 * noise2(p * 4.41 + 3.1);
+}
+
+// How covered the camera is from above: 0 open sky, 1 rock overhead (the contact march's reading of the cube).
+float enclosure_covered() {
+    if (mod(pc.params.w, 4.0) < 2.0) return 0.0;
+    float covered = 0.0;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+    return covered / 16.0;
+}
+
+// The rain proxy, from the sky in the picture: grey, desaturated, mid-bright, with the sun's visibility low.
+// Returns 0..1. No sky in frame (looking down, indoors) or night: 0, and the wetness simply dries slowly.
+float rain_proxy() {
+    if (pc.sun_time.y < 0.02) return 0.0;   // the sun is down: night rain goes undetected, honestly
+    float lum = 0.0, sat = 0.0, vis = 0.0, n = 0.0;
+    for (int i = 0; i < 8; i++)
+        for (int j = 0; j < 4; j++) {
+            ivec2 q = ivec2(int((float(i) + 0.5) * pc.size.x / 8.0), int((float(j) + 0.5) * pc.size.y / 8.0));
+            if (texelFetch(lin_depth, q, 0).r < 0.999) continue;   // not sky
+            vec3 c = texelFetch(scene_tex, q, 0).rgb;
+            float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+            lum += dot(c, vec3(0.2126, 0.7152, 0.0722));
+            sat += mx > 1e-4 ? (mx - mn) / mx : 0.0;
+            if (mod(pc.params.w, 2.0) >= 1.0) vis += textureLod(sun_vis, (vec2(q) + 0.5) / pc.size.xy, 0.0).a;
+            n += 1.0;
+        }
+    if (n < 4.0) return 0.0;
+    lum /= n; sat /= n; vis /= n;
+    // Rain sky in linear HDR: clearly lit but far under a clear sky's blue, and nearly colourless. A clear day
+    // fails on saturation and on the sun's visibility; a bright overcast without rain can pass partway, which
+    // the slow wetness integral and the conservative levels absorb.
+    float grey = (1.0 - smoothstep(0.10, 0.30, sat)) * smoothstep(0.03, 0.12, lum) * (1.0 - smoothstep(0.9, 2.2, lum));
+    float dimmed = mod(pc.params.w, 2.0) >= 1.0 ? 1.0 - smoothstep(0.35, 0.75, vis) : 0.5;
+    return clamp(grey * (0.35 + 0.65 * dimmed), 0.0, 1.0);
+}
+
+// The persistent wetness, integrated by one invocation a frame. Every other invocation reads the texel as it
+// stands; whether it sees this frame's value or the last one's is one frame of lag in a minute-long ramp.
+float wetness() {
+    if (pc.params.z >= 0.0) return clamp(pc.params.z, 0.0, 1.0);
+    float w = imageLoad(wet_state, ivec2(0)).r;
+    if (gl_GlobalInvocationID.xy == uvec2(0)) {
+        float rain = rain_proxy() * (1.0 - smoothstep(0.25, 0.5, enclosure_covered()));
+        float rate = rain > w ? 1.0 / 20.0 : 1.0 / 60.0;   // soak in ~20 s of rain, dry over ~a minute
+        w = clamp(w + clamp(rain - w, -rate * pc.params.y, rate * pc.params.y), 0.0, 1.0);
+        imageStore(wet_state, ivec2(0), vec4(w, 0.0, 0.0, 1.0));
+    }
+    return w;
+}
+
+// The surface normal from the depth, toward the nearer neighbour each way (as ssr.comp reads it).
+vec3 depth_normal(ivec2 q, vec2 fp, vec3 p) {
+    vec3 pl = view_at(fp - vec2(1.0, 0.0), dist_at(q - ivec2(1, 0)));
+    vec3 pr = view_at(fp + vec2(1.0, 0.0), dist_at(q + ivec2(1, 0)));
+    vec3 pu = view_at(fp - vec2(0.0, 1.0), dist_at(q - ivec2(0, 1)));
+    vec3 pd = view_at(fp + vec2(0.0, 1.0), dist_at(q + ivec2(0, 1)));
+    vec3 dx = abs(pr.z - p.z) < abs(p.z - pl.z) ? pr - p : p - pl;
+    vec3 dy = abs(pd.z - p.z) < abs(p.z - pu.z) ? pd - p : p - pu;
+    vec3 c = cross(dy, dx);
+    float cl = length(c);
+    vec3 n = cl > 1e-12 ? c / cl : normalize(-p);
+    return dot(n, -p) < 0.0 ? -n : n;
+}
+
+// A short mirrored march for puddles, as ssr.comp's ray with fewer steps. Weight 0: nothing to mix in.
+vec4 puddle_reflection(vec2 fp, vec3 p, vec3 n) {
+    vec3 v = normalize(p);
+    vec3 r = reflect(v, n);
+    float len = 300.0;
+    if (r.z > 0.0) len = min(len, (-pc.proj.w * 1.5 - p.z) / r.z);
+    if (len <= 0.0) return vec4(0.0);
+    vec3 s0 = to_screen(p);
+    vec3 s1 = to_screen(p + r * len);
+    vec2 dl = s1.xy - s0.xy;
+    float tc = 1.0;
+    if (dl.x > 0.0) tc = min(tc, (pc.size.x - s0.x) / dl.x);
+    else if (dl.x < 0.0) tc = min(tc, -s0.x / dl.x);
+    if (dl.y > 0.0) tc = min(tc, (pc.size.y - s0.y) / dl.y);
+    else if (dl.y < 0.0) tc = min(tc, -s0.y / dl.y);
+    s1 = s0 + (s1 - s0) * max(tc, 0.0);
+    float steps = clamp(length(s1.xy - s0.xy) / 10.0, 8.0, 24.0);
+    float jit = hash12(fp);
+    bool hit = false;
+    float t0 = 0.0, t1 = 0.0, prev_t = 0.0, prev_d = 1.0 / s0.z;
+    for (int i = 0; i < int(steps); i++) {
+        float t = (float(i) + jit) / steps;
+        t = t * t;
+        vec3 s = s0 + (s1 - s0) * t;
+        float rd = 1.0 / s.z;
+        if (length(s.xy - s0.xy) > 2.5) {
+            float sd = dist_at(ivec2(s.xy));
+            float thick = max(0.25, rd * 0.02) + max(rd - prev_d, 0.0);
+            if (rd > sd * 1.002 && rd < sd + thick) { hit = true, t0 = prev_t, t1 = t; break; }
+        }
+        prev_t = t, prev_d = rd;
+    }
+    if (!hit) return vec4(0.0);
+    for (int k = 0; k < 5; k++) {
+        float tm = (t0 + t1) * 0.5;
+        vec3 s = s0 + (s1 - s0) * tm;
+        if (1.0 / s.z > dist_at(ivec2(s.xy))) t1 = tm;
+        else t0 = tm;
+    }
+    vec3 h = s0 + (s1 - s0) * t1;
+    vec2 hu = h.xy / pc.size.xy;
+    float edge = clamp(min(min(hu.x, 1.0 - hu.x), min(hu.y, 1.0 - hu.y)) * 12.0, 0.0, 1.0);
+    float facing = clamp(1.0 - r.z * 2.0, 0.0, 1.0);
+    vec3 col = textureLod(scene_tex, h.xy * pc.size.zw, 1.0).rgb;
+    return vec4(col, edge * facing);
+}
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= int(pc.size.x) || q.y >= int(pc.size.y)) return;
+    vec3 c0 = texelFetch(scene_tex, q, 0).rgb;
+    float wet = wetness();
+    bool debug = pc.params.w >= 4.0;
+    vec3 cls = texelFetch(class_tex, q, 0).rgb;
+    float d = texelFetch(lin_depth, q, 0).r;
+    // Sky, water itself, characters and the gloom stay as the game drew them.
+    if (wet <= 0.01 || d <= 0.0 || d >= 0.999 || cls.g > 0.3 || cls.b > 0.3 || abs(cls.r - 0.2) < 0.035) {
+        imageStore(dst, q, vec4(debug ? vec3(wet, 0.0, 0.0) : c0, 1.0));
+        return;
+    }
+    float z = metres(d);
+    vec2 fp = vec2(q) + 0.5;
+    vec3 p = view_at(fp, z);
+    vec3 n = depth_normal(q, fp, p);
+    vec3 wy = cross(pc.world_z.xyz, pc.world_x.xyz);   // the inverse-view Y axis, as the water surface's rows imply
+    vec3 nw = vec3(dot(pc.world_x.xyz, n), dot(wy, n), dot(pc.world_z.xyz, n));
+    vec2 wxz = vec2(dot(pc.world_x.xyz, p) + pc.world_x.w, dot(pc.world_z.xyz, p) + pc.world_z.w);
+    float gloss = texelFetch(normal_tex, q, 0).a;
+    float covered = 1.0 - smoothstep(0.25, 0.5, enclosure_covered());
+    float dist_fade = 1.0 - smoothstep(50.0, 110.0, z);
+    float up = smoothstep(0.30, 0.85, nw.y);
+    float strong = pc.params.x > 1.5 ? 1.0 : 0.0;
+    // Upward faces soak; walls only dampen. Already glossy surfaces gain little, they read wet as they are.
+    float soak = wet * covered * dist_fade * (0.22 + 0.78 * up) * (1.0 - 0.55 * smoothstep(0.45, 0.8, gloss));
+    if (soak <= 0.003) {
+        imageStore(dst, q, vec4(debug ? vec3(wet, soak, 0.0) : c0, 1.0));
+        return;
+    }
+    vec3 col = c0;
+    // Wet stone and earth darken and saturate, the way water in the pores kills the diffuse scatter.
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(col, mix(vec3(lum), col, 1.18), soak * 0.6);
+    col *= 1.0 - soak * mix(0.30, 0.45, strong);
+    // The sky sheen: a fresnel lift toward the sky's grey, strongest at a glancing angle on upward faces.
+    vec3 v = normalize(p);
+    float cosv = clamp(dot(-v, n), 0.0, 1.0);
+    float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+    vec3 sky = textureLod(scene_tex, vec2(fp.x / pc.size.x, 0.06), 3.0).rgb;
+    col += sky * fres * soak * up * mix(0.35, 0.6, strong);
+    // Droplets: beads anchored in world XZ, near the camera, catching the sky as a bright rim and refracting a
+    // touch of the scene behind them. Cells of about 7 cm; only the closest ground shows them.
+    float drop_fade = (1.0 - smoothstep(8.0, 26.0, z)) * up * soak;
+    if (drop_fade > 0.01) {
+        vec2 cell = wxz * 14.0;
+        vec2 id = floor(cell);
+        float h = hash12(id);
+        vec2 centre = id + 0.2 + 0.6 * vec2(hash12(id + 17.0), hash12(id + 31.0));
+        float dd = length(cell - centre);
+        float bead = smoothstep(0.30, 0.10, dd) * step(0.45, h);
+        vec2 refr = (cell - centre) * 0.004 * bead;
+        vec3 behind = textureLod(scene_tex, fp / pc.size.xy + refr, 0.0).rgb;
+        col = mix(col, behind * 1.05 + sky * 0.25 * bead, bead * drop_fade * 0.7);
+    }
+    // Puddles: flat, rough, upward ground in noise patches that grow with the wetness. A rippled mirror over the
+    // darkened ground; the rings expand while it rains and settle as it dries.
+    float flatness = smoothstep(0.90, 0.985, nw.y) * (1.0 - smoothstep(0.35, 0.6, gloss));
+    float patchiness = fbm2(wxz * 0.32);
+    float puddle = flatness * covered * dist_fade * smoothstep(1.05 - wet * mix(0.55, 0.8, strong), 1.12 - wet * mix(0.55, 0.8, strong), patchiness + 0.25);
+    if (puddle > 0.01) {
+        float rings = sin(length(fract(wxz * 2.2) - 0.5) * 28.0 - pc.sun_time.w * 7.0);
+        vec3 pn = normalize(n + vec3(rings * 0.012, 0.0, rings * 0.009));
+        vec4 refl = puddle_reflection(fp, p, pn);
+        vec3 water_col = mix(col * 0.55, sky * 0.8, 0.45);
+        float mirror = clamp(fres * mix(1.6, 2.2, strong), 0.0, 0.92);
+        water_col = mix(water_col, refl.rgb, refl.a * mirror);
+        col = mix(col, water_col, puddle);
+    }
+    imageStore(dst, q, vec4(debug ? vec3(wet, soak, puddle) : col, 1.0));
+}

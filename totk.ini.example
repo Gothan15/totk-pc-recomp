@@ -250,6 +250,8 @@
 # water_physics = 0
 # Physical water surface over the native colour: off, natural (default), realistic or shader (live).
 # water_surface = natural
+# Wet surfaces and puddles in the rain: off, natural (default) or strong (live).
+# wet_surfaces = natural
 # Device profile: auto (the Steam Deck when this is one), desktop or deck. On a Steam Deck the keys this file does not
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.

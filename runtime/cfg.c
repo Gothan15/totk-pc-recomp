@@ -459,6 +459,7 @@ static const char *const known[] = {
     "WB_EXACT",
     "WB_FENCE_LIMIT",
     "WB_MERGE",
+    "WET_SURFACES",
     "WINDOW_SIZE",
     "XLATE",
     "XLATE_ID",
@@ -543,6 +544,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"WATER_PHYSICS", "display"},
     {"WATER_REFLECTIONS", "display"},
     {"WATER_SURFACE", "display"},
+    {"WET_SURFACES", "display"},
     {"GOD_RAYS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
@@ -783,6 +785,7 @@ static const CfgMeta metas[] = {
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
     {"WATER_SURFACE", "natural", "off|natural|realistic|shader", LIVE},   // vk_water.c
+    {"WET_SURFACES", "natural", "off|natural|strong", LIVE},   // vk_wet.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},

@@ -29,6 +29,8 @@ VARIANTS = {'contact_shadow': {
     'godrays_blend_scene': ('SCENE_DST=1',),
 }, 'water_surface': {
     'water_surface_scene': ('SCENE_DST=1',),
+}, 'wet_surface': {
+    'wet_surface_scene': ('SCENE_DST=1',),
 }}
 
 
