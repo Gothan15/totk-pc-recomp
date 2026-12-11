@@ -87,6 +87,11 @@
 # updates (ub_overlay) and copies them in batches; with 1 chunks overlay too, which takes GPU time off the frame. Needs
 # ub_overlay. With trace = perf the log shows the updates and barriers left out.
 # chunk_lean = 0
+# With replay_workers: 0, 1, ab or check. Default: 0. A chunk takes the pipeline memo's generation hits as the
+# sequential replay does (a repeated state skips its copy, compare, hash and cache probe), guarded by a per-chunk
+# epoch so a memo from another chunk never answers by generation. check compares against the full path and counts
+# differences in the trace = perf line (must stay 0). Needs pipe_memo; key-generation hits also need pipe_keep.
+# pipe_memo_chunk = 0
 # EXPERIMENTAL, THE GAME CRASHES WITH 1. 1 lifts the virtual core gate: guest threads run without the console's limit
 # of one thread per core, and the game keeps per-core data without locks. With 1, 1.2.1 and 1.4.3 crash or hang,
 # usually at start (#212). Keep 0 to play.

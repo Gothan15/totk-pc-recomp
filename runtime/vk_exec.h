@@ -293,6 +293,7 @@ int vk_exec_replay_workers(void);
 // replay does), and vk_exec_draw.c's hook at the start of a chunk's recording.
 int vk_exec_chunk_lean(void);
 void vk_exec_draw_chunk_begin(VkExec *ex);
+void vk_exec_draw_epoch_bump(VkExec *ex);   // the scan's state copied back: generation memos stop answering
 // vk_exec_draw.c, for the state scan of a chunked replay: the storage ranges the shaders of a draw (dispatch 0) or a
 // dispatch at state s write, as {address, size} into out; their count, or -1 when there are more than max or a stage's
 // shader is not known yet (no context has translated it). Reads uniform blocks through s->upd like a chunk.
