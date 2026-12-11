@@ -393,6 +393,11 @@
 # continuous instead of ending in a ring; deep widens the band. One full-screen pass, an estimated
 # 0.1-0.3 ms of GPU. Applies at once.
 # grass_far = off
+# Far sun shadows without stretching the game's cascades: off, soft (the default) or strong. A
+# half-resolution march toward the sun over the depth on screen joins where the game's shadow turns
+# coarse, only where it says sunlit; casters off screen cast nothing. An estimated 0.2-0.5 ms of GPU,
+# where raising shadow_range costs drawn frames. Applies at once.
+# shadow_far = soft
 # Steady detail under load: 1 skips the game's setup for lowering model and texture detail when the frame rate drops,
 # as the emulator mod "Disable LOD Quality Reduction" does (set steady); 0 (the default) leaves it. Leave it off on weak
 # PCs, where that drop keeps the frame rate up. Game versions 1.1.0, 1.2.1 and 1.4.3. Read at start.

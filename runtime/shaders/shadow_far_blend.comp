@@ -1,0 +1,36 @@
+#version 450
+// Far shadows blend (runtime/vk_shadow_far.c): the half-resolution occlusion shadow_far.comp marched,
+// bilinearly upsampled over the composed scene. Darkening removes direct sun, not ambience, so the
+// factor is capped well short of black and leans slightly blue, as shade does; the fog pass runs after
+// this one and washes distant shadow into the fog instead of leaving it black in a hazy valley.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SCENE_DST
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;   // the lit scene colour, shadowed in place
+layout(binding = 1) uniform sampler2D occ;                   // half-resolution occlusion
+#else
+layout(binding = 0) uniform sampler2D scene;                 // the lit scene colour
+layout(binding = 1) uniform sampler2D occ;                   // half-resolution occlusion
+layout(binding = 2, rgba16f) uniform writeonly image2D outc; // the work image, blitted back into the scene
+#endif
+
+layout(push_constant) uniform Params {
+    vec4 size;  // scene width, height, strength, unused
+} pc;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+#ifdef SCENE_DST
+    vec3 c0 = imageLoad(scene, px).rgb;
+#else
+    vec3 c0 = texelFetch(scene, px, 0).rgb;
+#endif
+    float o = texture(occ, (vec2(px) + 0.5) / pc.size.xy).r * pc.size.z;
+    vec3 c = c0 * (1.0 - o * vec3(0.52, 0.50, 0.44));
+#ifdef SCENE_DST
+    imageStore(scene, px, vec4(c, 1.0));
+#else
+    imageStore(outc, px, vec4(c, 1.0));
+#endif
+}

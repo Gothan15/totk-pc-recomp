@@ -398,6 +398,8 @@ void vk_gi_exec(VkExec *ex, const VkExecJob *j);
 void vk_wet_exec(VkExec *ex, const VkExecJob *j);
 void vk_particles_exec(VkExec *ex, const VkExecJob *j);
 void vk_grass_far_exec(VkExec *ex, const VkExecJob *j);   // vk_grass_far.c, after the wet ground
+void vk_shadow_far_exec(VkExec *ex, const VkExecJob *j);  // vk_shadow_far.c, before the fog
+void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
 // vk_dof.c: depth of field with bokeh, recorded from vk_contact_exec last of the host effects.
 void vk_dof_exec(VkExec *ex, const VkExecJob *j);
 // vk_clima.c: the shared weather probe, recorded by vk_contact_exec before the effects from the same job
