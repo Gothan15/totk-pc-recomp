@@ -195,7 +195,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_CAS] = "CAS sharpening",
-    [UI_MENU_COLOR_CAS_DESC] = "Contrast-adaptive sharpening after the grade: crisp edges without halos on flat areas; 0 turns it off.\nPerformance: about 0.1 ms of GPU time; turning it off frees a little.",
+    [UI_MENU_COLOR_CAS_DESC] = "Contrast-adaptive sharpening after the grade: crisp edges without halos on flat areas; 0 turns it off. It also applies in the game menus, where the grade stays off, so the inventory character keeps the world sharpness.\nPerformance: about 0.1 ms of GPU time; turning it off frees a little.",
     [UI_MENU_COLOR_EXPOSURE] = "Exposure",
     [UI_MENU_COLOR_EXPOSURE_DESC] = "Overall light in hundredths of a stop; +100 doubles it, -100 halves it, 0 leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_HIGHLIGHTS] = "Highlights",
@@ -5436,7 +5436,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "Por debajo de 1 aclara los tonos oscuros y medios, por encima de 1 los oscurece; 1 "
                                  "los deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_CAS] = "Nitidez CAS",
-    [UI_MENU_COLOR_CAS_DESC] = "Enfoque adaptativo al contraste tras el grade: bordes nítidos sin halos en zonas planas; 0 lo apaga.\nRendimiento: unos 0,1 ms de GPU; apagarlo libera un poco.",
+    [UI_MENU_COLOR_CAS_DESC] = "Enfoque adaptativo al contraste tras el grade: bordes nítidos sin halos en zonas planas; 0 lo apaga. También se aplica en los menús del juego, donde el grade sigue apagado, para que el personaje del inventario conserve la nitidez del mundo.\nRendimiento: unos 0,1 ms de GPU; apagarlo libera un poco.",
     [UI_MENU_COLOR_EXPOSURE] = "Exposición",
     [UI_MENU_COLOR_EXPOSURE_DESC] = "Luz general en centésimas de paso; +100 la duplica, -100 la parte por la mitad, 0 la deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_HIGHLIGHTS] = "Luces",
