@@ -327,7 +327,7 @@ void vk_gi_exec(VkExec *ex, const VkExecJob *j) {
 
     // 2. apply the bounce over the scene colour, in place or through the work image
     float apc[28] = {j->pc[0], j->pc[1], j->pc[2], j->znear,
-                     (float)w, (float)h, S.level == 2 ? 0.60f : 0.35f, upv ? 1.0f : 0.0f};
+                     (float)w, (float)h, (S.level == 2 ? 0.60f : 0.35f) * j->fx_fade, upv ? 1.0f : 0.0f};
     memcpy(apc + 8, axes, sizeof axes);
     apc[20] = (float)S.origin[0], apc[21] = (float)S.origin[1], apc[22] = (float)S.origin[2], apc[23] = cell;
     apc[24] = GI_DX, apc[25] = GI_DY, apc[26] = GI_DZ, apc[27] = 0;

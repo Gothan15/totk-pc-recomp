@@ -229,6 +229,11 @@ void vk_particles_frame(void);
 int vk_particles_wanted(void);
 void vk_particles_release(void);   // before the device goes away
 void vk_clima_release(void);     // before the device goes away (vk_clima.c)
+// vk_dof.c: depth of field with bokeh (TOTK_DOF), recorded from vk_contact_exec after the particles.
+// vk_dof_frame reads the settings at each present; vk_dof_wanted: on, with strength, and runnable.
+void vk_dof_frame(void);
+int vk_dof_wanted(void);
+void vk_dof_release(void);       // before the device goes away
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

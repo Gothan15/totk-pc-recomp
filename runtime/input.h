@@ -66,6 +66,9 @@ int menu_cursor_camera(void);
 // parts layout parts with root pane root (usable_out: it can be pressed), 0 none; the load list's first entry with a
 // save; the focus to node (1 once it is there)
 int menu_ui_open(const char *layout);
+// menu_cursor.c: the title or a game menu is up (not dialogue, the wheel, strips, the Purah camera or play):
+// the host effects stay off there and fade back in on return to play (vk_contact.c, vk_color.c).
+int menu_fx_blocked(void);
 int menu_ui_focus(char *screen, size_t n, uint64_t *node);
 uint64_t menu_ui_button(const char *parts, const char *root, int *usable_out);
 uint64_t menu_ui_first_save(void);

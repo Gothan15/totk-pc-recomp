@@ -151,6 +151,14 @@ static const char *const known[] = {
     "DLSS_FIXED_EXPOSURE",
     "DLSS_PRESET",
     "DLSS_REACTIVE",
+    "DOF",
+    "DOF_ANAMORPH",
+    "DOF_BACKGROUND",
+    "DOF_FOCUS",
+    "DOF_FOREGROUND",
+    "DOF_HIGHLIGHT",
+    "DOF_SHAPE",
+    "DOF_STRENGTH",
     "DRAWCUT",
     "DRAWPLAN_CHECK",
     "DRAW_MEMO",
@@ -586,6 +594,14 @@ static const struct { const char *key, *section; } sections[] = {
     {"AMBIENT_PARTICLES", "display"},
     {"AMBIENT_DENSITY", "display"},
     {"AMBIENT_WEATHER", "display"},
+    {"DOF", "display"},
+    {"DOF_FOCUS", "display"},
+    {"DOF_STRENGTH", "display"},
+    {"DOF_SHAPE", "display"},
+    {"DOF_FOREGROUND", "display"},
+    {"DOF_BACKGROUND", "display"},
+    {"DOF_ANAMORPH", "display"},
+    {"DOF_HIGHLIGHT", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"CLARITY", "display"},
@@ -836,6 +852,15 @@ static const CfgMeta metas[] = {
     {"AMBIENT_PARTICLES", "light", "off|light|strong", LIVE},   // vk_particles.c
     {"AMBIENT_DENSITY", "100", "0..200", LIVE},
     {"AMBIENT_WEATHER", "auto", "auto|rain|snow|ash|off", LIVE},
+    // depth of field with bokeh (vk_dof.c); off by default, the picture unchanged
+    {"DOF", "off", "off|auto|manual", LIVE},
+    {"DOF_FOCUS", "8", "1..100", LIVE},              // metres, manual focus
+    {"DOF_STRENGTH", "100", "0..300", LIVE},         // aperture, percent
+    {"DOF_SHAPE", "circle", "circle|hexagon", LIVE},
+    {"DOF_FOREGROUND", "100", "0..300", LIVE},       // near blur, percent
+    {"DOF_BACKGROUND", "100", "0..300", LIVE},       // far blur, percent
+    {"DOF_ANAMORPH", "100", "50..200", LIVE},        // bokeh squeeze, percent (100 round, lower anamorphic)
+    {"DOF_HIGHLIGHT", "100", "0..300", LIVE},        // highlight boost in the bokeh, percent
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},

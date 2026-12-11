@@ -34,6 +34,7 @@
 #include "color_hist_spv.h"
 #include "color_grade_spv.h"
 #include "host.h"
+#include "input.h"
 #include "vk_fx_times.h"
 
 #define SLOTS 8
@@ -438,7 +439,9 @@ static void record_cas(VkCommandBuffer cb, const int crop[4]) {
 }
 
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated) {
-    if (!adjusting()) return VK_NULL_HANDLE;
+    // No grade or CAS over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate):
+    // the menu keeps the game's own colours and sharpness, and the grade returns with play.
+    if (!adjusting() || menu_fx_blocked()) return VK_NULL_HANDLE;
     VkCtx *c = vk_ctx();
     if (!C.tried) init(c);
     if (!C.ok || !ensure_image(c, (uint32_t)crop[2], (uint32_t)crop[3])) return VK_NULL_HANDLE;

@@ -1,0 +1,49 @@
+#version 450
+// Depth of field with bokeh (runtime/vk_dof.c), the downsample: the composed scene colour and the game's linear
+// depth at half resolution, with the signed circle of confusion in alpha (half-resolution pixels; positive behind
+// the focus plane, negative in front of it). The gather (dof_gather.comp) reads this image, so a blurred
+// highlight spreads as a disc of its own CoC instead of a box blur of the sharp picture.
+//
+// The CoC is the thin-lens one in dioptres: |1/z - 1/focus| scaled by the aperture, so the background saturates
+// and the foreground grows fast as it nears the camera, as a real lens does. Foreground and background have
+// separate strengths. Sky (depth at the far plane) takes the full background CoC.
+//
+// Bokeh shape note: the disc/hexagon weight is procedural in the gather. A shape texture from the player can
+// replace that weight later by sampling it with the tap offset; the push constants already carry the shape id.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D scene;   // the composed scene colour, full size
+layout(binding = 1) uniform sampler2D depth;   // linear depth (z - near) / (far - near), full size
+layout(binding = 2, rgba16f) uniform writeonly image2D outc;   // half size: colour, signed CoC in alpha
+
+layout(push_constant) uniform Params {
+    vec4 size;    // scene size (xy), half size (zw)
+    vec4 lens;    // far plane, near plane, focus distance (m), aperture scale (half-res px per dioptre)
+    vec4 mixv;    // foreground strength, background strength, max CoC (half-res px), unused
+} pc;
+
+float view_z(float d) {
+    return pc.lens.y + d * (pc.lens.x - pc.lens.y);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.z) || px.y >= int(pc.size.w)) return;
+    // 2x2 box of colour; the depth of the nearest texel, so a foreground edge keeps its own CoC in the half
+    // image instead of averaging into the background behind it (the halo around Link this pass must not draw).
+    vec3 c = vec3(0.0);
+    float dmin = 1.0;
+    for (int y = 0; y < 2; y++)
+        for (int x = 0; x < 2; x++) {
+            ivec2 q = min(px * 2 + ivec2(x, y), ivec2(pc.size.xy) - 1);
+            c += texelFetch(scene, q, 0).rgb;
+            dmin = min(dmin, texelFetch(depth, q, 0).r);
+        }
+    c *= 0.25;
+    float z = view_z(clamp(dmin, 0.0, 1.0));
+    float dioptre = 1.0 / max(z, 0.05) - 1.0 / max(pc.lens.z, 0.05);
+    float coc = -dioptre * pc.lens.w;   // behind focus: z > focus, dioptre < 0, CoC positive
+    coc *= coc < 0.0 ? pc.mixv.x : pc.mixv.y;
+    coc = clamp(coc, -pc.mixv.z, pc.mixv.z);
+    imageStore(outc, px, vec4(c, coc));
+}
