@@ -39,6 +39,12 @@ static std::string g_status_arg;
 // Flag to request font rebuild (set when amiibo directory is refreshed with new files)
 static bool g_font_rebuild_requested = false;
 
+// The description of the control just drawn, in the menu language: shown while the mouse hovers it or the
+// controller's cursor sits on it, like the description pane of the option rows.
+static void desc_tooltip(UiTextId desc) {
+    ImGui::SetItemTooltip("%s", menu_text(desc));
+}
+
 static void set_status(UiTextId id, const std::string &arg = std::string()) {
     g_status_id = id;
     g_status_arg = arg;
@@ -177,16 +183,19 @@ void tab_amiibo(float scale) {
         plat_mutex_unlock(&g_pick_lock);
         folder_pick(g_current_dir.c_str(), on_folder_picked, NULL);
     }
+    desc_tooltip(UI_MENU_AMIIBO_OPEN_DESC);
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button(menu_text(UI_MENU_AMIIBO_DEFAULT_DIR))) {
         set_current_dir(kDefaultAmiiboDir);
         refresh_dir();
     }
+    desc_tooltip(UI_MENU_AMIIBO_DEFAULT_DIR_DESC);
     ImGui::SameLine();
     if (ImGui::Button(menu_text(UI_MENU_AMIIBO_REFRESH))) {
         refresh_dir();
     }
+    desc_tooltip(UI_MENU_AMIIBO_REFRESH_DESC);
 
     ImGui::Separator();
     ImGui::TextDisabled("%s", menu_text(UI_MENU_AMIIBO_PICK));
@@ -257,11 +266,13 @@ void tab_amiibo(float scale) {
 
         if (ImGui::Button(menu_text(UI_MENU_AMIIBO_TAP), ImVec2(ImGui::GetContentRegionAvail().x, 0)))
             tap(g_current_dir, g_entries[g_selected_entry].name);
+        desc_tooltip(UI_MENU_AMIIBO_TAP_DESC);
     } else {
         ImGui::TextDisabled("%s", menu_text(UI_MENU_AMIIBO_NO_FILE));
         ImGui::BeginDisabled();
         ImGui::Button(menu_text(UI_MENU_AMIIBO_TAP), ImVec2(ImGui::GetContentRegionAvail().x, 0));
         ImGui::EndDisabled();
+        desc_tooltip(UI_MENU_AMIIBO_TAP_DESC);
     }
 
     ImGui::Spacing();
@@ -269,6 +280,7 @@ void tab_amiibo(float scale) {
         amiibo_remove_tag();
         set_status(UI_MENU_AMIIBO_REMOVED);
     }
+    desc_tooltip(UI_MENU_AMIIBO_REMOVE_DESC);
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -276,6 +288,7 @@ void tab_amiibo(float scale) {
     if (ImGui::Checkbox(menu_text(UI_MENU_AMIIBO_AUTO_REMOVE), &auto_remove)) {
         amiibo_set_auto_remove(auto_remove);
     }
+    desc_tooltip(UI_MENU_AMIIBO_AUTO_REMOVE_DESC);
     if (auto_remove) {
         float delay = amiibo_get_auto_remove_delay_s();
         ImGui::TextUnformatted(menu_text(UI_MENU_AMIIBO_HOLD));   // above the slider: beside it the text is cut off
@@ -283,6 +296,7 @@ void tab_amiibo(float scale) {
         if (ImGui::SliderFloat("##amiibo_hold", &delay, 1.0f, 6.0f, menu_text(UI_MENU_AMIIBO_SECONDS))) {
             amiibo_set_auto_remove_delay_s(delay);
         }
+        desc_tooltip(UI_MENU_AMIIBO_HOLD_DESC);
     }
 
     ImGui::Spacing();

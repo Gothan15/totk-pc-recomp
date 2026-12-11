@@ -352,6 +352,16 @@ typedef enum {
     UI_MENU_CORE_DIAG, UI_MENU_CORE_DIAG_DESC,
     UI_MENU_CONSOLE, UI_MENU_CONSOLE_DESC,
     UI_MENU_MODS_REBUILD, UI_MENU_MODS_REBUILD_DESC,
+    // Own descriptions for rows that shared another row's (quick load, the right stick's dead zone, each d-pad
+    // direction and each stick direction of the remapping rows) and for the Amiibo tab's controls, which show
+    // theirs as a tooltip (ui/amiibo_page.cpp). English and Spanish, like the rows above.
+    UI_MENU_QUICKLOAD_KEY_DESC, UI_MENU_RSTICK_DEADZONE_DESC,
+    UI_BIND_DESC_LEFT, UI_BIND_DESC_UP, UI_BIND_DESC_RIGHT, UI_BIND_DESC_DOWN,
+    UI_BIND_DESC_MOVE_LEFT, UI_BIND_DESC_MOVE_UP, UI_BIND_DESC_MOVE_RIGHT, UI_BIND_DESC_MOVE_DOWN,
+    UI_BIND_DESC_CAMERA_LEFT, UI_BIND_DESC_CAMERA_UP, UI_BIND_DESC_CAMERA_RIGHT, UI_BIND_DESC_CAMERA_DOWN,
+    UI_MENU_AMIIBO_OPEN_DESC, UI_MENU_AMIIBO_DEFAULT_DIR_DESC, UI_MENU_AMIIBO_REFRESH_DESC,
+    UI_MENU_AMIIBO_TAP_DESC, UI_MENU_AMIIBO_REMOVE_DESC, UI_MENU_AMIIBO_AUTO_REMOVE_DESC,
+    UI_MENU_AMIIBO_HOLD_DESC,
     UI_TEXT_COUNT
 } UiTextId;
 
