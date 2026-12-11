@@ -280,9 +280,10 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkPipel
 static const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 // One dispatch of the grade shader: src sampled at binding 0, dst stored at binding 1, the blurred luma at
-// binding 2 (the source view again when the mode does not use it).
+// binding 2 (the source view again when the mode does not use it). neutral writes the picture through
+// unchanged (the menu's CAS-only pass, vk_color_record): no adjustments, no preset chain, no auto exposure.
 static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView dst_view, VkImageView blur_view,
-                         VkSampler blur_sampler, const int crop[4], int stage) {
+                         VkSampler blur_sampler, const int crop[4], int stage, int neutral) {
     VkDescriptorImageInfo ii = {C.sampler, src_view, VK_IMAGE_LAYOUT_GENERAL},
                           oi = {VK_NULL_HANDLE, dst_view, VK_IMAGE_LAYOUT_GENERAL},
                           bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -296,8 +297,14 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.pipe);
     rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 3, w);
     struct { int32_t offset[2], size[2]; float adj[4]; int32_t grade, stage; float grade2[4]; } pc = {
-        {crop[0], crop[1]}, {crop[2], crop[3]}, {C.adj[0], C.adj[1], C.adj[2], C.adj[3]}, C.grade, stage,
-        {C.grade2[0] + (C.auto_exp ? C.auto_stops : 0.0f), C.grade2[1], C.grade2[2], C.grade2[3]}};
+        {crop[0], crop[1]},
+        {crop[2], crop[3]},
+        {neutral ? 0.0f : C.adj[0], neutral ? 1.0f : C.adj[1], neutral ? 1.0f : C.adj[2],
+         neutral ? 1.0f : C.adj[3]},
+        neutral ? 0 : C.grade,
+        stage,
+        {neutral ? 0.0f : C.grade2[0] + (C.auto_exp ? C.auto_stops : 0.0f), neutral ? 0.0f : C.grade2[1],
+         neutral ? 0.0f : C.grade2[2], neutral ? 0.0f : C.grade2[3]}};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
 }
@@ -439,14 +446,26 @@ static void record_cas(VkCommandBuffer cb, const int crop[4]) {
 }
 
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated) {
-    // No grade or CAS over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate):
-    // the menu keeps the game's own colours and sharpness, and the grade returns with play.
-    if (!adjusting() || menu_fx_blocked()) return VK_NULL_HANDLE;
+    // No grade over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate): the menu
+    // keeps the game's own colours, and the grade returns with play. CAS alone stays, like SMAA and the sharp
+    // HUD, which the gate never blocked either: the character the inventory draws is part of the scene picture
+    // at the scene's own size (its camera is off-centre, vk_dlaa.c cam_offset), beside menu text drawn at the
+    // output size, so with the world's sharpening switched off at the menu door the model alone read as a
+    // lower-resolution render. In a menu the grade dispatch runs neutral (record_grade) and only CAS applies;
+    // auto exposure neither records nor adapts there.
+    int menu = menu_fx_blocked();
+    if (!adjusting() || (menu && C.cas_sharp <= 0.0f)) return VK_NULL_HANDLE;   // adjusting() re-reads CAS first
+    if (menu) {
+        static int logged;
+        if (!logged)
+            logged = 1, rt_log("color: CAS %.0f %% over a game menu at %dx%d (grade off there, sharpening kept)",
+                               C.cas_sharp * 100.0f, crop[2], crop[3]);
+    }
     VkCtx *c = vk_ctx();
     if (!C.tried) init(c);
     if (!C.ok || !ensure_image(c, (uint32_t)crop[2], (uint32_t)crop[3])) return VK_NULL_HANDLE;
     slot %= SLOTS;
-    auto_adapt(slot);   // this slot's fence was waited for: its histogram, if any, is finished
+    if (!menu) auto_adapt(slot);   // this slot's fence was waited for: its histogram, if any, is finished
     if (C.src_view[slot]) vkDestroyImageView(c->device, C.src_view[slot], NULL);
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = src,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
@@ -457,9 +476,9 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     }
     uint32_t w = (uint32_t)crop[2], h = (uint32_t)crop[3];
     // a generated present with a finished luma from the previous real frame at this crop skips the cascade
-    int reuse_luma = C.grade == 2 && generated && C.luma_valid && C.luma_seen == C.seen &&
+    int reuse_luma = !menu && C.grade == 2 && generated && C.luma_valid && C.luma_seen == C.seen &&
                      !memcmp(C.luma_crop, crop, sizeof C.luma_crop);
-    if (C.grade == 2) {
+    if (!menu && C.grade == 2) {
         uint32_t hw = w / 2 ? w / 2 : 1, hh = h / 2 ? h / 2 : 1, qw = w / 4 ? w / 4 : 1, qh = h / 4 ? h / 4 : 1;
         if (!ensure_cimg(c, &C.mid, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
             (!reuse_luma && (!ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
@@ -468,21 +487,21 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             !ensure_cimg(c, &C.bd, qw, qh, VK_FORMAT_R16_SFLOAT))
             return VK_NULL_HANDLE;
     }
-    int do_hist = C.auto_exp && !generated && ensure_hist(c, slot);
+    int do_hist = !menu && C.auto_exp && !generated && ensure_hist(c, slot);
     int do_cas = C.cas_sharp > 0.0f && ensure_cimg(c, &C.cas, w, h, VK_FORMAT_R16G16B16A16_SFLOAT);
     VkFxTime fx = vk_fx_times_begin(cb, generated ? VK_FX_COLOR_GENERATED : VK_FX_COLOR_REAL);
     const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     // the game's writes to src are visible; last frame's reads of the output are done (UNDEFINED: its old content goes)
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (do_hist) record_hist(cb, slot, C.src_view[slot], crop);
-    if (C.grade != 2) {
+    if (menu || C.grade != 2) {
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0);
+        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0, menu);
     } else {
         // stage 1 into the intermediate, the cascade over its luma (unless this generated present reuses the
         // previous real frame's), stage 2 into the output
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1);
+        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1, 0);
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         if (reuse_luma) {
@@ -509,7 +528,7 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             C.luma_valid = 1, C.luma_seen = C.seen, memcpy(C.luma_crop, crop, sizeof C.luma_crop);
         }
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, crop, 2);
+        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, crop, 2, 0);
     }
     VkImage out = C.img;
     if (do_cas) {
