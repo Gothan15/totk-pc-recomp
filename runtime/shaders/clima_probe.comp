@@ -1,0 +1,96 @@
+#version 450
+// Weather probe (runtime/vk_clima.c): one workgroup samples the lit scene on a coarse grid and reduces it to
+// sixteen numbers the CPU classifier reads back a few frames later. It runs at the contact shadows' point,
+// after the game's lighting composite and before the sky, the transparents and the bloom, so the far-plane
+// pixels hold the game's fog/background colour for the current climate and hour -- the closest thing to a
+// weather signal the frame carries, since the guest exposes no weather state and the EnvPalette tables the
+// port patches are static per climate and hour (clarity.c, dark_nights.c), served once at start.
+//
+// The sixteen floats, in order:
+//   0 sky fraction        1 sky luminance      2 sky saturation    3..5 sky colour (linear HDR mean)
+//   6 sun visibility on sky pixels             7 sun visibility on ground pixels
+//   8 far fraction (depth past 85% of far)     9 far luminance    10 far saturation
+//  11 ground luminance   12 ground saturation 13 luminance contrast (mean |sample - right neighbour|)
+//  14 enclosure covered (0 open sky, 1 rock overhead)             15 samples taken (sanity)
+layout(local_size_x = 32, local_size_y = 16) in;
+layout(binding = 0) uniform sampler2D scene_tex;   // lit scene colour, linear HDR
+layout(binding = 1) uniform sampler2D lin_depth;   // linear depth: (z - near) / (far - near)
+layout(binding = 2) uniform sampler2D sun_vis;     // half-resolution lighting: alpha is sun visibility
+layout(binding = 3) uniform sampler2D up_face;     // enclosure cube, upward face (layer 2 as a 2D view)
+layout(binding = 4, std430) buffer Stats { float v[16]; } stats;
+layout(push_constant) uniform P {
+    vec4 size;    // scene width, height; flags: 1 sun visibility bound, 2 enclosure bound; unused
+} pc;
+
+shared uint acc[16];   // fixed point x1024: float atomics need an extension the target may not have
+
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float sat(vec3 c) {
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+    return mx > 1e-4 ? (mx - mn) / mx : 0.0;
+}
+
+void main() {
+    uint tid = gl_LocalInvocationIndex;
+    if (tid < 16u) acc[tid] = 0u;
+    barrier();
+    ivec2 size = ivec2(pc.size.xy);
+    ivec2 q = ivec2((vec2(gl_GlobalInvocationID.xy) + 0.5) / vec2(32.0, 16.0) * pc.size.xy);
+    q = clamp(q, ivec2(0), size - 1);
+    float d = texelFetch(lin_depth, q, 0).r;
+    vec3 c = texelFetch(scene_tex, q, 0).rgb;
+    float vis = mod(pc.size.z, 2.0) >= 1.0 ? textureLod(sun_vis, (vec2(q) + 0.5) / pc.size.xy, 0.0).a : -1.0;
+    bool sky = d > 0.999;
+    bool far = d > 0.85;
+    // Neighbour contrast: fog and rain flatten the picture; a clear day keeps hard edges at every distance.
+    ivec2 q2 = clamp(q + ivec2(max(size.x / 64, 1), 0), ivec2(0), size - 1);
+    float contrast = abs(lum(c) - lum(texelFetch(scene_tex, q2, 0).rgb));
+    float mine[16];
+    mine[0] = sky ? 1.0 : 0.0;
+    mine[1] = sky ? lum(c) : 0.0;
+    mine[2] = sky ? sat(c) : 0.0;
+    mine[3] = sky ? c.r : 0.0;
+    mine[4] = sky ? c.g : 0.0;
+    mine[5] = sky ? c.b : 0.0;
+    mine[6] = sky && vis >= 0.0 ? vis : 0.0;
+    mine[7] = !sky && vis >= 0.0 ? vis : 0.0;
+    mine[8] = far ? 1.0 : 0.0;
+    mine[9] = far ? lum(c) : 0.0;
+    mine[10] = far ? sat(c) : 0.0;
+    mine[11] = !sky ? lum(c) : 0.0;
+    mine[12] = !sky ? sat(c) : 0.0;
+    mine[13] = contrast;
+    mine[14] = 0.0;
+    mine[15] = 1.0;
+    if (tid == 0u && mod(pc.size.z, 4.0) >= 2.0) {
+        float covered = 0.0;
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+        mine[14] = covered / 16.0 * 512.0;   // scaled like the sums; divided back by the sample count
+    }
+    for (int i = 0; i < 16; i++) atomicAdd(acc[i], uint(max(mine[i], 0.0) * 1024.0 + 0.5));
+    barrier();
+    if (tid == 0u) {
+        float a[16];
+        for (int i = 0; i < 16; i++) a[i] = float(acc[i]) / 1024.0;
+        float n = max(a[15], 1.0);
+        float sky_n = max(a[0], 1.0), far_n = max(a[8], 1.0), gnd_n = max(n - a[0], 1.0);
+        stats.v[0] = a[0] / n;
+        stats.v[1] = a[1] / sky_n;
+        stats.v[2] = a[2] / sky_n;
+        stats.v[3] = a[3] / sky_n;
+        stats.v[4] = a[4] / sky_n;
+        stats.v[5] = a[5] / sky_n;
+        stats.v[6] = a[6] / sky_n;
+        stats.v[7] = a[7] / gnd_n;
+        stats.v[8] = a[8] / n;
+        stats.v[9] = a[9] / far_n;
+        stats.v[10] = a[10] / far_n;
+        stats.v[11] = a[11] / gnd_n;
+        stats.v[12] = a[12] / gnd_n;
+        stats.v[13] = a[13] / n;
+        stats.v[14] = a[14] / n;
+        stats.v[15] = a[15];
+    }
+}

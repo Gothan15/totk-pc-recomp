@@ -28,6 +28,7 @@ layout(push_constant) uniform P {
     vec4 adj;       // brightness (added), contrast, saturation, gamma (exponent)
     int grade;      // 1: run the Awakened chain around the adjustments; 2: run the Natural Frio chain
     int stage;      // grade mode 2 only: 1 = Deband + Technicolor2 into the intermediate, 2 = the rest from it
+    vec4 grade2;    // exposure (stops, manual + auto), highlights (-1..1), shadows (-1..1), hue (radians)
 } pc;
 
 // SweetFX Technicolor2 (Strength and Brightness are the same in both presets that use it here).
@@ -186,9 +187,26 @@ void main() {
         c = sweetfx_tonemap(c, 0.132);
         c = lift_gamma_gain(c, vec3(0.978), vec3(0.982, 0.972, 0.978), vec3(0.992, 1.0, 1.0));
     }
+    // grade sliders (vk_color.c): exposure in stops first, then the four adjustments, then the tone sliders
+    if (pc.grade2.x != 0.0) c *= exp2(pc.grade2.x);
     c += pc.adj.x;
     c = (c - 0.5) * pc.adj.y + 0.5;
+    if (pc.grade2.y != 0.0 || pc.grade2.z != 0.0) {
+        float l = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        c += vec3(0.25 * pc.grade2.y * l * l + 0.25 * pc.grade2.z * (1.0 - l) * (1.0 - l));
+    }
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, pc.adj.z);
+    if (pc.grade2.w != 0.0) {
+        // hue rotation in YIQ space, luma kept
+        float cs = cos(pc.grade2.w), sn = sin(pc.grade2.w);
+        vec3 yiq = vec3(dot(c, vec3(0.299, 0.587, 0.114)),
+                        dot(c, vec3(0.596, -0.274, -0.322)),
+                        dot(c, vec3(0.211, -0.523, 0.312)));
+        vec2 iq = mat2(cs, -sn, sn, cs) * yiq.yz;
+        c = vec3(yiq.x + 0.956 * iq.x + 0.619 * iq.y,
+                 yiq.x - 0.272 * iq.x - 0.647 * iq.y,
+                 yiq.x - 1.106 * iq.x + 1.703 * iq.y);
+    }
     c = max(c, vec3(0.0));
     if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
     if (pc.grade == 1) {

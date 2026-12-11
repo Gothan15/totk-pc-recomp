@@ -1,0 +1,37 @@
+#version 450
+// Contrast-adaptive sharpening (CAS) after the colour grade (runtime/vk_color.c): AMD's algorithm in its
+// single-pass form, sharpening scaled down where the local contrast is already high, so edges crisp without
+// halos on flat areas. Runs on the graded picture (RGBA16F, crop size) into a second image of the same size;
+// strength 0 records nothing on the host side, so the picture is untouched then.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, rgba16f) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    ivec2 size;     // the size of src and dst
+    float sharp;    // 0..1, the menu's percent over 100
+    float pad;
+} pc;
+
+vec3 fetch(ivec2 p) { return texelFetch(src, clamp(p, ivec2(0), pc.size - 1), 0).rgb; }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, pc.size))) return;
+    // the 3x3 neighbourhood, named as in AMD's reference (a b c / d e f / g h i)
+    vec3 a = fetch(p + ivec2(-1, -1)), b = fetch(p + ivec2(0, -1)), c = fetch(p + ivec2(1, -1));
+    vec3 d = fetch(p + ivec2(-1, 0)), e = fetch(p), f = fetch(p + ivec2(1, 0));
+    vec3 g = fetch(p + ivec2(-1, 1)), h = fetch(p + ivec2(0, 1)), i = fetch(p + ivec2(1, 1));
+    // soft min/max of the cross and the corners, per channel
+    vec3 mn = min(min(min(d, e), min(f, b)), h);
+    vec3 mn2 = min(mn, min(min(a, c), min(g, i)));
+    mn += mn2;
+    vec3 mx = max(max(max(d, e), max(f, b)), h);
+    vec3 mx2 = max(mx, max(max(a, c), max(g, i)));
+    mx += mx2;
+    // the sharpening amount from the local contrast; peak -0.125..-0.2 by strength, as in the reference
+    vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-5)), 0.0, 1.0));
+    float peak = -1.0 / mix(8.0, 5.0, pc.sharp);
+    vec3 w = amp * peak;
+    vec3 outc = ((b + d + f + h) * w + e) / (1.0 + 4.0 * w);
+    imageStore(dst, p, vec4(clamp(outc, 0.0, 1.0), 1.0));
+}

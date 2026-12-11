@@ -1,0 +1,35 @@
+#version 450
+// Ambient particles (runtime/vk_particles.c), the blend: the half-resolution accumulation of
+// ambient_particles.comp, bilinearly upsampled and laid over the lit scene colour as premultiplied colour and
+// coverage, so a firefly adds its glow and a leaf covers what is behind it. With SCENE_DST the scene colour
+// has storage usage and the blend happens in place; without it, the result goes into a work image the record
+// blits back. Coverage is capped below one: a stack of particles never quite replaces the scene.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SCENE_DST
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;   // the lit scene colour, blended in place
+#else
+layout(binding = 0) uniform sampler2D scene;                 // the lit scene colour
+layout(binding = 2, rgba16f) uniform writeonly image2D outc; // the work image, blitted back into the scene
+#endif
+layout(binding = 1) uniform sampler2D accum;   // half resolution, premultiplied
+
+layout(push_constant) uniform Params {
+    vec4 size;   // the scene's size (xy), the accumulation image's size (zw)
+} pc;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    vec2 uv = (vec2(px) + 0.5) / pc.size.xy;
+    vec2 auv = uv * (pc.size.xy * 0.5) / pc.size.zw;
+    vec4 p = texture(accum, auv);
+    float cover = min(p.a, 0.92);
+#ifdef SCENE_DST
+    vec3 c = imageLoad(scene, px).rgb;
+    imageStore(scene, px, vec4(c * (1.0 - cover) + p.rgb, 1.0));
+#else
+    vec3 c = texelFetch(scene, px, 0).rgb;
+    imageStore(outc, px, vec4(c * (1.0 - cover) + p.rgb, 1.0));
+#endif
+}

@@ -1,0 +1,117 @@
+#version 450
+// Probe update for the approximate global illumination (runtime/vk_gi.c). One invocation per probe of a
+// world-space grid snapped around the camera; a rotating slice of the grid updates each frame, so the cost is
+// amortised and the rest keep their history. Each updated probe casts a small set of screen-space rays: the ray
+// is marched in world space, projected back to the screen at growing distances, and the first step that lands
+// behind the scene depth is a hit whose lit colour (scaled by the game's sun visibility there) is the bounce
+// that surface sends back. A ray that leaves the screen or reaches the far plane gathers sky. This is not ray
+// tracing: only what the camera sees can bounce, thin geometry can be stepped over, and surfaces behind the
+// camera contribute nothing until they have been on screen. The probe stores the mean irradiance, a confidence
+// (how much of its history is current) and, in the second image, the dominant bounce direction and the mean
+// hit distance, which the apply pass uses to keep light from leaking through walls.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(binding = 0) uniform sampler2D scene;      // the lit scene colour, linear HDR
+layout(binding = 1) uniform sampler2D lin_depth;  // the game's linear depth: (z - near) / (far - near)
+layout(binding = 2) uniform sampler2D sun_vis;    // half-resolution lighting: alpha is sun visibility
+layout(binding = 3, rgba16f) uniform image3D irr; // probe irradiance (rgb) and confidence (a)
+layout(binding = 4, rgba16f) uniform image3D dir; // dominant bounce direction (xyz) and mean hit distance (w)
+
+layout(push_constant) uniform Params {
+    vec4 proj;    // projection x scale, y scale, far plane, near plane (0: depth is z / far)
+    vec4 size;    // scene width, height, probe cell size in metres, temporal blend of a fresh sample
+    vec4 axis_x;  // inverse-view X axis (xyz), camera world x (w)
+    vec4 axis_z;  // inverse-view Z axis (xyz), camera world y (w)
+    vec4 axis_up; // inverse-view Y axis (xyz), camera world z (w)
+    vec4 origin;  // grid origin cell (xyz, world cells), slice updated this frame (w)
+    vec4 prev;    // previous frame's origin cell (xyz), ray count (w)
+    vec4 dims;    // grid dimensions (xyz), slice count (w)
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+
+vec3 camera() { return vec3(pc.axis_x.w, pc.axis_z.w, pc.axis_up.w); }
+
+// World offset to view space: the axes are the columns of the inverse view rotation, so the transpose applies.
+vec3 to_view(vec3 off) {
+    return vec3(dot(pc.axis_x.xyz, off), dot(pc.axis_up.xyz, off), dot(pc.axis_z.xyz, off));
+}
+
+vec2 to_uv(vec3 view) {
+    float z = -view.z;
+    return vec2(0.5 + 0.5 * view.x * pc.proj.x / z, 0.5 - 0.5 * view.y * pc.proj.y / z);
+}
+
+void main() {
+    ivec3 probe = ivec3(gl_GlobalInvocationID.xyz);
+    ivec3 dims = ivec3(pc.dims.xyz);
+    if (any(greaterThanEqual(probe, dims))) return;
+    int slices = int(pc.dims.w);
+    if (probe.x % slices != int(pc.origin.w)) return;   // another frame's slice: history stands
+
+    // The world cell this texel serves now (the grid is toroidal: texels wrap as the origin moves) and
+    // whether it served the same cell last frame; a moved probe starts fresh instead of smearing old light.
+    ivec3 cell = ivec3(pc.origin.xyz) + ivec3(mod(vec3(probe - ivec3(pc.origin.xyz)), vec3(dims)));
+    bool same_cell = all(equal(ivec3(mod(vec3(cell - ivec3(pc.prev.xyz)), vec3(dims))), ivec3(0))) &&
+                     all(lessThan(abs(cell - ivec3(pc.prev.xyz)), dims));
+    vec3 centre = (vec3(cell) + 0.5) * pc.size.z;
+
+    int rays = int(pc.prev.w);
+    vec3 sum = vec3(0.0), dom = vec3(0.0);
+    float wsum = 0.0, dist_sum = 0.0;
+    float golden = 2.39996323;
+    for (int i = 0; i < rays; i++) {
+        // Fibonacci sphere, biased upward: most bounce a surface receives comes from the hemisphere above it,
+        // and the ground's own colour is gathered by the downward rays that remain.
+        float y = 1.0 - (float(i) + 0.5) / float(rays) * 1.6;   // y in [-0.6, 1]
+        float r = sqrt(max(0.0, 1.0 - y * y));
+        float a = golden * float(i) + float(probe.x * 7 + probe.y * 13 + probe.z * 29);
+        vec3 d = vec3(cos(a) * r, y, sin(a) * r);
+        float w = 0.35 + 0.65 * max(d.y, 0.0);
+        vec3 hit = vec3(0.0);
+        float hit_dist = 32.0;
+        bool found = false;
+        float t = 0.75;
+        for (int s = 0; s < 9; s++, t *= 1.55) {
+            vec3 view = to_view(centre + d * t - camera());
+            if (view.z >= -0.1) break;
+            vec2 uv = to_uv(view);
+            if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
+            float sz = metres(texelFetch(lin_depth, ivec2(uv * pc.size.xy), 0).x);
+            if (sz >= pc.proj.z * 0.999) {   // open sky at this pixel: the ray gathers it and stops
+                hit = texture(scene, uv).rgb;
+                hit_dist = 32.0;
+                found = true;
+                break;
+            }
+            float delta = -view.z - sz;
+            if (delta > 0.05 && delta < 1.5 + t * 0.35) {
+                float vis = texture(sun_vis, uv).a;
+                hit = texture(scene, uv).rgb * (0.30 + 0.70 * vis);
+                hit_dist = t;
+                found = true;
+                break;
+            }
+        }
+        if (!found) hit = vec3(0.05, 0.07, 0.10);   // off-screen: a dim ambient guess, never black
+        // Soft-clip bright hits so the sun disc or a specular glint cannot blow a probe out for seconds.
+        hit = hit / (1.0 + hit * 0.35);
+        sum += hit * w;
+        dom += d * w * dot(hit, vec3(0.333));
+        dist_sum += hit_dist * w;
+        wsum += w;
+    }
+    vec3 fresh = sum / max(wsum, 1e-4);
+    vec3 fresh_dir = length(dom) > 1e-5 ? normalize(dom) : vec3(0.0, 1.0, 0.0);
+    float fresh_dist = dist_sum / max(wsum, 1e-4);
+
+    vec4 old = imageLoad(irr, probe);
+    vec4 old_dir = imageLoad(dir, probe);
+    float alpha = same_cell ? pc.size.w : 1.0;
+    vec3 value = mix(old.rgb, fresh, alpha);
+    float conf = same_cell ? min(1.0, old.a + alpha) : alpha;
+    vec3 direction = normalize(mix(old_dir.xyz, fresh_dir, alpha) + vec3(0.0, 1e-4, 0.0));
+    float mean_dist = mix(old_dir.w, fresh_dist, alpha);
+    imageStore(irr, probe, vec4(value, conf));
+    imageStore(dir, probe, vec4(direction, mean_dist));
+}

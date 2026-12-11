@@ -925,6 +925,53 @@ static void rows_color(void) {
     moved |= opt_slider("TOTK_COLOR_SATURATION", UI_MENU_COLOR_SATURATION, 50, 200, UI_MENU_COLOR_SATURATION_DESC, 5,
                         "%.0f %%");
     moved |= opt_slider("TOTK_COLOR_GAMMA", UI_MENU_COLOR_GAMMA, 0.8f, 1.2f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
+    moved |= opt_slider("TOTK_COLOR_EXPOSURE", UI_MENU_COLOR_EXPOSURE, -200, 200, UI_MENU_COLOR_EXPOSURE_DESC, 5,
+                        "%+.0f");
+    moved |= opt_slider("TOTK_COLOR_HIGHLIGHTS", UI_MENU_COLOR_HIGHLIGHTS, -100, 100, UI_MENU_COLOR_HIGHLIGHTS_DESC,
+                        5, "%+.0f");
+    moved |= opt_slider("TOTK_COLOR_SHADOWS", UI_MENU_COLOR_SHADOWS, -100, 100, UI_MENU_COLOR_SHADOWS_DESC, 5,
+                        "%+.0f");
+    moved |= opt_slider("TOTK_COLOR_HUE", UI_MENU_COLOR_HUE, -30, 30, UI_MENU_COLOR_HUE_DESC, 1, "%+.0f\u00b0");
+    moved |= opt_slider("TOTK_COLOR_CAS", UI_MENU_COLOR_CAS, 0, 100, UI_MENU_COLOR_CAS_DESC, 5, "%.0f %%");
+    opt_toggle("TOTK_COLOR_AUTO_EXPOSURE", UI_MENU_COLOR_AUTO_EXP, UI_MENU_COLOR_AUTO_EXP_DESC);
+    if (cfg_bool("TOTK_COLOR_AUTO_EXPOSURE")) {
+        opt_slider("TOTK_COLOR_AUTO_EXPOSURE_SPEED", UI_MENU_COLOR_AUTO_SPEED, 1, 100, UI_MENU_COLOR_AUTO_SPEED_DESC,
+                   5, "%.0f");
+        opt_slider("TOTK_COLOR_AUTO_EXPOSURE_COMP", UI_MENU_COLOR_AUTO_COMP, -100, 100, UI_MENU_COLOR_AUTO_COMP_DESC,
+                   5, "%+.0f");
+    }
+    // three saved grades in totk.ini: the profile and every value above, comma-separated in this order
+    static const char *const slot_keys[] = {"TOTK_COLOR_GRADE_SLOT1", "TOTK_COLOR_GRADE_SLOT2",
+                                            "TOTK_COLOR_GRADE_SLOT3"};
+    static const char *const grade_keys[] = {
+        "TOTK_COLOR_PRESET",   "TOTK_COLOR_BRIGHTNESS", "TOTK_COLOR_CONTRAST", "TOTK_COLOR_SATURATION",
+        "TOTK_COLOR_GAMMA",    "TOTK_COLOR_EXPOSURE",   "TOTK_COLOR_HIGHLIGHTS", "TOTK_COLOR_SHADOWS",
+        "TOTK_COLOR_HUE",      "TOTK_COLOR_CAS",        "TOTK_COLOR_AUTO_EXPOSURE",
+        "TOTK_COLOR_AUTO_EXPOSURE_SPEED", "TOTK_COLOR_AUTO_EXPOSURE_COMP"};
+    static const char *const slot_vals[] = {"1", "2", "3"};
+    static const char *const slot_names[] = {"1", "2", "3"};
+    opt_choice_list("TOTK_COLOR_GRADE_SLOT", UI_MENU_COLOR_SLOT, slot_vals, slot_names, 3, UI_MENU_COLOR_SLOT_DESC);
+    int slot = atoi(cfg_value("TOTK_COLOR_GRADE_SLOT")) - 1;
+    if (slot < 0 || slot > 2) slot = 0;
+    if (opt_button("##color_slot_save", UI_MENU_COLOR_SLOT_SAVE, UI_MENU_COLOR_SLOT_SAVE_DESC)) {
+        char buf[512];
+        int n = 0;
+        for (const char *k : grade_keys)
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "%s%s", n ? "," : "", cfg_value(k));
+        cfg_set(slot_keys[slot], buf);
+        cfg_save();
+    }
+    if (opt_button("##color_slot_load", UI_MENU_COLOR_SLOT_LOAD, UI_MENU_COLOR_SLOT_LOAD_DESC)) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "%s", cfg_value(slot_keys[slot]));
+        char *save = nullptr, *tok = strtok_r(buf, ",", &save);
+        for (const char *k : grade_keys) {
+            if (!tok) break;
+            cfg_set(k, tok);
+            tok = strtok_r(nullptr, ",", &save);
+        }
+        cfg_save();
+    }
     if (moved && strcmp(cfg_value("TOTK_COLOR_PRESET"), "custom")) {
         cfg_set("TOTK_COLOR_PRESET", "custom");
         cfg_save();
@@ -1004,6 +1051,8 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
     static const UiTextId vol_fog[] = {UI_MENU_VOL_FOG_VANILLA, UI_MENU_VOL_FOG_LIGHT, UI_MENU_VOL_FOG_STRONG};
     opt_choice("TOTK_VOL_FOG", UI_MENU_VOL_FOG, vol_fog, 3, UI_MENU_VOL_FOG_DESC);
+    static const UiTextId gi[] = {UI_MENU_OFF, UI_MENU_GI_LIGHT, UI_MENU_GI_STRONG};
+    opt_choice("TOTK_GLOBAL_ILLUMINATION", UI_MENU_GI, gi, 3, UI_MENU_GI_DESC);
     row_grass_range();
     row_grass_blade_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
@@ -1017,6 +1066,16 @@ static void tab_screen(float scale) {
     static const UiTextId surf_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_SURFACE_REFLECTIONS_SOFT,
                                          UI_MENU_SURFACE_REFLECTIONS_SHARP};
     opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
+    static const UiTextId wet_surfaces[] = {UI_MENU_OFF, UI_MENU_WET_SURFACES_NATURAL, UI_MENU_WET_SURFACES_STRONG};
+    opt_choice("TOTK_WET_SURFACES", UI_MENU_WET_SURFACES, wet_surfaces, 3, UI_MENU_WET_SURFACES_DESC);
+    opt_group(UI_MENU_AMBIENT_GROUP);
+    static const UiTextId ambient[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
+    opt_choice("TOTK_AMBIENT_PARTICLES", UI_MENU_AMBIENT_PARTICLES, ambient, 3, UI_MENU_AMBIENT_PARTICLES_DESC);
+    static const UiTextId ambient_weather[] = {UI_MENU_AMBIENT_WEATHER_AUTO, UI_MENU_AMBIENT_WEATHER_RAIN,
+                                               UI_MENU_AMBIENT_WEATHER_SNOW, UI_MENU_AMBIENT_WEATHER_ASH,
+                                               UI_MENU_OFF};
+    opt_choice("TOTK_AMBIENT_WEATHER", UI_MENU_AMBIENT_WEATHER, ambient_weather, 5, UI_MENU_AMBIENT_WEATHER_DESC);
+    opt_slider("TOTK_AMBIENT_DENSITY", UI_MENU_AMBIENT_DENSITY, 0, 200, UI_MENU_AMBIENT_DENSITY_DESC, 10, "%.0f %%");
     static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA};
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 3, UI_MENU_AA_DESC);
     opt_toggle("TOTK_RESHADE_DEPTH", UI_MENU_RESHADE_DEPTH, UI_MENU_RESHADE_DEPTH_DESC);
