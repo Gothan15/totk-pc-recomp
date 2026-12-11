@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -116,14 +118,19 @@ jobs:
           $stamp = $now.ToString("yyyy-MM-dd-HHmm")
           "tag=${{ github.ref_name }}-$stamp" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      # La tarjeta sale de esta corrida (rama, commit, cambios, assets),
+      # no de una plantilla copiada: tools/notas_release.py.
+      - name: Generate the release card
+        shell: pwsh
+        run: python tools/notas_release.py --rama "${{ github.ref_name }}" --tag "${{ steps.tagstamp.outputs.tag }}" --commit "${{ github.sha }}" --assets build/release --salida build/release/notas-release.md
       # generate_release_notes: la tarjeta de la Release lista los PR fusionados desde la anterior.
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tagstamp.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: TotK-Setup — ${{ steps.tagstamp.outputs.tag }}
-          body: Paquete TotK-Setup compilado desde la rama main, sobre la base del port 0.5.1, con el perfil de color Awakened nativo en el pase de presentacion. Se instala como siempre, con tu propia copia del juego; el ejecutable se compila en tu PC durante la instalacion. El zip completo trae todo; los zips por componente y manifiesto.json son para la autoactualizacion.
-          generate_release_notes: true
+          body_path: build/release/notas-release.md
           files: |
             build/release/TotK-Setup-main-windows.zip
             build/release/TotK-Setup-codigo.zip
