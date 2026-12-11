@@ -548,6 +548,19 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                        C.depth.image == depth->image;
             C.scene = *scene, C.depth = *depth;
             C.water_class = waves ? aux_target(ex, 0) : (VkExecTarget){0};
+            // The reflections' classes and normal are this pass's targets 0 and 3, at the scene's size. They were
+            // taken from the half-resolution lighting pass below, whose target 3 is not RGBA8, so the reflections
+            // never found a normal and stayed off however they were set.
+            C.aux[0] = aux_target(ex, 0), C.aux[1] = aux_target(ex, 3);
+            if (ssr && !C.gbuf_logged) {   // once: what the reflections found, for a report from another GPU or update
+                C.gbuf_logged = 1;
+                int f[8] = {0};
+                for (uint32_t i = 0; i < ex->pass_ncolor && i < 8; i++) f[i] = (int)ex->color[i].format;
+                rt_log("vk: G-buffer %ux%u for the reflections: %u colour targets, formats %d %d %d %d %d %d %d %d; "
+                       "object classes (target 0) %s, normal (target 3) %s",
+                       ex->pass_w, ex->pass_h, ex->pass_ncolor, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7],
+                       C.aux[0].image ? "found" : "missing", C.aux[1].image ? "found" : "missing");
+            }
             if (!same) C.sun = (VkExecTarget){0};
             C.storage = (scene->img->usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
             return 0;
@@ -559,15 +572,6 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
         }
         if ((C.strength || vk_godrays_wanted()) && is_lighting(ex)) {
             C.sun = ex->color[0], C.sun_frame = frame_now();
-            C.aux[0] = aux_target(ex, 0), C.aux[1] = aux_target(ex, 3);
-            if (ssr && !C.gbuf_logged) {   // once: what the reflections found, for a report from another GPU or update
-                C.gbuf_logged = 1;
-                int f[6] = {0};
-                for (uint32_t i = 0; i < ex->pass_ncolor && i < 6; i++) f[i] = (int)ex->color[i].format;
-                rt_log("vk: G-buffer %ux%u for the reflections: %u colour targets, formats %d %d %d %d %d %d; object "
-                       "classes (target 0) %s, normal (target 3) %s", ex->pass_w, ex->pass_h, ex->pass_ncolor, f[0], f[1],
-                       f[2], f[3], f[4], f[5], C.aux[0].image ? "found" : "missing", C.aux[1].image ? "found" : "missing");
-            }
             return 0;
         }
         // A pass with several targets that is not the lighting pass is_lighting wants: remembered so the log line
