@@ -171,7 +171,7 @@ void tab_amiibo(float scale) {
 
     // ---- Left Pane: Explorer & List ----
     ImGui::BeginChild("##amiibo_explorer", ImVec2(left_w, content_h), true);
-    ImGui::TextColored(ImVec4(0.93f, 0.76f, 0.33f, 1.0f), "%s", menu_text(UI_MENU_AMIIBO_DIR));
+    ImGui::TextColored(ImVec4(0.608f, 0.678f, 0.753f, 1.0f), "%s", menu_text(UI_MENU_AMIIBO_DIR));
 
     ImGui::TextWrapped("%s", g_current_dir.c_str());
 
@@ -240,7 +240,7 @@ void tab_amiibo(float scale) {
 
     // ---- Right Pane: Controls & Status ----
     ImGui::BeginChild("##amiibo_controls", ImVec2(right_w, content_h), true);
-    ImGui::TextColored(ImVec4(0.93f, 0.76f, 0.33f, 1.0f), "%s", menu_text(UI_MENU_AMIIBO_READER));
+    ImGui::TextColored(ImVec4(0.608f, 0.678f, 0.753f, 1.0f), "%s", menu_text(UI_MENU_AMIIBO_READER));
     ImGui::Separator();
 
     AmiiboDeviceState state = amiibo_get_reader_state();

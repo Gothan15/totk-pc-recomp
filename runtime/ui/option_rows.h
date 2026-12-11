@@ -1,5 +1,5 @@
-// Settings pages in two panes (ui/option_rows.cpp): option rows on the left, the selected (controller) or hovered (mouse)
-// row's description on the right. Each row shows a setting of the cfg table (cfg.h) and changes it through cfg_set: A or
+// Settings pages (ui/option_rows.cpp): option rows filling the page, the selected (controller) or hovered (mouse)
+// row's description in the menu's bottom bar (opt_desc_shown). Each row shows a setting of the cfg table (cfg.h) and changes it through cfg_set: A or
 // a click steps it (toggle, next value), left and right step it. A row marks the default value, says "after restart" when
 // the setting is read at start, and is greyed out with a note when an environment variable fixes it.
 //
@@ -17,6 +17,18 @@ extern "C" {
 
 void opt_begin(const char *id, float scale);
 void opt_end(void);
+// The description the bottom bar shows after opt_end: the hovered row's, else the selected one's, else the last
+// shown, else the page's first row's. "" before any page.
+const char *opt_desc_shown(void);
+// The search box's filter (ui/menu.cpp): rows whose label does not contain it (case and accents ignored) are not
+// drawn, and group headings and notes hide while it is set. "" or NULL draws everything.
+void opt_set_filter(const char *filter);
+// How many of a page's rows (its opt_begin id) held a non-default value the last time it was drawn; -1 when the
+// page has not been drawn yet. The sidebar's modified counters (ui/menu.cpp).
+int opt_page_modified(const char *id);
+// The Herencia title and value fonts of the atlas (ui/menu.cpp fonts_up); NULL until the atlas is up.
+ImFont *menu_font_title(void);
+ImFont *menu_font_mono(void);
 // The height the next pages leave free under their panes (the menu's bottom row).
 void opt_reserve_bottom(float h);
 // The height opt_reserve_bottom keeps free, for a tab that lays out its own panes (ui/amiibo_page.cpp).
