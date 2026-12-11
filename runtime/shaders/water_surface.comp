@@ -4,7 +4,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D scene_tex;
 layout(binding = 1) uniform sampler2D lin_depth;
 layout(binding = 2) uniform sampler2D class_tex;
-layout(binding = 3, rgba16f) uniform writeonly image2D dst;
+#ifdef SCENE_DST
+layout(binding = 3, r11f_g11f_b10f) uniform writeonly image2D dst;   // the scene colour itself, written in place
+#else
+layout(binding = 3, rgba16f) uniform writeonly image2D dst;          // a work image, blitted back into the scene
+#endif
 layout(push_constant) uniform P {
     vec4 proj;
     vec4 size;

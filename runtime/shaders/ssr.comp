@@ -27,7 +27,11 @@ layout(binding = 0) uniform sampler2D scene_tex;    // the lit scene, a copy wit
 layout(binding = 1) uniform sampler2D lin_depth;    // the game's linear depth: view distance / far
 layout(binding = 2) uniform sampler2D class_tex;    // G-buffer target 0
 layout(binding = 3) uniform sampler2D normal_tex;   // G-buffer target 3
-layout(binding = 4, rgba16f) uniform writeonly image2D dst;
+#ifdef SCENE_DST
+layout(binding = 4, r11f_g11f_b10f) uniform writeonly image2D dst;   // the scene colour itself, written in place
+#else
+layout(binding = 4, rgba16f) uniform writeonly image2D dst;          // a work image, blitted back into the scene
+#endif
 layout(push_constant) uniform P {
     vec4 proj;    // projection x scale, y scale, far plane, near plane
     vec4 size;    // the scene's width and height; 1 / the copy's width and height
@@ -107,6 +111,10 @@ vec4 reflection(ivec2 q, vec2 fp) {
         float top = pc.blur.x > 0.0 ? max(gloss, pc.surf.z) : 1.0;
         fres = pc.surf.z + (top - pc.surf.z) * pow(1.0 - cosv, 5.0);
     }
+    // The mix weight can only shrink from here (the edge fade and the facing are at most 1): a reflection whose
+    // strongest possible weight is under one step of the scene's 10-bit blue cannot change the picture, so the
+    // ray is not marched at all. Looking down at water is the common case.
+    if (pc.ray.y != 2.0 && fres * (water ? pc.water.x : surf_w * pc.surf.x) < 1.0 / 255.0) return vec4(0.0);
     // the ray in screen space: cut before the near plane, then where it leaves the picture
     float len = pc.ray.w;
     if (r.z > 0.0) len = min(len, (-pc.proj.w * 1.5 - p.z) / r.z);
@@ -120,7 +128,11 @@ vec4 reflection(ivec2 q, vec2 fp) {
     if (dl.y > 0.0) tc = min(tc, (pc.size.y - s0.y) / dl.y);
     else if (dl.y < 0.0) tc = min(tc, -s0.y / dl.y);
     s1 = s0 + (s1 - s0) * max(tc, 0.0);
-    float steps = max(pc.ray.x, 1.0);
+    // Steps by the ray's length on the screen, about one per eight pixels and never more than pc.ray.x: a short
+    // ray marched at the full count samples the same texels again and again. A rough surface reads a blurred mip
+    // and its hit need not be exact, so it marches fewer still. The halvings after a hit keep the hit precise.
+    float steps = clamp(length(s1.xy - s0.xy) / 8.0, 8.0, max(pc.ray.x, 8.0));
+    if (!water) steps = max(8.0, steps * (1.0 - 0.5 * rough));
     float jit = fract(ign(fp) + pc.ray.z);
     bool hit = false;
     float t0 = 0.0, t1 = 0.0, prev_t = 0.0, prev_d = 1.0 / s0.z;
