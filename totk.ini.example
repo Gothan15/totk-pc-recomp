@@ -397,6 +397,14 @@
 # by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
 # fog is untouched. Changes while the game runs take effect at once.
 # god_rays = off
+# Ambient particles around the camera: fireflies at night, butterflies and drifting leaves by day, hidden
+# behind geometry and faded under rock. off, light (the default) or strong; ambient_density 0-200 thins or
+# thickens the field. ambient_weather adds reinforced rain, snow or ash and embers to the same field: auto
+# (the default) only adds snow high up, rain and ash are your word, off keeps the field to the day and night
+# kinds. Changes while the game runs take effect at once.
+# ambient_particles = light
+# ambient_density = 100
+# ambient_weather = auto
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

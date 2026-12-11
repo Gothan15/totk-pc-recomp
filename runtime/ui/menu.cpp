@@ -1015,6 +1015,14 @@ static void tab_screen(float scale) {
     static const UiTextId surf_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_SURFACE_REFLECTIONS_SOFT,
                                          UI_MENU_SURFACE_REFLECTIONS_SHARP};
     opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
+    opt_group(UI_MENU_AMBIENT_GROUP);
+    static const UiTextId ambient[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
+    opt_choice("TOTK_AMBIENT_PARTICLES", UI_MENU_AMBIENT_PARTICLES, ambient, 3, UI_MENU_AMBIENT_PARTICLES_DESC);
+    static const UiTextId ambient_weather[] = {UI_MENU_AMBIENT_WEATHER_AUTO, UI_MENU_AMBIENT_WEATHER_RAIN,
+                                               UI_MENU_AMBIENT_WEATHER_SNOW, UI_MENU_AMBIENT_WEATHER_ASH,
+                                               UI_MENU_OFF};
+    opt_choice("TOTK_AMBIENT_WEATHER", UI_MENU_AMBIENT_WEATHER, ambient_weather, 5, UI_MENU_AMBIENT_WEATHER_DESC);
+    opt_slider("TOTK_AMBIENT_DENSITY", UI_MENU_AMBIENT_DENSITY, 0, 200, UI_MENU_AMBIENT_DENSITY_DESC, 10, "%.0f %%");
     static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA};
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 3, UI_MENU_AA_DESC);
     opt_toggle("TOTK_RESHADE_DEPTH", UI_MENU_RESHADE_DEPTH, UI_MENU_RESHADE_DEPTH_DESC);
