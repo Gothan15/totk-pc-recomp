@@ -702,6 +702,48 @@ class LiftRunTest(unittest.TestCase):
         self.assertFalse(steps.plugins_status(self.ctx).is_file())
         self.assertIn('warn.plugins_skipped', self.ctx.reporter.out.getvalue())
 
+    def test_plugin_service_result_reused(self):
+        # the same install again: the service stage's result is in build-cache, so no service lift, no compile
+        # of it and no init runs; the final lift still gets the plugin and its patch sets
+        plugin = self.plugin_setup('plugin')
+        steps.Lift().run(self.ctx)
+        self.calls.clear()
+        steps.Lift().run(self.ctx)
+        self.assertEqual([c[0] for c in self.calls],
+                         ['exefs_patches.py', 'gen.py', 'exefs_patches.py --folded'])
+        last = self.calls[1][1]
+        self.assertEqual(last[last.index('--plugins') + 1], str(plugin))
+        self.assertEqual(last[last.index('--patches') + 1], str(self.ctx.temp / 'patches-plugins.txt'))
+        self.assertTrue(steps.plugins_status(self.ctx).is_file())
+
+    def test_plugin_service_seeded_with_last_entries(self):
+        # the service result no longer holds (its key changed) but the game and the plugins are the same: the
+        # service lift starts from the last result's entry lines, so its function starts match the final lift's
+        self.plugin_setup('plugin')
+        steps.Lift().run(self.ctx)
+        cache = steps.plugin_service_cache(self.ctx)
+        with open(cache / 'patches-plugins.txt', 'a', encoding='utf-8') as f:
+            f.write('entry main abc\n')
+        keys = (cache / 'key.txt').read_text().split()
+        (cache / 'key.txt').write_text('changed\n' + keys[1] + '\n')
+        self.calls.clear()
+        steps.Lift().run(self.ctx)
+        self.assertIn('exefs_plugins.py', [c[0] for c in self.calls])
+        first = self.calls[1][1]
+        seeded = Path(first[first.index('--patches') + 1]).read_text()
+        self.assertIn('entry main abc', seeded)
+
+    def test_stale_plugin_skips_the_service_cache(self):
+        # the game found a plugin whose start differed: the cached record is out of date, the stage runs again
+        self.plugin_setup('plugin')
+        steps.Lift().run(self.ctx)
+        stale = self.dest / 'build-cache' / 'plugins.stale'
+        stale.write_text('A89F6A7C\t74492AD5\tits init wrote 1 words the build did not record\n')
+        self.calls.clear()
+        steps.Lift().run(self.ctx)
+        self.assertIn('exefs_plugins.py', [c[0] for c in self.calls])
+        self.assertFalse(stale.is_file())
+
 
 class CompileKeyTest(unittest.TestCase):
     """The compile key follows the release string: the exe carries the port version of the release that built it."""

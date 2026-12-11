@@ -149,6 +149,17 @@ whole lift) and the compile of the chunks that hold its sites, not a full compil
 cheat set added or removed before others in the patch file moves their set indices, so the chunks of their sites are
 lifted too. A change to `recomp/*.py` lifts everything.
 
+Mod plugins add a service stage before the lift: a provisional exe runs each plugin's init to record its hooks
+(`tools/exefs_plugins.py`), and the lift then builds with those patch sets. Its result is kept in
+`build-cache/plugin-service/` under a fingerprint of what it depends on (the game's ExeFS modules, the patch sets
+in force, the plugin files, the stage's tools, the lifter and the runtime files an init executes — not the whole
+runtime, so a menu or renderer release reuses it). While the fingerprint holds, the service lift, its compile and
+the init runs are skipped. When the stage does run and the game and plugins are unchanged, its lift is seeded with
+the last result's `entry` lines: they split main at the hook return addresses, and because a chunk's cache key
+covers every function start of its module, the final lift then reuses the service lift's chunks instead of lifting
+main whole a second time. A plugin the game found stale (`build-cache/plugins.stale`) always runs the stage again.
+Each lift pass logs its reused and regenerated chunk counts.
+
 `build-cache/rebuild.txt` holds the command that opens the setup window in its rebuild mode on the install folder
 (`installer/gui.py --rebuild <install folder>`, started through `python -c` so the release folder is on `sys.path`
 whatever the working folder), one argument per line. On Windows it names the build kit relative to the install folder

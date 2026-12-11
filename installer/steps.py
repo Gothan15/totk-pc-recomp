@@ -23,7 +23,8 @@ those. A change of the mods' code cheats then costs a few seconds of lift and th
 lift or compile.
 
 Install folder build-cache/: cheats.status (tools/cheats.py), exefs.status and exefs.data (tools/exefs_patches.py),
-plugins.status (tools/exefs_plugins.py; plugins.stale is the game's list of plugins whose start differed) and
+plugins.status (tools/exefs_plugins.py; plugins.stale is the game's list of plugins whose start differed),
+plugin-service/ (the plugin stage's last result, reused while its inputs hold: Lift.run) and
 rebuild.txt, the command that starts this setup in its rebuild mode on the install folder (installer/gui.py --rebuild),
 one argument per line, relative to the install folder for the build kit; totk.exe runs it at start when an enabled mod
 has code cheats the build lacks (runtime/cheats.c).
@@ -1249,6 +1250,7 @@ class Extract(Step):
 # ---- 4. lift
 
 EMITTED = re.compile(r'^emitted (\d+)/(\d+) chunks')
+REUSED = re.compile(r'^reusing (\d+) of (\d+) chunks')
 DISCOVERED = re.compile(r'^(\w+): \d+ functions \(.*discovery')
 
 
@@ -1305,6 +1307,46 @@ def plugin_files(ctx):
 def plugins_status(ctx):
     """The build's plugin status file (tools/exefs_plugins.py --status), which runtime/mods.c reads."""
     return ctx.dest / 'build-cache' / 'plugins.status'
+
+
+# The runtime files the plugin service run executes: the init itself (runtime/plugin_init.c) and the boot, loader,
+# dispatch, memory, host-filesystem and mods code it runs through. The rest of the runtime (renderer, menu) never
+# runs during an init, so a release that only changes those keeps the cached service result below.
+PLUGIN_SERVICE_RUNTIME = ('plugin_init.c', 'plugin_writes.h', 'boot.c', 'loader.c', 'dispatch.c', 'memory.c',
+                          'fs_host.c', 'main.c', 'mods.c')
+
+
+def plugin_service_cache(ctx):
+    """Where the plugin stage's last result is kept between installs: its patches-plugins.txt and plugins.status,
+    with the fingerprints they were made under in key.txt (the service key, then the seed key)."""
+    return ctx.dest / 'build-cache' / 'plugin-service'
+
+
+def plugin_service_key(ctx, patches, plugins):
+    """Fingerprint of everything the plugin service result depends on: the game's ExeFS modules the inits run
+    against, the patch sets in force when they run, the plugin files, the stage's tools, the lifter, this file
+    (which runs the stage) and the runtime files an init executes. While it holds, the recorded hooks are the ones
+    a fresh service run would record, so Lift.run skips the service lift, its compile and the init runs. The
+    runtime as a whole is deliberately not in it (runtime_key): a menu or renderer change does not change what an
+    init writes, and including it would throw the saving away on most fork updates. The game's own safety net
+    stays: a plugin whose start differs at play time lands in plugins.stale and forces the stage again."""
+    layout = ctx.layout
+    mods = ctx.dest / 'mods'
+    return fingerprint('plugin-service-1', TextFile(layout.expected(game_version(ctx))),
+                       *(ctx.dest / 'exefs' / name for name in ('main', 'sdk', 'subsdk0')),
+                       Path(patches), layout.tools / 'exefs_plugins.py', layout.tools / 'build_game.py',
+                       layout.recomp, Path(__file__),
+                       *(Path(layout.runtime) / name for name in PLUGIN_SERVICE_RUNTIME),
+                       *plugins, *(f.relative_to(mods).as_posix() for f in plugins))
+
+
+def plugin_seed_key(ctx, plugins):
+    """Fingerprint of the game and the plugin files alone: while it holds, the `entry` lines of the last service
+    result name the same main addresses, so the next service lift can start from them (Lift.run)."""
+    mods = ctx.dest / 'mods'
+    return fingerprint('plugin-seed-1', TextFile(ctx.layout.expected(game_version(ctx))),
+                       *(ctx.dest / 'exefs' / name for name in ('main', 'sdk', 'subsdk0')),
+                       *plugins, *(f.relative_to(mods).as_posix() for f in plugins))
 
 
 def plugins_stale(ctx):
@@ -1382,10 +1424,21 @@ class Lift(Step):
         (gen / STAMP).unlink(missing_ok=True)
         rep.progress('lift', 'discover', force=True)
 
-        def parse(line):
-            m = EMITTED.match(line)
-            if m:
-                rep.progress('lift', 'emit', int(m.group(1)), int(m.group(2)), 'chunks')
+        def parse_for(label):
+            # One log line per lift pass with its chunk reuse, so an install shows what the lift cache saved:
+            # with plugins there are two passes (service, then final) and the final one reusing ~0 chunks of main
+            # is the double-lift cost the plugin-service cache and the entry seeding below exist to remove.
+            def parse(line):
+                m = EMITTED.match(line)
+                if m:
+                    rep.progress('lift', 'emit', int(m.group(1)), int(m.group(2)), 'chunks')
+                m = REUSED.match(line)
+                if m:
+                    reused, total = int(m.group(1)), int(m.group(2))
+                    rep.log(f'lift {label}: reused {reused} of {total} chunks, regenerated {total - reused}')
+            return parse
+
+        parse = parse_for('final')
 
         # The code cheats of the mods' cheat files and the mods' ExeFS patch files become patch sets and data writes
         # (tools/cheats.py, tools/exefs_patches.py); their status files tell the runtime what the build has. Both are
@@ -1422,17 +1475,54 @@ class Lift(Step):
         # the hook sites change after), the plugin service run, and the plugins' patch sets for the lift below. A
         # refused plugin gets its reason in plugins.status; a failed stage costs the plugins, not the install.
         plugins = plugin_files(ctx)
+        stale = plugins_stale(ctx)
         drop([plugins_status(ctx), ctx.dest / 'build-cache' / 'plugins.stale'])
         lift_plugins = []
         if plugins:
             listed = ['--plugins', ','.join(str(f) for f in plugins)]
+            # The service stage's result is cached in build-cache/plugin-service: while its fingerprint holds
+            # (plugin_service_key), the recorded hooks are the ones a fresh run would record, so the service lift,
+            # its compile and the init runs are skipped and only the final lift runs. A stale record (the game
+            # found a plugin whose start differed) never reuses it. When the stage does run, it is seeded with the
+            # last result's `entry` lines while the game and the plugins are the same (plugin_seed_key): those
+            # lines split main at the hook return addresses, and a chunk's cache key covers every function start
+            # of its module, so without the seed the final lift's starts differ from the service lift's and no
+            # chunk of main is reused between the two passes. A seeded entry only splits a function, so the
+            # service exe stays correct even if a hook has moved.
+            cache = plugin_service_cache(ctx)
+            cached_patches, cached_status = cache / 'patches-plugins.txt', cache / 'plugins.status'
+            service_key = plugin_service_key(ctx, patches, plugins)
+            seed_key = plugin_seed_key(ctx, plugins)
+            keys = (cache / 'key.txt').read_text(encoding='utf-8').split() if (cache / 'key.txt').is_file() else []
+            if (not stale and keys[:1] == [service_key] and cached_patches.is_file() and cached_status.is_file()):
+                rep.log('lift: plugin service result reused from build-cache (inputs unchanged), '
+                        'skipping the service lift and the plugin init runs')
+                replace_file(cached_patches, ctx.temp / 'patches-plugins.txt')
+                (ctx.dest / 'build-cache').mkdir(parents=True, exist_ok=True)
+                replace_file(cached_status, plugins_status(ctx))
+                patches = ctx.temp / 'patches-plugins.txt'
+                if built_plugins(plugins_status(ctx), plugins, ctx.dest / 'mods'):
+                    lift_plugins = plugins
+                plugins = []
+        if plugins:
+            seed = []
+            if keys[1:2] == [seed_key] and cached_patches.is_file():
+                seed = [line for line in cached_patches.read_text(encoding='utf-8').splitlines()
+                        if line.startswith('entry ')]
+                if seed:
+                    rep.log(f'lift: service lift seeded with {len(seed)} entry line(s) from the last plugin '
+                            'service result, so the final lift reuses its chunks')
             # An init that calls into main where the lift has no function start crashes its service run; the tool
             # names those addresses (--entries-out), and one more lift with them as `entry` lines lets the init go on
             # (Zonai Fieldworks calls the second word of a 1.4.3 function). Each round adds what the last one found.
             lift_patches, found = patches, []
+            if seed:
+                lift_patches = ctx.temp / 'patches-entries.txt'
+                lift_patches.write_text(Path(patches).read_text(encoding='utf-8') + '\n' + '\n'.join(seed) + '\n',
+                                        encoding='utf-8')
             for _ in range(PLUGIN_ENTRY_ROUNDS):
                 code, log = run_tool(ctx, 'lift', layout.recomp / 'gen.py', args + ['--patches', lift_patches] + listed,
-                                     parse)
+                                     parse_for('service'))
                 if not code:
                     code, log = run_tool(ctx, 'lift', layout.tools / 'build_game.py', build_args(ctx, gen))
                 if not code:
@@ -1452,18 +1542,26 @@ class Lift(Step):
                 if code:
                     break
                 new = [line for line in (entries_file.read_text(encoding='utf-8').splitlines()
-                                         if entries_file.is_file() else []) if line and line not in found]
+                                         if entries_file.is_file() else [])
+                       if line and line not in found and line not in seed]
                 if not new:
                     break
                 found += new
                 lift_patches = ctx.temp / 'patches-entries.txt'
-                lift_patches.write_text(Path(patches).read_text(encoding='utf-8') + '\n' + '\n'.join(found) + '\n',
-                                        encoding='utf-8')
+                lift_patches.write_text(Path(patches).read_text(encoding='utf-8') + '\n'
+                                        + '\n'.join(seed + found) + '\n', encoding='utf-8')
             if code:
                 drop([plugins_status(ctx)])
                 skipped['warn.plugins_skipped'] = log
             else:
                 patches = ctx.temp / 'patches-plugins.txt'
+                # Keep the result for the next install (the cache above): the key goes in last, so a cancelled
+                # copy never leaves a key blessing half-written files.
+                if patches.is_file() and plugins_status(ctx).is_file():
+                    cache.mkdir(parents=True, exist_ok=True)
+                    replace_file(patches, cached_patches)
+                    replace_file(plugins_status(ctx), cached_status)
+                    (cache / 'key.txt').write_text(service_key + '\n' + seed_key + '\n', encoding='utf-8')
                 # With one plugin built, the layout keeps every plugin of the service runs: the records hold addresses
                 # of that layout. A refused plugin stays loaded at play, its init never runs (no patch set).
                 if built_plugins(plugins_status(ctx), plugins, ctx.dest / 'mods'):
