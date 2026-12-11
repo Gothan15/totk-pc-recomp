@@ -535,7 +535,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int particles = vk_particles_wanted();
     int clima = vk_clima_wanted();
     int dof = vk_dof_wanted();
-    if (!waves && !ssr && !fog && !wet && !particles && !clima && !dof && !vk_godrays_wanted() && !vk_gi_wanted() &&
+    int grass_far = vk_grass_far_wanted();
+    if (!waves && !ssr && !fog && !wet && !particles && !clima && !dof && !grass_far && !vk_godrays_wanted() && !vk_gi_wanted() &&
         !vk_reshade_depth_on() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
@@ -627,7 +628,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
     if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !waves && !ssr && !fog && !wet && !particles &&
-        !clima && !dof && !vk_godrays_wanted() && !vk_gi_wanted())
+        !clima && !dof && !grass_far && !vk_godrays_wanted() && !vk_gi_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -644,7 +645,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
                             0, 0, ao_strength * fx_fade, ex->ao.radius}, .fx_fade = fx_fade};
-    if (waves || fog || vk_gi_wanted() || wet || particles || clima) {
+    if (waves || fog || vk_gi_wanted() || wet || particles || clima || grass_far) {
         // Rows 0..2 are the same rigid view transform vk_fg_camera reads. Snapshot its
         // inverse here: a replay worker must not reconstruct waves (or fog heights) from a later camera.
         for (int i = 0; i < 3; i++) {
@@ -763,6 +764,7 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
         vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
         vk_wet_exec(ex, j);   // the wet ground over the reflections, so puddles mirror the composed scene
+        vk_grass_far_exec(ex, j);   // the far-grass carpet beyond the blade rings, over the composed ground
     }
     vk_gi_exec(ex, j);    // the bounce gathers the lit scene and lands before the shafts
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed

@@ -223,6 +223,10 @@ void vk_gi_release(void);        // before the device goes away
 void vk_wet_frame(void);
 int vk_wet_wanted(void);
 void vk_wet_release(void);       // before the device goes away
+// vk_grass_far.c: far-grass carpet beyond the blade rings (TOTK_GRASS_FAR).
+void vk_grass_far_frame(void);
+int vk_grass_far_wanted(void);
+void vk_grass_far_release(void); // before the device goes away
 // vk_particles.c: ambient particles (TOTK_AMBIENT_PARTICLES), recorded from vk_contact_exec after the god rays.
 // vk_particles_frame reads the settings at each present; vk_particles_wanted: on, with density, and runnable.
 void vk_particles_frame(void);

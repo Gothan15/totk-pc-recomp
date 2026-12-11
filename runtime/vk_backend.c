@@ -383,6 +383,7 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     vk_fog_frame();
     vk_gi_frame();
     vk_wet_frame();
+    vk_grass_far_frame();
     vk_particles_frame();
     vk_dof_frame();
     vk_clima_frame();

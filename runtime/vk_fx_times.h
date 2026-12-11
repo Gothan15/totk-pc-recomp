@@ -21,6 +21,7 @@ enum {
     VK_FX_COLOR_REAL,
     VK_FX_COLOR_GENERATED,
     VK_FX_DOF,
+    VK_FX_GRASS_FAR,
     VK_FX_N
 };
 
