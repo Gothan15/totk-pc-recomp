@@ -1066,6 +1066,8 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_GLOBAL_ILLUMINATION", UI_MENU_GI, gi, 3, UI_MENU_GI_DESC);
     row_grass_range();
     row_grass_blade_range();
+    static const UiTextId grass_far[] = {UI_MENU_OFF, UI_MENU_GRASS_FAR_CARPET, UI_MENU_GRASS_FAR_DEEP};
+    opt_choice("TOTK_GRASS_FAR", UI_MENU_GRASS_FAR, grass_far, 3, UI_MENU_GRASS_FAR_DESC);
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
     static const UiTextId water_surface[] = {UI_MENU_OFF, UI_MENU_WATER_SURFACE_NATURAL,
@@ -1876,7 +1878,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     }
 
     // the heights the page leaves free: the description bar and the bottom row
-    float desc_h = fs * 4.9f, foot_h = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
+    float desc_h = fs * 5.6f, foot_h = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
     opt_reserve_bottom(desc_h + foot_h + st.ItemSpacing.y);
 
     float side_w = 248 * scale, body_y = ImGui::GetCursorPosY();
@@ -1958,35 +1960,68 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
                 ImVec2(win.x + ImGui::GetWindowWidth() - st.WindowPadding.x, win.y + desc_y - st.ItemSpacing.y * 0.5f),
                 IM_COL32(36, 43, 53, 255), 1.0f);
     // the description drawn line by line: airier leading than ImGui's text, a gap between paragraphs, and the
-    // impact note each description ends with ("Performance: ..." / "Rendimiento: ...") in steel
+    // impact note each description ends with ("Performance: ..." / "Rendimiento: ...") in steel. A description
+    // taller than the bar scrolls with the mouse wheel over the bar (a thumb at the right says there is more),
+    // so its end and the impact note are always reachable; a new description starts back at the top.
     {
         ImFont *font = ImGui::GetFont();
-        float wrap_w = ImGui::GetWindowWidth() - st.WindowPadding.x * 2, lead = fs * 1.38f;
-        float x = win.x + st.WindowPadding.x, y = win.y + desc_y;
-        ImVec4 clip(x, y, x + wrap_w, y + desc_h);
-        const char *t = opt_desc_shown();
-        while (*t && y < clip.w) {
-            const char *para_end = strchr(t, '\n');
-            if (!para_end) para_end = t + strlen(t);
-            bool note = !strncmp(t, "Performance:", 12) || !strncmp(t, "Rendimiento:", 12) ||
-                        !strncmp(t, "Stability:", 10) || !strncmp(t, "Estabilidad:", 12) ||
-                        !strncmp(t, "Performance and stability:", 26) ||
-                        !strncmp(t, "Rendimiento y estabilidad:", 26);
-            ImU32 col = note ? IM_COL32(155, 173, 192, 255) : IM_COL32(191, 199, 209, 255);
-            const char *line = t;
-            while (line < para_end && y < clip.w) {
-                const char *next = font->CalcWordWrapPositionA(1.0f, line, para_end, wrap_w);
-                if (next <= line) next = para_end;
-                dl->AddText(font, fs, ImVec2(x, y), col, line, next, 0, &clip);
-                y += lead;
-                line = next;
-                while (line < para_end && *line == ' ') line++;
+        float wrap_w = ImGui::GetWindowWidth() - st.WindowPadding.x * 2 - 14 * scale, lead = fs * 1.38f;
+        float x = win.x + st.WindowPadding.x, top = win.y + desc_y;
+        const char *desc = opt_desc_shown();
+        static float scroll;
+        static unsigned desc_hash;
+        unsigned hash = 2166136261u;
+        for (const char *s = desc; *s; s++) hash = (hash ^ (unsigned char)*s) * 16777619u;
+        if (hash != desc_hash) {
+            desc_hash = hash;
+            scroll = 0;
+        }
+        // one walk of the wrapped lines, measuring when draw is false
+        auto walk = [&](float y0, bool draw) {
+            float y = y0;
+            ImVec4 clip(x, top, x + wrap_w, top + desc_h);
+            const char *t = desc;
+            while (*t) {
+                const char *para_end = strchr(t, '\n');
+                if (!para_end) para_end = t + strlen(t);
+                bool note = !strncmp(t, "Performance:", 12) || !strncmp(t, "Rendimiento:", 12) ||
+                            !strncmp(t, "Stability:", 10) || !strncmp(t, "Estabilidad:", 12) ||
+                            !strncmp(t, "Performance and stability:", 26) ||
+                            !strncmp(t, "Rendimiento y estabilidad:", 26);
+                ImU32 col = note ? IM_COL32(155, 173, 192, 255) : IM_COL32(191, 199, 209, 255);
+                const char *line = t;
+                while (line < para_end) {
+                    const char *next = font->CalcWordWrapPositionA(1.0f, line, para_end, wrap_w);
+                    if (next <= line) next = para_end;
+                    if (draw && y + lead > top && y < top + desc_h)
+                        dl->AddText(font, fs, ImVec2(x, y), col, line, next, 0, &clip);
+                    y += lead;
+                    line = next;
+                    while (line < para_end && *line == ' ') line++;
+                }
+                t = *para_end ? para_end + 1 : para_end;
+                if (*t == '\n') {   // a blank line in the text: half a line of air
+                    y += lead * 0.5f;
+                    t++;
+                }
             }
-            t = *para_end ? para_end + 1 : para_end;
-            if (*t == '\n') {   // a blank line in the text: half a line of air
-                y += lead * 0.5f;
-                t++;
-            }
+            return y - y0;
+        };
+        float total = walk(top, false);
+        float max_scroll = fmaxf(0, total - desc_h);
+        ImVec2 mp = ImGui::GetIO().MousePos;
+        if (max_scroll > 0 && mp.x >= x && mp.x <= x + wrap_w + 14 * scale && mp.y >= top &&
+            mp.y <= top + desc_h)
+            scroll -= ImGui::GetIO().MouseWheel * lead;
+        scroll = fminf(fmaxf(scroll, 0), max_scroll);
+        walk(top - scroll, true);
+        if (max_scroll > 0) {   // the thumb: how much of the text the bar shows, and where in it we are
+            float tx = x + wrap_w + 8 * scale, th = fmaxf(18 * scale, desc_h * desc_h / total);
+            float ty = top + (desc_h - th) * (scroll / max_scroll);
+            dl->AddRectFilled(ImVec2(tx, top), ImVec2(tx + 4 * scale, top + desc_h), IM_COL32(36, 43, 53, 255),
+                              2 * scale);
+            dl->AddRectFilled(ImVec2(tx, ty), ImVec2(tx + 4 * scale, ty + th), IM_COL32(155, 173, 192, 255),
+                              2 * scale);
         }
     }
 
