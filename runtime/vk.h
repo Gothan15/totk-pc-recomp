@@ -207,6 +207,11 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
+// vk_gi.c: approximate global illumination from a probe grid (TOTK_GLOBAL_ILLUMINATION), recorded from
+// vk_contact_exec before the god rays. vk_gi_frame reads the setting at each present.
+void vk_gi_frame(void);
+int vk_gi_wanted(void);
+void vk_gi_release(void);        // before the device goes away
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.

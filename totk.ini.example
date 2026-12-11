@@ -397,6 +397,10 @@
 # by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
 # fog is untouched. Changes while the game runs take effect at once.
 # god_rays = off
+# Approximate global illumination from a probe grid around the camera (experimental): off, light or strong.
+# Colour bounce gathered from the lit scene, added more in shade than in direct sun. Not ray tracing; only
+# what the camera has seen can bounce. Changes while the game runs take effect at once.
+# global_illumination = off
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

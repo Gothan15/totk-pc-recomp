@@ -12,6 +12,7 @@ enum {
     VK_FX_WATER,
     VK_FX_SSR,
     VK_FX_GODRAYS,
+    VK_FX_GI,
     VK_FX_SMAA,
     VK_FX_COLOR_REAL,
     VK_FX_COLOR_GENERATED,

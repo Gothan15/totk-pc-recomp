@@ -1002,6 +1002,8 @@ static void tab_screen(float scale) {
     row_dark_nights();
     static const UiTextId god_rays[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
+    static const UiTextId gi[] = {UI_MENU_OFF, UI_MENU_GI_LIGHT, UI_MENU_GI_STRONG};
+    opt_choice("TOTK_GLOBAL_ILLUMINATION", UI_MENU_GI, gi, 3, UI_MENU_GI_DESC);
     row_grass_range();
     row_grass_blade_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
