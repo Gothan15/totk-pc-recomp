@@ -1,0 +1,170 @@
+#version 450
+// Ambient particles (runtime/vk_particles.c): fireflies at night, butterflies and drifting leaves by day, and
+// reinforced rain, snow or ash and embers when the weather setting asks for them. One invocation per particle:
+// the particle lives in a world-anchored cell of a box around the camera, so the field is stable as the camera
+// moves and wraps with it, and it splats a small soft footprint into a half-resolution accumulation image the
+// blend (ambient_blend.comp) lays over the lit scene. Every footprint texel tests the game's linear depth, so
+// particles hide behind walls, rocks and the ground; the enclosure cube's up face fades the whole field under
+// rock, and the sun visibility shades the day types. No temporal history: positions are a closed form of the
+// world clock, so frame generation's generated frames simply carry the real frame's particles, like the rest of
+// the composed scene.
+layout(local_size_x = 64) in;
+layout(binding = 0) uniform sampler2D scene_tex;   // the lit scene colour, for the fog tint
+layout(binding = 1) uniform sampler2D lin_depth;   // the game's linear depth: (z - near) / (far - near)
+layout(binding = 2) uniform sampler2D sun_tex;     // half-resolution lighting target: alpha is sun visibility
+layout(binding = 3) uniform sampler2D encl_tex;    // the enclosure cube's up face, when bound (params.z says)
+layout(binding = 4, rgba16f) uniform image2D accum;   // premultiplied colour (rgb) and coverage (a), half size
+
+layout(push_constant) uniform P {
+    vec4 proj;      // projection x scale, y scale, far plane, near plane (0: depth read as z / far)
+    vec4 size;      // the scene's size (xy), the accumulation image's size (zw)
+    vec4 world_x;   // view-space direction of the world X axis (xyz), the camera's world X (w)
+    vec4 world_y;   // the same for world Y (up)
+    vec4 world_z;   // the same for world Z
+    vec4 params;    // world time in seconds, the density fraction kept, 1 with the enclosure bound, strength
+    vec4 weights;   // how much of the field each kind takes: fireflies, butterflies, leaves, weather
+    vec4 weather;   // the weather kind (0 none, 1 rain, 2 snow, 3 ash), the sun's world elevation, unused, unused
+} pc;
+
+float hash(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.1, 0.17, 0.13));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    vec3 cam = vec3(pc.world_x.w, pc.world_y.w, pc.world_z.w);
+    // The field: cells of 4 m in a 64 x 16 x 64 m box around the camera, eight slots a cell. A slot's seed is
+    // its cell's world coordinates, so a particle keeps its identity while its cell is in the box.
+    const vec3 cell = vec3(4.0);
+    const ivec3 grid = ivec3(16, 4, 16);
+    ivec3 c = ivec3(int(id % 16u), int((id / 16u) % 4u), int((id / 64u) % 16u));
+    float slot = float(id / 1024u);
+    vec3 origin = floor((cam - vec3(32.0, 8.0, 32.0)) / cell) * cell;
+    vec3 cell_world = origin + vec3(c) * cell;
+    vec3 seed = cell_world / cell + vec3(slot * 7.31, slot * 3.17, slot * 5.73);
+    float h0 = hash(seed), h1 = hash(seed + 11.1), h2 = hash(seed + 23.7), h3 = hash(seed + 37.3);
+    if (h3 > pc.params.y) return;   // the density setting thins the field by slot, stably
+    float total = pc.weights.x + pc.weights.y + pc.weights.z + pc.weights.w;
+    if (total <= 0.001) return;
+    float pick = h0 * total;
+    int kind = pick < pc.weights.x ? 0 : pick < pc.weights.x + pc.weights.y ? 1
+               : pick < pc.weights.x + pc.weights.y + pc.weights.z ? 2 : 3;
+    if (kind == 3 && pc.weather.x < 0.5) kind = 2;
+    float t = pc.params.x;
+    float phase = h1 * 6.2831;
+    vec3 pos = cell_world + vec3(h0, h1, h2) * cell;
+    vec3 col;
+    float alpha, size_m;
+    float box_y = origin.y;
+    if (kind == 0) {          // firefly: a slow hover low over the ground, breathing light
+        pos += vec3(sin(t * 0.31 + phase), sin(t * 0.47 + phase * 1.7) * 0.5, cos(t * 0.27 + phase)) * 1.4;
+        pos.y = box_y + 1.0 + h1 * 5.0 + sin(t * 0.6 + phase) * 0.35;
+        float pulse = pow(0.5 + 0.5 * sin(t * (0.9 + h2 * 0.7) + phase * 3.0), 3.0);
+        col = vec3(0.75, 1.0, 0.35) * (0.25 + 2.4 * pulse);
+        alpha = 0.16 + 0.84 * pulse;
+        size_m = 0.035;
+    } else if (kind == 1) {   // butterfly: a fluttering wander a metre or two up
+        pos += vec3(sin(t * 0.53 + phase) * 2.2, sin(t * 1.9 + phase * 2.0) * 0.35, cos(t * 0.41 + phase) * 2.2);
+        pos.y = box_y + 2.0 + h1 * 6.0 + sin(t * 0.8 + phase) * 0.5;
+        col = mix(vec3(0.95, 0.55, 0.15), vec3(0.45, 0.65, 1.0), step(0.5, h2)) * 0.85;
+        alpha = 0.9;
+        size_m = 0.09;
+    } else if (kind == 2) {   // leaf: drifting down through the box, spinning as it goes
+        float fall = mod(h1 * 16.0 - t * (0.35 + h2 * 0.3), 16.0);
+        pos.y = box_y + fall;
+        pos.x += sin(t * 0.7 + phase) * 1.1 + t * 0.0;
+        pos.z += cos(t * 0.55 + phase) * 1.1;
+        col = mix(vec3(0.45, 0.62, 0.18), vec3(0.85, 0.5, 0.14), h2) * 0.8;
+        alpha = 0.85;
+        size_m = 0.07;
+    } else if (pc.weather.x < 1.5) {   // rain: fast, thin, slightly slanted streaks
+        float fall = mod(h1 * 16.0 - t * (8.0 + h2 * 3.0), 16.0);
+        pos.y = box_y + fall;
+        pos.x += fall * 0.12;
+        col = vec3(0.65, 0.72, 0.8);
+        alpha = 0.34;
+        size_m = 0.012;
+    } else if (pc.weather.x < 2.5) {   // snow: slow fall with a wide sway
+        float fall = mod(h1 * 16.0 - t * (0.7 + h2 * 0.6), 16.0);
+        pos.y = box_y + fall;
+        pos.x += sin(t * 0.9 + phase) * 0.8;
+        pos.z += cos(t * 0.7 + phase) * 0.8;
+        col = vec3(0.92, 0.95, 1.0);
+        alpha = 0.8;
+        size_m = 0.03;
+    } else {                  // ash and embers: rising, most of them grey, a few glowing
+        float rise = mod(h1 * 16.0 + t * (0.5 + h2 * 0.8), 16.0);
+        pos.y = box_y + rise;
+        pos.x += sin(t * 0.8 + phase) * 0.9;
+        pos.z += cos(t * 0.65 + phase) * 0.9;
+        float ember = step(0.82, h2);
+        col = mix(vec3(0.42, 0.4, 0.38), vec3(1.0, 0.42, 0.1) * 1.8, ember);
+        alpha = mix(0.5, 0.95, ember);
+        size_m = mix(0.025, 0.02, ember);
+    }
+    vec3 rel = pos - cam;
+    vec3 v = pc.world_x.xyz * rel.x + pc.world_y.xyz * rel.y + pc.world_z.xyz * rel.z;
+    float dist = -v.z;
+    if (dist < 0.35 || dist > 55.0) return;
+    vec2 px = vec2(0.5 + 0.5 * v.x * pc.proj.x / dist, 0.5 - 0.5 * v.y * pc.proj.y / dist) * pc.size.xy;
+    if (px.x < -16.0 || px.y < -16.0 || px.x > pc.size.x + 16.0 || px.y > pc.size.y + 16.0) return;
+    // Fades: nothing in the camera's face, the field thins into the fog with distance, and under rock overhead
+    // (the enclosure cube's up face near zero) the whole field goes out, as the contact march leaves caves alone.
+    float fade = smoothstep(0.35, 1.6, dist) * exp(-dist / 42.0);
+    if (pc.params.z > 0.5) {
+        float cover = texture(encl_tex, vec2(0.5)).r;
+        fade *= smoothstep(0.12, 0.45, cover);
+    }
+    if (fade < 0.004) return;
+    vec2 uv = px / pc.size.xy;
+    float vis = texture(sun_tex, uv).a;
+    if (kind == 1 || kind == 2) col *= mix(0.4, 1.15, vis);          // day kinds take the sun like the ground does
+    if (kind == 3) col *= mix(0.55, 1.0, vis);
+    // The fog tint: with distance the particle takes the colour of what is behind it, so it sits in the air of
+    // the scene instead of on the picture.
+    vec3 behind = texture(scene_tex, uv).rgb;
+    col = mix(col, behind, (1.0 - exp(-dist / 55.0)) * 0.55);
+    alpha *= fade * pc.params.w;
+    // The footprint, in accumulation (half-size) texels.
+    float focal = pc.size.y * 0.5 * pc.proj.y;
+    vec2 centre = px * pc.size.zw / pc.size.xy;
+    float r = clamp(size_m * focal / dist * pc.size.w / pc.size.y, 0.55, 6.0);
+    vec2 ext = vec2(r);
+    if (kind == 3 && pc.weather.x > 0.5 && pc.weather.x < 1.5) ext = vec2(max(r, 0.7), clamp(0.55 * focal / dist * pc.size.w / pc.size.y, 2.0, 14.0));
+    if (kind == 1) ext = vec2(r * 1.5, r * 0.8);
+    ivec2 lo = ivec2(floor(centre - ext)), hi = ivec2(ceil(centre + ext));
+    float flap = kind == 1 ? 0.35 + 0.65 * abs(sin(t * 16.0 + phase * 4.0)) : 1.0;
+    float spin = kind == 2 ? t * (1.5 + h2) + phase : 0.0;
+    for (int y = lo.y; y <= hi.y; y++) {
+        for (int x = lo.x; x <= hi.x; x++) {
+            if (x < 0 || y < 0 || x >= int(pc.size.z) || y >= int(pc.size.w)) continue;
+            vec2 d = (vec2(x, y) + 0.5 - centre) / ext;
+            float shape;
+            if (kind == 1) {           // two wings either side of a thin body, opening and closing
+                vec2 w = vec2(abs(d.x) / flap, d.y);
+                shape = smoothstep(1.0, 0.25, length(vec2(w.x - 0.45, w.y * 1.6)));
+            } else if (kind == 2) {    // a spinning leaf: an ellipse turning edge-on
+                vec2 q = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * d;
+                shape = smoothstep(1.0, 0.3, length(vec2(q.x, q.y * 2.4)));
+            } else if (kind == 3 && pc.weather.x > 0.5 && pc.weather.x < 1.5) {
+                shape = smoothstep(1.0, 0.0, abs(d.x + d.y * 0.12)) * smoothstep(1.0, 0.55, abs(d.y));
+            } else {
+                shape = smoothstep(1.0, 0.0, length(d));
+                shape *= shape;
+            }
+            if (shape < 0.004) continue;
+            // Occlusion: the scene at this texel must not be in front of the particle. A small bias keeps a
+            // particle skimming a surface from flickering against it.
+            ivec2 spx = ivec2((vec2(x, y) + 0.5) * pc.size.xy / pc.size.zw);
+            float sd = texelFetch(lin_depth, clamp(spx, ivec2(0), ivec2(pc.size.xy) - 1), 0).r;
+            float scene_dist = pc.proj.w + sd * (pc.proj.z - pc.proj.w);
+            float occl = smoothstep(-0.25, 0.35, scene_dist - dist);
+            float a = alpha * shape * occl;
+            if (a < 0.002) continue;
+            vec4 old = imageLoad(accum, ivec2(x, y));
+            imageStore(accum, ivec2(x, y), vec4(old.rgb + col * a, old.a + a));
+        }
+    }
+}
