@@ -263,6 +263,14 @@
 # here. Changes while the game runs take effect at once.
 # window_size = 1920x1080
 # fullscreen = 0
+# Window mode: window, borderless (over the monitor) or exclusive (the swapchain takes the display over, without
+# desktop composition or Windows rescaling: sharpest picture, least latency; alt-tab leaves and returns). Unset,
+# fullscreen above decides (1 = borderless). F11 toggles windowed against the mode named here and saves both keys.
+# window_mode = borderless
+# F12 saves the picture as presented (effects and HUD included) as a PNG in the capturas folder beside the game;
+# screenshot_dir moves it, screenshot = 0 turns the key off.
+# screenshot = 1
+# screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
 # interrupted that way can stop for good. Read at each focus change.
