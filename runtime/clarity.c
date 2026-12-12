@@ -33,7 +33,9 @@ static const EnvMul env_mul[] = {
     // Index 4 is not a clarity preset: it is the native fog turned off for the volumetric fog that replaces
     // it (vk_fog.c, vol_fog_pack_build). The distances go a thousandfold out, beyond any view the game
     // draws, and the Y-fog and the volume mask are zeroed; bloom keeps the game's value, as clarity's own
-    // patch under it left it.
+    // patch under it left it. The aerial fog (AfParam), the sky fog (SfParam) and the fog colour's alpha
+    // are zeroed too, in clarity_patch_table: they are the haze that stayed over the open world when only
+    // the distances moved, so our fog read as a second layer over the game's instead of replacing it.
     {1000.0f, 1000.0f, 0.0f, 0.0f, 1.0f},
 };
 static const CaveMul cave_mul[] = {
@@ -197,6 +199,17 @@ int clarity_patch_table(void *data, size_t n, int preset, int cave) {
         v = v * env_mul[preset].yfog_alpha;
         changed += set_f32(p, n, "/YFogColor/A", v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v);
     }
+    // The fog-off patch only: the rest of the game's haze. AfParam is the aerial fog's attenuation over
+    // ground and sky (0 in the clear noon palettes, up to 10 in the storm and underground ones), SfParam
+    // the sky fog's (high in the dark, foggy palettes), and FogColor/A the distance fog's alpha (0 at
+    // noon, up to 6 in the sandstorm). Zero is their off value, as the clear palettes ship it; without
+    // this the vanilla haze stayed and the volumetric fog sat on top of it.
+    if (preset == 4 && !cave) {
+        static const char *const haze[] = {"/AfParam_attenuationForGrd", "/AfParam_attenuationForSky",
+                                           "/SfParam_attenuation", "/FogColor/A"};
+        for (size_t i = 0; i < sizeof haze / sizeof *haze; i++)
+            if (get_f32(p, n, haze[i], &v) && v != 0.0f) changed += set_f32(p, n, haze[i], 0.0f);
+    }
     static const char *const env_vol[] = {"/VolumeMaskIntensity", "/CalcVolumeMaskIntencity"};
     static const char *const cave_vol[] = {"/CalcVolumeMaskIntencity", "/VolumeMaskIntensity"};
     static const char *const env_bloom[] = {"/BloomIntensity", "/BloomIntencity"};
@@ -301,7 +314,11 @@ static int pack_build_preset(const char *rel, int cave, int preset, const void *
     *out_n = zn;
     z = NULL;
     ok = 1;
-    rt_log("clarity: %s: %d values in %d tables, preset %s (TOTK_CLARITY)", rel, fields, tables, preset_names[preset]);
+    if (preset == 4)
+        rt_log("volumetric fog: %s: %d values in %d tables, native fog off (TOTK_VOL_FOG)", rel, fields, tables);
+    else
+        rt_log("clarity: %s: %d values in %d tables, preset %s (TOTK_CLARITY)", rel, fields, tables,
+               preset_names[preset]);
 done:
     free(z);
     free(raw);
