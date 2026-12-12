@@ -282,6 +282,7 @@ static const char *const known[] = {
     "MENU_TEST",
     "MENU_TEST_DIR",
     "MENU_TEST_SET",
+    "MENU_THEME",
     "MINIMAL_LAYOUT",
     "MIRROR_GAP",
     "MIRROR_LAZY",
@@ -407,7 +408,6 @@ static const char *const known[] = {
     "SHADER_CACHE",
     "SHADER_MEMO",
     "SHADOW",
-    "SHADOW_CENSUS",
     "SHADOW_DEFER",
     "SHADOW_FAR",
     "SHADOW_RANGE",
@@ -622,6 +622,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MODS_WITHOUT_CODE", "mods"},
     {"TEX_HEAP_EXTRA_MB", "mods"},
     {"MENU_LANG", "language"},
+    {"MENU_THEME", "language"},
     {"MENU_FONT_FONTCONFIG", "language"},
     {"LANG", "language"},
     {"OPERATION_MODE", "language"},
@@ -755,7 +756,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"AUTOBUILD_GUARD", "performance"},
     {"TRACE", "diagnostics"},
     {"FX_TIMES", "diagnostics"},
-    {"SHADOW_CENSUS", "diagnostics"},
     {"FG_TIMES", "diagnostics"},
     {"FG_CACHE", "diagnostics"},
     {"CORE_DIAG", "diagnostics"},
@@ -857,7 +857,7 @@ static const CfgMeta metas[] = {
     {"FAR_DETAIL", "soft", "off|soft|strong", LIVE},   // vk_far_detail.c: far-field contrast, cavity and relief
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
-    {"WATER_REFLECTIONS", "clear", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
     {"GLOBAL_ILLUMINATION", "off", "off|light|strong", LIVE},   // vk_gi.c, experimental probe-grid GI
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
@@ -876,7 +876,7 @@ static const CfgMeta metas[] = {
     {"DOF_BACKGROUND", "100", "0..300", LIVE},       // far blur, percent
     {"DOF_ANAMORPH", "100", "50..200", LIVE},        // bokeh squeeze, percent (100 round, lower anamorphic)
     {"DOF_HIGHLIGHT", "100", "0..300", LIVE},        // highlight boost in the bokeh, percent
-    {"SURFACE_REFLECTIONS", "sharp", "off|soft|sharp", LIVE},
+    {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
@@ -885,7 +885,7 @@ static const CfgMeta metas[] = {
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
-    {"WATER_SURFACE", "natural", "off|natural|realistic", LIVE},   // vk_water.c; the shader level is TOTK_WATER_SHADER=1 only
+    {"WATER_SURFACE", "natural", "off|natural|realistic|shader", LIVE},   // vk_water.c
     {"WET_SURFACES", "natural", "off|natural|strong", LIVE},   // vk_wet.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
@@ -968,6 +968,7 @@ static const CfgMeta metas[] = {
     {"GAMEPLAY_WEAPON_WHEEL", "1", "0|1", LIVE},
     {"GAMEPLAY_WEAPON_SENSITIVITY", "1", "0.25..4", LIVE},
     {"MENU_LANG", "", "en|ru|pt-BR|zh-Hans|de|fr|es|it|nl|ja|ko|vi", LIVE},
+    {"MENU_THEME", "light", "light|dark", LIVE},   // ui/menu_theme.h: light parchment skin (default) or Herencia dark
     // plat_font_path on Linux: 1 asks fontconfig which file draws the language, 0 keeps the fixed distribution
     // paths. A rebuild of the atlas reads it, so a change shows on the next window size or language switch.
     {"MENU_FONT_FONTCONFIG", "1", "0|1", LIVE},
@@ -1069,7 +1070,6 @@ static const CfgMeta metas[] = {
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
     {"FX_TIMES", "0", "0|1", RESTART},   // vk_fx_times.c: GPU timestamps of the host effects
-    {"SHADOW_CENSUS", "0", "0|1", RESTART},   // vk_shadow_far.c: log the guest shadow passes per cascade
     {"FG_TIMES", "1", "0|1", RESTART},   // vk_fg.cpp: frame generation's GPU timestamps and log line
     {"FG_CACHE", "1", "0|1", RESTART},   // vk_fg.cpp: cached image views and descriptor writes (0: A/B)
     {"CORE_DIAG", "0", "0|1", RESTART},   // kernel.c: why ready guest threads wait for a virtual core

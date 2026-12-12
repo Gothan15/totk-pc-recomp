@@ -35,6 +35,7 @@ static int g_font_bad;
 #include "ui/fonts_herencia.h"
 #include "ui/amiibo_page.h"
 #include "ui/binds_page.h"
+#include "ui/menu_theme.h"
 #include "ui/option_rows.h"
 
 extern "C" {
@@ -214,20 +215,23 @@ static float menu_scale(uint32_t h) {
 // the window background is the panel's background nearly opaque over the dimmed game. The light theme of the
 // panel has no setting to follow here, so the overlay keeps the mock's dark default.
 static void style_init(ImGuiStyle &s) {
-    ImGui::StyleColorsDark(&s);
+    bool light = menu_theme_light();
+    if (light) ImGui::StyleColorsLight(&s); else ImGui::StyleColorsDark(&s);
     s.WindowRounding = 8; s.FrameRounding = 5; s.GrabRounding = 5; s.TabRounding = 5; s.ChildRounding = 6;
     s.WindowPadding = ImVec2(32, 26); s.FramePadding = ImVec2(16, 10); s.ItemSpacing = ImVec2(16, 14);
     s.WindowBorderSize = 1; s.ChildBorderSize = 1; s.FrameBorderSize = 1; s.ScrollbarSize = 14;
     ImVec4 *c = s.Colors;
-    ImVec4 bg(0.029f, 0.042f, 0.069f, 0.97f);          // oklch(0.148 0.016 262)
-    ImVec4 card(0.053f, 0.072f, 0.103f, 1);             // oklch(0.183 0.018 260)
-    ImVec4 surface2(0.085f, 0.101f, 0.130f, 1);
-    ImVec4 surface3(0.119f, 0.136f, 0.167f, 1);
-    ImVec4 primary(0.52f, 0.64f, 0.818f, 1);            // oklch(0.71 0.075 258), navy
-    ImVec4 steel(0.608f, 0.678f, 0.753f, 1);            // oklch(0.74 0.034 250)
-    ImVec4 fg(0.859f, 0.879f, 0.903f, 1);               // oklch(0.905 0.01 252)
-    ImVec4 muted(0.536f, 0.564f, 0.60f, 1);             // oklch(0.65 0.016 254)
-    ImVec4 border(0.143f, 0.17f, 0.207f, 1);            // oklch(0.288 0.02 257)
+    // Dark: Herencia tokens (oklch in the comments). Light: parchment and pale stone with Zonai teal and
+    // aged gold, the game's menu materials (ui/menu_theme.h carries the hand-drawn side of both).
+    ImVec4 bg = light ? ImVec4(0.953f, 0.918f, 0.847f, 0.98f) : ImVec4(0.029f, 0.042f, 0.069f, 0.97f);
+    ImVec4 card = light ? ImVec4(0.984f, 0.965f, 0.918f, 1) : ImVec4(0.053f, 0.072f, 0.103f, 1);
+    ImVec4 surface2 = light ? ImVec4(0.918f, 0.875f, 0.776f, 1) : ImVec4(0.085f, 0.101f, 0.130f, 1);
+    ImVec4 surface3 = light ? ImVec4(0.875f, 0.812f, 0.663f, 1) : ImVec4(0.119f, 0.136f, 0.167f, 1);
+    ImVec4 primary = light ? ImVec4(0.055f, 0.486f, 0.420f, 1) : ImVec4(0.52f, 0.64f, 0.818f, 1);
+    ImVec4 steel = light ? ImVec4(0.051f, 0.431f, 0.376f, 1) : ImVec4(0.608f, 0.678f, 0.753f, 1);
+    ImVec4 fg = light ? ImVec4(0.180f, 0.165f, 0.125f, 1) : ImVec4(0.859f, 0.879f, 0.903f, 1);
+    ImVec4 muted = light ? ImVec4(0.396f, 0.361f, 0.282f, 1) : ImVec4(0.536f, 0.564f, 0.60f, 1);
+    ImVec4 border = light ? ImVec4(0.788f, 0.722f, 0.561f, 1) : ImVec4(0.143f, 0.17f, 0.207f, 1);
     c[ImGuiCol_WindowBg] = bg;
     c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_PopupBg] = card;
@@ -1458,6 +1462,8 @@ static void tab_menu(float scale) {
                                      UI_MENU_LANGNAME_NL, UI_MENU_LANGNAME_JA, UI_MENU_LANGNAME_KO,
                                      UI_MENU_LANGNAME_VI};
     opt_choice("TOTK_MENU_LANG", UI_MENU_MENU_LANG, langs, sizeof langs / sizeof *langs, UI_MENU_MENU_LANG_DESC);
+    static const UiTextId themes[] = {UI_MENU_MENU_THEME_LIGHT, UI_MENU_MENU_THEME_DARK};   // light|dark
+    opt_choice("TOTK_MENU_THEME", UI_MENU_MENU_THEME, themes, 2, UI_MENU_MENU_THEME_DESC);
     if (rt_game_version != 143) opt_disable_next(UI_MENU_FREECAM_PAD_V143);   // the patch set is 1.4.3's only
     opt_toggle("TOTK_EXIT_BUTTONS", UI_MENU_EXIT_BUTTONS, UI_MENU_EXIT_BUTTONS_DESC);
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
@@ -1908,13 +1914,13 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             g_tab = k;
             g_focus_page = k;
         }
-        if (k == g_tab) dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), IM_COL32(22, 26, 33, 255), 5 * scale);
-        else if (hov || foc) dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), IM_COL32(14, 18, 26, 255), 5 * scale);
+        if (k == g_tab) dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), menu_pal().surface2, 5 * scale);
+        else if (hov || foc) dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), menu_pal().card, 5 * scale);
         if (k == g_tab)
             dl->AddRectFilled(ImVec2(p.x, p.y + 6 * scale), ImVec2(p.x + 3 * scale, p.y + ih - 6 * scale),
-                              IM_COL32(155, 173, 192, 255), 1.5f * scale);
+                              menu_pal().accent, 1.5f * scale);
         dl->AddText(ImVec2(p.x + 18 * scale, p.y + (ih - fs) * 0.5f),
-                    k == g_tab ? IM_COL32(219, 224, 230, 255) : IM_COL32(137, 144, 153, 255),
+                    k == g_tab ? menu_pal().fg : menu_pal().dim,
                     menu_text(kTabNames[k]));
         int modified = opt_page_modified(kPageIds[k]);
         if (modified > 0) {
@@ -1923,14 +1929,14 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             ImFont *mono = menu_font_mono() ? menu_font_mono() : ImGui::GetFont();
             float cw = mono->CalcTextSizeA(fs * 0.85f, FLT_MAX, 0, count).x;
             dl->AddText(mono, fs * 0.85f, ImVec2(p.x + iw - 12 * scale - cw, p.y + (ih - fs * 0.85f) * 0.5f),
-                        IM_COL32(155, 173, 192, 255), count);
+                        menu_pal().accent, count);
         }
         ImGui::PopID();
     }
     // the sidebar's rule
     ImVec2 win = ImGui::GetWindowPos();
     dl->AddLine(ImVec2(win.x + st.WindowPadding.x + side_w, win.y + body_y),
-                ImVec2(win.x + st.WindowPadding.x + side_w, win.y + body_y + body_h), IM_COL32(36, 43, 53, 255), 1.0f);
+                ImVec2(win.x + st.WindowPadding.x + side_w, win.y + body_y + body_h), menu_pal().border, 1.0f);
 
     // content: the search box over the page. "/" focuses it; typing filters the page's rows by label.
     float content_x = st.WindowPadding.x + side_w + 24 * scale;
@@ -1966,7 +1972,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     float desc_y = ImGui::GetWindowHeight() - st.WindowPadding.y - foot_h - desc_h;
     dl->AddLine(ImVec2(win.x + st.WindowPadding.x, win.y + desc_y - st.ItemSpacing.y * 0.5f),
                 ImVec2(win.x + ImGui::GetWindowWidth() - st.WindowPadding.x, win.y + desc_y - st.ItemSpacing.y * 0.5f),
-                IM_COL32(36, 43, 53, 255), 1.0f);
+                menu_pal().border, 1.0f);
     // the description drawn line by line: airier leading than ImGui's text, a gap between paragraphs, and the
     // impact note each description ends with ("Performance: ..." / "Rendimiento: ...") in steel. A description
     // taller than the bar scrolls with the mouse wheel over the bar (a thumb at the right says there is more),
@@ -1996,7 +2002,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
                             !strncmp(t, "Stability:", 10) || !strncmp(t, "Estabilidad:", 12) ||
                             !strncmp(t, "Performance and stability:", 26) ||
                             !strncmp(t, "Rendimiento y estabilidad:", 26);
-                ImU32 col = note ? IM_COL32(155, 173, 192, 255) : IM_COL32(191, 199, 209, 255);
+                ImU32 col = note ? menu_pal().desc_note : menu_pal().desc;
                 const char *line = t;
                 while (line < para_end) {
                     const char *next = font->CalcWordWrapPositionA(1.0f, line, para_end, wrap_w);
@@ -2026,9 +2032,9 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         if (max_scroll > 0) {   // the thumb: how much of the text the bar shows, and where in it we are
             float tx = x + wrap_w + 8 * scale, th = fmaxf(18 * scale, desc_h * desc_h / total);
             float ty = top + (desc_h - th) * (scroll / max_scroll);
-            dl->AddRectFilled(ImVec2(tx, top), ImVec2(tx + 4 * scale, top + desc_h), IM_COL32(36, 43, 53, 255),
+            dl->AddRectFilled(ImVec2(tx, top), ImVec2(tx + 4 * scale, top + desc_h), menu_pal().border,
                               2 * scale);
-            dl->AddRectFilled(ImVec2(tx, ty), ImVec2(tx + 4 * scale, ty + th), IM_COL32(155, 173, 192, 255),
+            dl->AddRectFilled(ImVec2(tx, ty), ImVec2(tx + 4 * scale, ty + th), menu_pal().accent,
                               2 * scale);
         }
     }
@@ -2043,8 +2049,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     const char *cont = menu_text(UI_MENU_CONTINUE), *quit = menu_text(UI_MENU_QUIT);
     float bw = fmaxf(ImGui::CalcTextSize(cont).x, ImGui::CalcTextSize(quit).x) + st.FramePadding.x * 4;
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - st.WindowPadding.x - bw * 2 - st.ItemSpacing.x, y));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.36f, 0.47f, 0.68f, 1));   // primary, darkened for white text
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.42f, 0.54f, 0.76f, 1));
+    ImGui::PushStyleColor(ImGuiCol_Button, menu_theme_light() ? ImVec4(0.055f, 0.486f, 0.420f, 1) : ImVec4(0.36f, 0.47f, 0.68f, 1));   // primary, darkened for white text
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, menu_theme_light() ? ImVec4(0.075f, 0.561f, 0.486f, 1) : ImVec4(0.42f, 0.54f, 0.76f, 1));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.97f, 0.98f, 1, 1));
     if (ImGui::Button(cont, ImVec2(bw, 0))) set_open(0);
     ImGui::PopStyleColor(3);
@@ -2441,6 +2447,12 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
         g_failed.store(1);
         set_open(0);
         return 0;
+    }
+    static int g_style_light = -1;
+    if (g_style_light != (int)menu_theme_light()) {   // the theme row switched: repaint from the new palette
+        g_style_light = (int)menu_theme_light();
+        style_init(g_base_style);
+        g_style_scale = 0;
     }
     if (g_style_scale != scale) {
         ImGui::GetStyle() = g_base_style;

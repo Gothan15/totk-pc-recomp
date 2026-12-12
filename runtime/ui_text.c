@@ -683,6 +683,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_STATUS] = "Status: %s",
     [UI_MENU_MENU_LANG] = "Menu language", [UI_MENU_MENU_LANG_DESC] = "Language of this menu and the overlay.\nPerformance: no impact.",
     [UI_MENU_MENU_LANG_AUTO] = "Automatic (from Windows)",
+    [UI_MENU_MENU_THEME] = "Menu theme",
+    [UI_MENU_MENU_THEME_DESC] = "Light parchment in the game's colours, or the dark Herencia panel. Applies at once.\nPerformance: no impact.",
+    [UI_MENU_MENU_THEME_LIGHT] = "Light (parchment)", [UI_MENU_MENU_THEME_DARK] = "Dark (Herencia)",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Shows \"Playing TotK Recomp\" with the play time in your Discord status while the "
                                  "game runs. discord_app_id and discord_image in totk.ini choose the application.\nPerformance: negligible impact.",
@@ -6086,6 +6089,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MENU_LANG] = "Idioma del menú",
     [UI_MENU_MENU_LANG_DESC] = "Idioma de este menú y del indicador de rendimiento.\nRendimiento: sin impacto.",
     [UI_MENU_MENU_LANG_AUTO] = "Automático (según Windows)",
+    [UI_MENU_MENU_THEME] = "Tema del menú",
+    [UI_MENU_MENU_THEME_DESC] = "Pergamino claro con los colores del juego, o el panel oscuro Herencia. Se aplica al momento.\nRendimiento: sin impacto.",
+    [UI_MENU_MENU_THEME_LIGHT] = "Claro (pergamino)", [UI_MENU_MENU_THEME_DARK] = "Oscuro (Herencia)",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Muestra \"Jugando a TotK Recomp\" con el tiempo de juego en tu estado de Discord "
                                  "mientras el juego está abierto. discord_app_id y discord_image en totk.ini eligen "
