@@ -534,7 +534,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "save is lost. Game version 1.4.3 only.\nPerformance: no impact.",
     [UI_GAME_EXIT_CLOSING] = "Closing the game...",
     [UI_MENU_QUICKSAVE] = "Quick save and load",
-    [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save (the quicksave folder of the profile) and shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.\nStability: replaces the game's oldest autosave; the manual save is untouched.",
+    [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save, outside the autosave rotation like the manual save: no autosave overwrites it, only the next quick save does, and the one before is kept as slot.prev in the profile's quicksave folder. It shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.\nStability: replaces the game's oldest autosave; the manual save is untouched.",
     [UI_MENU_QUICKSAVE_KEY] = "Quick save key",
     [UI_MENU_QUICKLOAD_KEY] = "Quick load key",
     [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).\nPerformance: no impact.",
@@ -5854,7 +5854,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                "pantalla. Solo teclas del teclado y del ratón, solo la versión 1.4.3 del juego. El "
                                "guardado rápido pide al juego uno de sus propios autoguardados, así que sustituye al "
                                "autoguardado más antiguo (el guardado manual se conserva), guarda una copia como "
-                               "guardado rápido (la carpeta quicksave del perfil) y muestra \"Partida guardada\" en "
+                               "guardado rápido, fuera de la rotación de autoguardados como el guardado manual: ningún "
+                               "autoguardado lo sobrescribe, solo el siguiente guardado rápido, y el anterior se "
+                               "conserva como slot.prev en la carpeta quicksave del perfil. Muestra \"Partida guardada\" en "
                                "la parte superior de la imagen. La carga rápida mantiene la imagen en \"Cargando el "
                                "guardado rápido\" mientras recorre fuera de la vista la lista de carga del juego, y "
                                "el juego carga el guardado rápido (unos 5 s). Donde el juego no haría un autoguardado "
