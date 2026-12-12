@@ -842,3 +842,9 @@
 # names each dirty target that stays on the GPU ("fence write-back skipped-drawn-every-frame") and each one over 65536
 # bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
 # wb_fence_limit = 65536
+# Shadow caster census: 1 logs the game's sun-shadow passes per cascade (draws, instances, estimated triangles,
+# program families and the uniform slots that change between cascades) as shadow census lines, for the
+# own-shadow-map plan; the first log line says whether it is on and which way it was set. The Advanced tab of
+# the menu (F1) shows it too, and TOTK_SHADOW_CENSUS=1 in the environment still works and overrides this key.
+# Read at start. Default: 0.
+# shadow_census = 0

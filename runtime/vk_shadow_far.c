@@ -8,7 +8,8 @@
 // makes it an extension of the vanilla shadow, not a replacement. Casters off screen cast nothing here.
 //
 // The same file holds phase 1 of the own-shadow-map plan (docs in the pull request): the caster census
-// behind TOTK_SHADOW_CENSUS=1, log only, no cost in normal play. It counts the guest's depth-only shadow
+// behind shadow_census = 1 in totk.ini ([diagnostics], or TOTK_SHADOW_CENSUS=1 in the environment, which
+// overrides the file), log only, no cost in normal play. It counts the guest's depth-only shadow
 // passes per cascade -- draws, instances, estimated triangles, program families, and which uniform
 // blocks change between cascades for the same family (the cascade-matrix candidates a re-draw would
 // patch). If the families are few and a slot isolates, re-drawing casters into our own far cascades is
@@ -45,7 +46,10 @@ static struct {
     uint64_t runs;
 } S = {.ok = -1};
 
+static void census_resolve(void);   // below, with the census; the first present logs whether it is on
+
 void vk_shadow_far_frame(void) {
+    census_resolve();
     const char *v = cfg_value("TOTK_SHADOW_FAR");
     S.level = !strcmp(v, "soft") ? 1 : !strcmp(v, "strong") ? 2 : 0;
     int pct = cfg_int("TOTK_SHADOW_RANGE");
@@ -331,7 +335,7 @@ void vk_shadow_far_release(void) {
     S.ok = -1;
 }
 
-// ---- the caster census (TOTK_SHADOW_CENSUS=1): phase 1 of the own-shadow-map plan, log only ----
+// ---- the caster census (shadow_census = 1, or TOTK_SHADOW_CENSUS=1): phase 1 of the own-shadow-map plan ----
 // Called from the draw ops (vk_exec_draw.c) after a draw is prepared, so the pass signature is the one
 // the draw really recorded into. A shadow pass is depth-only into a layer of a four-or-more-layer D16
 // array (the sun cascades); other depth-only passes are counted by signature too, so the log itself
@@ -357,6 +361,27 @@ static struct {
     uint32_t pass_w[4], pass_h[4];
     uint64_t last_log_frame;
 } CS = {.on = -1, .lock = PLAT_MUTEX_INIT};
+
+// Read the setting once, at the first present (vk_shadow_far_frame) or the first draw, whichever comes first,
+// and say in the log whether the census is on and which way it was set: an environment variable that never
+// reaches the process (a launcher that does not pass it on) otherwise fails silently, with no census lines
+// and nothing saying why. The menu toggle writes the totk.ini key, so it reads as the file here.
+static void census_resolve(void) {
+    if (CS.on >= 0) return;
+    plat_mutex_lock(&CS.lock);
+    if (CS.on < 0) {
+        CS.on = cfg_bool("TOTK_SHADOW_CENSUS") ? 1 : 0;
+        const char *via = cfg_from_env("TOTK_SHADOW_CENSUS") ? "TOTK_SHADOW_CENSUS in the environment"
+                          : cfg_is_set("TOTK_SHADOW_CENSUS") ? "shadow_census in totk.ini"
+                                                             : "shadow_census unset, the default";
+        if (CS.on)
+            rt_log("shadow census: on (%s), logging the guest's shadow passes", via);
+        else
+            rt_log("shadow census: off (%s); set shadow_census = 1 under [diagnostics] in totk.ini, or "
+                   "TOTK_SHADOW_CENSUS=1 in the environment, and restart", via);
+    }
+    plat_mutex_unlock(&CS.lock);
+}
 
 static uint64_t census_hash(const void *p, uint64_t n) {
     const uint8_t *b = p;
@@ -408,11 +433,7 @@ static void census_log_locked(uint64_t frame) {
 }
 
 void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances) {
-    if (CS.on < 0) {
-        const char *e = cfg_get("TOTK_SHADOW_CENSUS");
-        CS.on = e && *e && strcmp(e, "0") ? 1 : 0;
-        if (CS.on) rt_log("shadow census: on (TOTK_SHADOW_CENSUS), logging the guest's shadow passes");
-    }
+    census_resolve();
     if (!CS.on || !ex->in_pass || ex->pass_ncolor) return;
     int cascade = -1;
     if (ex->pass_depth == VK_FORMAT_D16_UNORM && ex->depth.img && ex->depth.img->layers >= 4 &&
