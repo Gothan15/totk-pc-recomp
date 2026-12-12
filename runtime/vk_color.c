@@ -447,13 +447,16 @@ static void record_cas(VkCommandBuffer cb, const int crop[4]) {
 
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated) {
     // No grade over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate): the menu
-    // keeps the game's own colours, and the grade returns with play. CAS alone stays, like SMAA and the sharp
-    // HUD, which the gate never blocked either: the character the inventory draws is part of the scene picture
-    // at the scene's own size (its camera is off-centre, vk_dlaa.c cam_offset), beside menu text drawn at the
-    // output size, so with the world's sharpening switched off at the menu door the model alone read as a
-    // lower-resolution render. In a menu the grade dispatch runs neutral (record_grade) and only CAS applies;
-    // auto exposure neither records nor adapts there.
+    // keeps the game's own colours, and the grade returns with play. In a game menu CAS alone stays, like SMAA
+    // and the sharp HUD, which the gate never blocked either: the character the inventory draws is part of the
+    // scene picture at the scene's own size (its camera is off-centre, vk_dlaa.c cam_offset), beside menu text
+    // drawn at the output size, so with the world's sharpening switched off at the menu door the model alone
+    // read as a lower-resolution render. In a menu the grade dispatch runs neutral (record_grade) and only CAS
+    // applies; auto exposure neither records nor adapts there. The title keeps nothing at all
+    // (menu_cursor.c menu_title_open): no scene character stands beside its text, and its picture is the
+    // game's own, so CAS stays off there and this pass records nothing.
     int menu = menu_fx_blocked();
+    if (menu && menu_title_open()) return VK_NULL_HANDLE;
     if (!adjusting() || (menu && C.cas_sharp <= 0.0f)) return VK_NULL_HANDLE;   // adjusting() re-reads CAS first
     if (menu) {
         static int logged;

@@ -41,6 +41,33 @@ static const ImU32 kSuccess = IM_COL32(108, 176, 137, 255);  // oklch(0.7 0.09 1
 static float g_scale = 1;
 static bool g_focus_req, g_take_first;   // opt_focus_first: requested / this page's first row takes it
 static char g_focus_key[64];             // opt_focus_key: the row that takes the cursor when it is next drawn
+static bool g_restore;                   // this page was just shown (opened, tab switched): put the cursor back
+static bool g_force_first;               // the remembered row was not on the page: its first row takes the cursor
+static bool g_restore_from_mem;          // the pending focus key is the memory's, not an explicit opt_focus_key
+
+// What each page remembers between showings (the menu reopened, the tab switched back to): the last row the
+// cursor or a click touched and where the list was scrolled, so coming back lands on that row in view instead
+// of the page's top. One entry per opt_begin id, as the modified counters below.
+struct PageMem { char id[32]; char key[64]; float scroll; };
+static PageMem g_mem[16];
+static PageMem *g_page_mem;              // the page being drawn
+
+static PageMem *mem_of(const char *id) {
+    for (PageMem &m : g_mem) {
+        if (!m.id[0]) snprintf(m.id, sizeof m.id, "%s", id);
+        if (!strcmp(m.id, id)) return &m;
+    }
+    return nullptr;
+}
+
+// The row being drawn is the page's last touched one (the cursor on it, a click, a step).
+static bool g_touched_frame;             // a row took the cursor, a click or a step this frame
+static char g_hover_key[64];             // the row under the mouse this frame, when nothing else touched
+static void mem_touch(const char *key) {
+    g_touched_frame = true;
+    if (g_page_mem) snprintf(g_page_mem->key, sizeof g_page_mem->key, "%s", key);
+}
+
 static bool g_held;                      // the last row's left / right has been held a while (steppers go faster)
 static float g_bottom;                   // opt_reserve_bottom: kept free under the panes
 static bool g_disable_next;              // opt_disable_next: the next row is greyed out with g_disable_note
@@ -127,9 +154,19 @@ void opt_disable_next_text(const char *note) {
 
 void opt_begin(const char *id, float scale) {
     g_scale = scale;
-    g_take_first = g_focus_req;
+    g_restore = g_focus_req;
     g_focus_req = false;
-    if (g_take_first) ImGui::NavMoveRequestCancel();   // this frame's move goes to the first row instead
+    g_page_mem = mem_of(id);
+    // Shown again: the cursor goes back to the page's last touched row (opt_end falls back to the first row
+    // when that row is not on the page any more: a conditional row, a mod removed). An explicit opt_focus_key
+    // (a row of another tab, the cursor following a moved mod) wins over the memory.
+    g_take_first = g_force_first || (g_restore && !(g_page_mem && g_page_mem->key[0]) && !g_focus_key[0]);
+    g_restore_from_mem = g_restore && !g_force_first && g_page_mem && g_page_mem->key[0] && !g_focus_key[0];
+    g_force_first = false;
+    if (g_restore_from_mem) snprintf(g_focus_key, sizeof g_focus_key, "%s", g_page_mem->key);
+    if (g_restore) ImGui::NavMoveRequestCancel();   // this frame's move goes to the restored row instead
+    g_touched_frame = false;
+    g_hover_key[0] = 0;
     g_hover.text[0] = g_focus.text[0] = g_first.text[0] = 0;
     snprintf(g_page, sizeof g_page, "%s", id);
     g_page_count = 0;
@@ -137,10 +174,32 @@ void opt_begin(const char *id, float scale) {
     avail.y -= g_bottom;
     ImGui::PushID(id);
     ImGui::BeginChild("##rows", ImVec2(avail.x, avail.y), ImGuiChildFlags_NavFlattened);
+    // the scroll the page was left at, so the restored row is where it was; while a search filters the rows
+    // the list is a different one and keeps its own place. The row itself is scrolled into view when drawn
+    // (row_text), which also covers a window that changed size since.
+    if (g_restore && !g_filter[0]) ImGui::SetScrollY(g_page_mem ? g_page_mem->scroll : 0);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 10 * scale));
 }
 
 void opt_end(void) {
+    // air under the last row, so at the bottom of the scroll it stands whole above the description bar
+    // instead of flush against its rule
+    ImGui::Dummy(ImVec2(0, 10 * g_scale));
+    if (g_page_mem && !g_filter[0]) g_page_mem->scroll = ImGui::GetScrollY();
+    // the mouse alone (scrolled down, nothing clicked): the row it rests on is the last touched one, so
+    // reopening puts the cursor there instead of scrolling back to a row the wheel had left behind. The
+    // controller's cursor, a click or a step in the same frame wins over the parked mouse.
+    if (g_page_mem && !g_touched_frame && g_hover_key[0])
+        snprintf(g_page_mem->key, sizeof g_page_mem->key, "%s", g_hover_key);
+    if (g_restore && g_restore_from_mem && g_focus_key[0]) {
+        // the remembered row was not drawn (filtered out, conditional, gone): forget it and let the first
+        // row take the cursor next frame, rather than leaving the cursor nowhere or on a stale key
+        if (g_page_mem && !strcmp(g_page_mem->key, g_focus_key)) g_page_mem->key[0] = 0;
+        g_focus_key[0] = 0;
+        g_force_first = true;
+        g_focus_req = true;
+    }
+    g_restore = g_restore_from_mem = false;
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::PopID();
@@ -182,7 +241,11 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     ImVec2 p = ImGui::GetCursorScreenPos();
     // h whole pixels: ImGui truncates cursor positions, which rounds a fractional height the other way above the window's
     // top (negative y), so the page grew a pixel per row scrolled out and a row scrolled to the bottom was cut off
-    float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = floorf(fs * 2.5f);
+    float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x;
+    // a slider row is taller: label, the note line (the status pill or the "default" mark) and the track each
+    // get their own line. At the plain row's height the track crossed the "default" mark and its descenders
+    // sat on the row's bottom border.
+    float h = floorf(fs * (v.frac >= 0 ? 3.1f : 2.5f));
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));   // the row's own border shows the selection
     bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
@@ -190,8 +253,10 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     if (g_take_first || to_key) {
         ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
         ImGui::SetNavCursorVisible(true);
-        if (g_take_first) ImGui::SetScrollY(0);   // the page's top: text and a heading above the first row show
-        else ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);   // as a cursor move would (the last row whole)
+        // the page's top when nothing was remembered (text and a heading above the first row show); a
+        // remembered scroll stays, and the row is only scrolled the rest of the way into view
+        if (g_take_first && !(g_page_mem && g_page_mem->scroll > 0)) ImGui::SetScrollY(0);
+        else ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);   // as a cursor move would (the row whole)
         g_take_first = false;
         if (to_key) g_focus_key[0] = 0;
     }
@@ -217,6 +282,8 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                 step = 4;
         }
     }
+    if (foc || clicked || step) mem_touch(key);   // where this page's cursor comes back to
+    else if (hov) snprintf(g_hover_key, sizeof g_hover_key, "%s", key);
     if (foc) desc_set(g_focus, desc, key, m, disabled);
     if (hov) desc_set(g_hover, desc, key, m, disabled);
     if (!g_first.text[0]) desc_set(g_first, desc, key, m, disabled);
@@ -283,7 +350,7 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                      : m && !m->live     ? menu_text(UI_MENU_AFTER_RESTART)
                      : m                 ? menu_text(UI_MENU_APPLIES_NOW)
                                          : NULL;
-    if (pill && v.frac < 0) {
+    if (pill) {
         ImU32 pc = v.note || disabled || off ? kWarning : m && !m->live ? kWarning : kSuccess;
         float tw = font->CalcTextSizeA(small, FLT_MAX, 0, pill).x, ph = small * 1.45f, px = right - tw - 16 * g_scale;
         dl->AddRectFilled(ImVec2(px, ny - small * 0.22f), ImVec2(right, ny - small * 0.22f + ph),
@@ -299,9 +366,9 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     // the label, clipped before the value
     ImVec4 clip(p.x, p.y, value_left - fs * 0.6f, p.y + h);
     dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? kGrey : kFg, label, NULL, 0, &clip);
-    if (v.frac >= 0) {   // a slider's track under the label, filled to its share; it ends at a fixed value
-                         // column, so every slider's track has the same width whatever its value reads
-        float tx0 = p.x + pad, tx1 = fminf(right - fs * 4.2f, value_left - fs * 0.8f), tyy = ny + small * 0.55f;
+    if (v.frac >= 0) {   // a slider's track on its own line under the note, filled to its share; it ends at a
+                         // fixed value column, so every slider's track has the same width whatever its value reads
+        float tx0 = p.x + pad, tx1 = fminf(right - fs * 4.2f, value_left - fs * 0.8f), tyy = ny + small + 8 * g_scale;
         if (tx1 > tx0 + 20 * g_scale) {
             dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx1, tyy + 4 * g_scale), kBorder, 2 * g_scale);
             dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx0 + (tx1 - tx0) * v.frac, tyy + 4 * g_scale),
@@ -556,7 +623,7 @@ int opt_bind_row(const char *key, const char *label, UiTextId desc, const char *
         if (g_take_first || to_key) {
             ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
             ImGui::SetNavCursorVisible(true);
-            if (g_take_first) ImGui::SetScrollY(0);
+            if (g_take_first && !(g_page_mem && g_page_mem->scroll > 0)) ImGui::SetScrollY(0);
             else ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
             g_take_first = false;
             if (to_key) g_focus_key[0] = 0;
@@ -564,6 +631,8 @@ int opt_bind_row(const char *key, const char *label, UiTextId desc, const char *
         bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
         row_foc |= foc;
         row_hov |= hov;
+        if (foc || clicked) mem_touch(id);   // where this page's cursor comes back to, cell and all
+        else if (hov) snprintf(g_hover_key, sizeof g_hover_key, "%s", id);
         if (clicked) result = c;
         if (foc && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false) ||
                     ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)))
