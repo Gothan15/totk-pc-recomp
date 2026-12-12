@@ -1,0 +1,128 @@
+#version 450
+// Far detail (runtime/vk_far_detail.c): the distance band where a PC open world keeps its picture and
+// this one washes out. PC engines hold the far field with geometry we do not own (hierarchical LOD
+// meshes, tree impostors, terrain detail normals and cavity maps, cascades that reach the horizon);
+// the guest draws its own far LOD here and none of that is ours to re-draw in one pass. What is ours
+// is the composed picture plus the G-buffer, and the wash has three separable causes this pass
+// answers in kind, after the fog so it restores what the haze took instead of fighting it:
+//   - aerial perspective eats local contrast and saturation first: a depth-aware ring average gives
+//     the local mean and the picture is pushed away from it, more the further the pixel sits;
+//   - far terrain shading flattens because the far LOD's normals and textures are coarse: a macro
+//     normal from the depth itself, sampled wide, re-lights slopes against the sun relative to flat
+//     ground, the way a terrain detail normal would, scaled by the game's sun visibility so shadowed
+//     and underground ground is left alone;
+//   - hollows and ridges lose their modelling: a cavity term from the same ring (deeper than its
+//     surroundings darkens, shallower lightens), the poor relation of a baked cavity map.
+// It cannot invent geometry: no impostor trees, no silhouette the guest culled, no texture detail the
+// far LOD never drew. Sky, water, characters and the gloom are excluded as in the wet pass, caves fade
+// by the enclosure cube, and the band fades in past the near field (where the game's own detail is
+// already good) and out before the far plane (where depth stops meaning anything).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D scene;      // the lit scene colour, fog and carpet included
+layout(binding = 1) uniform sampler2D lin_depth;  // the game's linear depth: (z - near) / (far - near)
+layout(binding = 2) uniform sampler2D class_tex;  // G-buffer target 0: object classes
+layout(binding = 3) uniform sampler2D sun_vis;    // half-resolution lighting target, alpha: sun visibility
+layout(binding = 4) uniform sampler2D up_face;    // the game's enclosure cube, upward face (layer 2)
+layout(binding = 5, rgba16f) uniform writeonly image2D outc;  // the work image, blitted back into the scene
+
+layout(push_constant) uniform Params {
+    vec4 proj;   // projection x scale, y scale, far plane, near plane
+    vec4 size;   // scene width, height, level (1 soft, 2 strong), enclosure bound (0/1)
+    vec4 sun;    // direction toward the sun in view space (xyz), sun visibility bound (0/1)
+    vec4 up;     // world up in view space (xyz), strength (menu level and menu fade)
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+
+vec3 view_at(vec2 px, float z) {
+    vec2 ndc = px / pc.size.xy * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    vec3 c0 = texelFetch(scene, px, 0).rgb;
+    float d = texelFetch(lin_depth, px, 0).r;
+    vec3 cls = texelFetch(class_tex, px, 0).rgb;
+    // Sky, water, characters and the gloom keep their colour (the wet pass's exclusions).
+    if (d <= 0.0 || d >= 0.999 || cls.g > 0.3 || cls.b > 0.3 || abs(cls.r - 0.2) < 0.035) {
+        imageStore(outc, px, vec4(c0, 1.0));
+        return;
+    }
+    float z = metres(d);
+    // The band: in across the ground where the far LOD and the haze take over, out before the far
+    // plane. Strong reaches a little nearer and holds a little further, like a wider detail ring.
+    float strong = pc.size.z > 1.5 ? 1.0 : 0.0;
+    float band = smoothstep(mix(70.0, 55.0, strong), mix(200.0, 160.0, strong), z)
+               * (1.0 - smoothstep(1600.0, 3000.0, z));
+    if (band <= 0.003) {
+        imageStore(outc, px, vec4(c0, 1.0));
+        return;
+    }
+    float covered = 0.0;
+    if (pc.size.w > 0.5) {
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+        covered /= 16.0;
+    }
+    float w = band * pc.up.w * (1.0 - smoothstep(0.25, 0.5, covered));
+    if (w <= 0.003) {
+        imageStore(outc, px, vec4(c0, 1.0));
+        return;
+    }
+    // The ring: eight taps at a radius that grows with distance, so the local mean covers roughly the
+    // same ground near and far. Taps across a depth edge weigh little, which keeps silhouettes from
+    // haloing: a tree line against a valley must not borrow the valley's colour.
+    float r = clamp(3.0 + z / 160.0, 3.0, 14.0);
+    vec3 mean = vec3(0.0);
+    float zmean = 0.0, wsum = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.7853982;
+        ivec2 tp = clamp(px + ivec2(round(vec2(cos(a), sin(a)) * r)), ivec2(0), ivec2(pc.size.xy) - 1);
+        float tz = metres(texelFetch(lin_depth, tp, 0).r);
+        float tw = exp(-abs(tz - z) / (2.0 + 0.06 * z));
+        mean += texelFetch(scene, tp, 0).rgb * tw;
+        zmean += tz * tw;
+        wsum += tw;
+    }
+    mean /= max(wsum, 1e-4);
+    zmean /= max(wsum, 1e-4);
+    // Local contrast and saturation, the two things haze removes first. The push is clamped so a
+    // bright roof or a dark tree clump cannot ring.
+    float k = mix(0.55, 0.95, strong) * w;
+    vec3 c = mean + (c0 - mean) * (1.0 + k);
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(lum), c, 1.0 + mix(0.22, 0.38, strong) * w);
+    // Cavity: deeper than the ring reads as a hollow, shallower as a ridge. Small on purpose; it
+    // models valleys and tree-clump bases, it must not draw contours.
+    float cavity = clamp((zmean - z) / (1.5 + 0.02 * z), -1.0, 1.0);
+    c *= 1.0 + cavity * mix(0.05, 0.09, strong) * w;
+    // Macro relief: the depth normal sampled wide, lit against the sun relative to flat ground. Only
+    // where the game says sunlit, and only with a sun direction worth the name.
+    float sun_len = length(pc.sun.xyz);
+    if (sun_len > 0.5) {
+        vec3 sun = pc.sun.xyz / sun_len;
+        float vis = pc.sun.w > 0.5 ? texelFetch(sun_vis, px / 2, 0).a : 0.5;
+        float sunlit = smoothstep(0.35, 0.85, vis);
+        if (sunlit > 0.003) {
+            vec2 fp = vec2(px) + 0.5;
+            float s = r * 2.0;
+            vec3 p = view_at(fp, z);
+            vec3 pl = view_at(fp - vec2(s, 0.0),
+                              metres(texelFetch(lin_depth, clamp(px - ivec2(int(s), 0), ivec2(0),
+                                                                 ivec2(pc.size.xy) - 1), 0).r));
+            vec3 pu = view_at(fp - vec2(0.0, s),
+                              metres(texelFetch(lin_depth, clamp(px - ivec2(0, int(s)), ivec2(0),
+                                                                 ivec2(pc.size.xy) - 1), 0).r));
+            vec3 n = normalize(cross(p - pu, p - pl));
+            if (dot(n, -p) < 0.0) n = -n;
+            float flat_lit = dot(normalize(pc.up.xyz), sun);
+            float delta = clamp(dot(n, sun) - flat_lit, -0.7, 0.7);
+            c *= 1.0 + delta * mix(0.16, 0.28, strong) * w * sunlit;
+        }
+    }
+    imageStore(outc, px, vec4(max(c, vec3(0.0)), 1.0));
+}

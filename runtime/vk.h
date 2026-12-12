@@ -231,6 +231,11 @@ void vk_grass_far_release(void); // before the device goes away
 void vk_shadow_far_frame(void);
 int vk_shadow_far_wanted(void);
 void vk_shadow_far_release(void); // before the device goes away
+// vk_far_detail.c: far-field detail (TOTK_FAR_DETAIL), recorded from vk_contact_exec after the fog
+// and the far-grass carpet.
+void vk_far_detail_frame(void);
+int vk_far_detail_wanted(void);
+void vk_far_detail_release(void); // before the device goes away
 // vk_particles.c: ambient particles (TOTK_AMBIENT_PARTICLES), recorded from vk_contact_exec after the god rays.
 // vk_particles_frame reads the settings at each present; vk_particles_wanted: on, with density, and runnable.
 void vk_particles_frame(void);

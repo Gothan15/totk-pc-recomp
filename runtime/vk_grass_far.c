@@ -11,6 +11,7 @@
 // built here. What this pass is: one full-screen dispatch at the contact shadows' point, after the
 // fog and the wet ground, in place when the scene colour has storage usage, else through a work image
 // blitted back, as the fog's blend does. Off records nothing.
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,6 +27,7 @@
 static struct {
     int ok;      // -1 not built, 0 failed, 1 ready
     int level;   // the setting as of the last present (vk_grass_far_frame): 0 off, 1 carpet, 2 deep
+    float reach; // where the game's blades end, metres: the carpet's fade-in is chained to it
     PFN_vkCmdPushDescriptorSetKHR push;
     VkSampler nearest;
     struct { VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkPipeline pipe; } pass, pass_scene;
@@ -41,6 +43,19 @@ static struct {
 void vk_grass_far_frame(void) {
     const char *v = cfg_value("TOTK_GRASS_FAR");
     S.level = !strcmp(v, "carpet") ? 1 : !strcmp(v, "deep") ? 2 : 0;
+    // The blade reach the carpet chains to, as resolution.c computes it: grass_blade_range percent of
+    // the game's 62.5 m, with "auto" deriving it from the grass map (sqrt on 1.4.3). Read live here so
+    // the seam follows the setting; the blade range itself is a restart setting, so in practice this
+    // only moves when the ini does. The game's own LOD clamp can cap the real reach below this, which
+    // only widens the overlap, never opens a gap.
+    int map = cfg_int("TOTK_GRASS_RANGE");
+    map = map < 50 ? 50 : map > 400 ? 400 : map;
+    const char *b = cfg_value("TOTK_GRASS_BLADE_RANGE");
+    char *end = NULL;
+    double blade = strcmp(b, "auto") ? strtod(b, &end) : 0;
+    if (!strcmp(b, "auto") || end == b || (end && *end) || !(blade > 0)) blade = 10.0 * sqrt((double)map);
+    blade = blade < 50 ? 50 : blade > 400 ? 400 : blade;
+    S.reach = (float)(62.5 * blade / 100.0);
 }
 
 int vk_grass_far_wanted(void) { return S.ok != 0 && S.level > 0; }
@@ -70,7 +85,7 @@ static VkDescriptorSetLayout make_dsl(const VkCtx *c, const VkDescriptorType *ty
 
 static int make_pipe(const VkCtx *c, VkDescriptorSetLayout dsl, const uint32_t *spv, size_t spv_size,
                      VkPipelineLayout *layout, VkPipeline *pipe) {
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 80};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = spv_size,
@@ -199,11 +214,15 @@ void vk_grass_far_exec(VkExec *ex, const VkExecJob *j) {
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_GRASS_FAR);
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
-    float pc[20] = {j->pc[0], j->pc[1], j->pc[2], j->znear, (float)w, (float)h, (float)S.level, up ? 1.0f : 0.0f};
+    float pc[24] = {j->pc[0], j->pc[1], j->pc[2], j->znear, (float)w, (float)h, (float)S.level, up ? 1.0f : 0.0f};
     memcpy(pc + 8, j->water_axes[0], 4 * sizeof(float));    // axis_x and the camera's world x
     memcpy(pc + 12, j->water_axes[1], 4 * sizeof(float));   // axis_z and the camera's world z
     memcpy(pc + 16, j->water_axes[2], 3 * sizeof(float));   // axis_up
     pc[19] = (float)(plat_now_ns() % 3600000000000ull) / 1e9f;   // the sway clock, wrapping hourly
+    // The chained band: in across the far blade ring's thinning ground, full where the blades end
+    // (S.reach), out before the horizon; deep holds the wider ring.
+    pc[20] = 0.45f * S.reach, pc[21] = 1.05f * S.reach;
+    pc[22] = S.level == 2 ? 650.0f : 420.0f, pc[23] = S.level == 2 ? 1100.0f : 750.0f;
     if (in_place) {
         VkDescriptorImageInfo ii[4] = {{VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL},
                                        {S.nearest, dv, VK_IMAGE_LAYOUT_GENERAL},
@@ -250,7 +269,8 @@ void vk_grass_far_exec(VkExec *ex, const VkExecJob *j) {
     vk_fx_times_end(cb, fx);
     ex->recorded += in_place ? 5 : 6;
     if (!S.runs++)
-        rt_log("far grass: %s on a %ux%u scene, %s", S.level == 2 ? "deep" : "carpet", w, h,
+        rt_log("far grass: %s on a %ux%u scene, chained to the blades at %.0f m (in %.0f-%.0f m, out %.0f-%.0f m), %s",
+               S.level == 2 ? "deep" : "carpet", w, h, S.reach, pc[20], pc[21], pc[22], pc[23],
                in_place ? "in place" : "through a work image (no storage usage on the scene colour)");
     vk_exec_draw_new_cb(ex);
 }
