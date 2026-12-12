@@ -1675,7 +1675,7 @@ static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN,   UI_MENU_TAB_
                                               UI_MENU_TAB_ADVANCED, UI_MENU_TAB_MODS,   UI_MENU_TAB_CHEATS};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
-static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
+static int g_focus_page = -1;   // this tab takes the cursor back to its last row once shown; -1 none
 
 // A row of another tab: that tab opens with the row under the cursor.
 static void go_to(int tab, const char *key) {
@@ -1875,7 +1875,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     if (step) g_tab_request = (g_tab + step + TAB_COUNT) % TAB_COUNT;
     if (g_tab_request >= 0) {
         g_tab = g_tab_request;
-        g_focus_page = g_tab_request;   // the new page's first row takes the cursor
+        g_focus_page = g_tab_request;   // the new page takes the cursor back to its last row
         g_tab_request = -1;
     }
 
@@ -1888,11 +1888,14 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 
     // sidebar: drawn in this window, not a child, so the page rows stay a direct NavFlattened child and the
     // D-pad keeps its moves (the old tab bar's reason, kept). The active item carries the steel bar and its
-    // modified counter in mono; a click or A on an item selects it.
+    // modified counter in mono; a click or A on an item selects it. The items share the body's height: at
+    // their full height the nine sections ran past it and the last one (Cheats) stood cut by the description
+    // bar, so the step shrinks to fit and every section stays whole above the bar.
+    float side_step = fminf(fs * 2.1f + 8 * scale, body_h / (float)TAB_COUNT);
     for (int k = 0; k < TAB_COUNT; k++) {
-        ImGui::SetCursorPos(ImVec2(st.WindowPadding.x, body_y + k * (fs * 2.1f + 8 * scale)));
+        ImGui::SetCursorPos(ImVec2(st.WindowPadding.x, body_y + k * side_step));
         ImVec2 p = ImGui::GetCursorScreenPos();
-        float iw = side_w - 16 * scale, ih = fs * 2.1f;
+        float iw = side_w - 16 * scale, ih = side_step - 8 * scale;
         ImGui::PushID(k);
         ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
         bool clicked = ImGui::InvisibleButton("##section", ImVec2(iw, ih), ImGuiButtonFlags_EnableNav);
@@ -2448,7 +2451,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
         io.ClearInputKeys();
         io.ClearInputMouse();
         g_last_ns = 0;
-        g_focus_page = g_tab_request >= 0 ? g_tab_request : g_tab;   // opening: the first row has the cursor
+        g_focus_page = g_tab_request >= 0 ? g_tab_request : g_tab;   // opening: back on the row it was left on
         if (GImGui->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, false);   // a confirmation left open on closing
         g_modal = false;
         g_search[0] = 0;   // opening: the search starts empty

@@ -1264,15 +1264,19 @@ static int in_list(const uint64_t *l, int n, uint64_t a) {
 void vk_dlaa_game_present(void) {
     __atomic_add_fetch(&CJ.presents, 1, __ATOMIC_RELEASE);
     // frame generation stops while a menu's background (the map, the pause menu; AppMap_00 is open all through play:
-    // the minimap) or a loading or event fade is up (the game's screens, read on its thread);
-    // the frame after it starts without history
+    // the minimap), the title menu or one of its save lists, or a loading or event fade is up (the game's screens,
+    // read on its thread); the frame after it starts without history. The title was missing from this list, so
+    // generated frames ran over it while every scene effect was already gated off there (menu_cursor.c
+    // menu_fx_blocked): its picture is the game's own, with no interpolated frame in between.
     if (!vk_fg_active()) return;
-    static const char *const ui[] = {"AppMenuBG_00", "LoadingFade_00", "EventFade_00"};
+    static const char *const ui[] = {"AppMenuBG_00", "LoadingFade_00", "EventFade_00",
+                                     "Title_00",     "SystemLoadList_00", "SystemSaveLoad_00"};
     static int last = -1;
     int m = 0;
-    for (int i = 0; i < 3; i++) m |= menu_ui_open(ui[i]) << i;
-    if (m != last) rt_log("fg: screens open: %s%s%s%s", m & 1 ? "menu background (map, pause menu) " : "", m & 2 ? "loading fade " : "",
-                          m & 4 ? "event fade" : "", m ? "" : "none (frame generation may run)");
+    for (int i = 0; i < 6; i++) m |= menu_ui_open(ui[i]) << i;
+    if (m != last) rt_log("fg: screens open: %s%s%s%s%s", m & 1 ? "menu background (map, pause menu) " : "",
+                          m & 2 ? "loading fade " : "", m & 4 ? "event fade " : "", m & 0x38 ? "title " : "",
+                          m ? "" : "none (frame generation may run)");
     last = m;
     vk_fg_menu(m != 0);
 }
@@ -2314,6 +2318,11 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
         // an upscaler's picture is already anti-aliased, and SMAA that could not be made leaves the frame to the
         // game's FXAA: both read as the FXAA in what follows
         if (mode == 2 && (dl_active() || !vk_smaa_ready())) mode = 1;
+        // the title keeps the game's own anti-aliasing (menu_cursor.c menu_title_open): SMAA and fxaa = 0 both
+        // give way to the game's FXAA there, as the colour pass gives way whole (vk_color.c). A scene upscaler
+        // still replaces the scaling draw below (D.up) and FSR in place still skips the FXAA it sharpens over:
+        // that is the resolution pipeline the player picked, not a post effect over the menu.
+        if (mode != 1 && menu_title_open()) mode = 1;
         fxaa = mode == 1;
         if (mode == 0 && !fx_found && !fx_reported && ++fx_off_frames == 3600) {
             fx_reported = 1;

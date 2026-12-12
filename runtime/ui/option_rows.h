@@ -33,7 +33,9 @@ ImFont *menu_font_mono(void);
 void opt_reserve_bottom(float h);
 // The height opt_reserve_bottom keeps free, for a tab that lays out its own panes (ui/amiibo_page.cpp).
 float opt_bottom(void);
-// The next page's first row takes the controller's cursor (opening the menu, switching tabs).
+// The next page shown takes the controller's cursor back to the row it was left on, at the scroll it was
+// left at (opening the menu, switching tabs); a page never touched, or whose row is gone, starts on its
+// first row. The row shows the selection border and bar, as any focused row does.
 void opt_focus_first(void);
 // The row of key (or button id) takes the cursor, scrolled into view, when it is next drawn.
 void opt_focus_key(const char *key);

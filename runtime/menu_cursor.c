@@ -727,6 +727,40 @@ int menu_fx_blocked(void) {
     return blocked;
 }
 
+// The title menu or one of its save lists is up, for the title's own gate (vk_color.c, vk_dlaa.c, vk_fsr.c):
+// menu_fx_blocked already keeps the scene effects and the colour grade off the title, but a game menu keeps CAS
+// sharpening, SMAA in the FXAA's place and the FSR 1 window scale, and frame generation ran there because its
+// screen list (vk_dlaa.c vk_dlaa_game_present) never named the title. The title is the game's own menu with only
+// the exit-to-desktop button added (exit_buttons.c), so its picture stays the game's: no host shader over it.
+// Scanned at most every 50 ms and cached, like menu_fx_blocked.
+int menu_title_open(void) {
+    if (!RT_V143) return 0;
+    static volatile int32_t cached;
+    static volatile uint64_t scanned_at;
+    uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scanned_at, __ATOMIC_RELAXED);
+    if (prev && now - prev < 50) return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&scanned_at, &prev, now, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    main_range();
+    int title = 0;
+    uint64_t sm = screen_mgr();
+    if (sm) {
+        int32_t n = (int32_t)rd32(sm + SM_COUNT);
+        uint64_t arr = rd64(sm + SM_SCREENS);
+        if (n > 0 && n <= 1024 && ok_at(arr, 8ull * (uint64_t)n))
+            for (int32_t i = 0; i < n && !title; i++) {
+                uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+                if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+                char nm[48];
+                layout_name(scr, nm, sizeof nm);
+                title = !strcmp(nm, "Title_00") || !strcmp(nm, "SystemLoadList_00") ||
+                        !strcmp(nm, "SystemSaveLoad_00");
+            }
+    }
+    __atomic_store_n(&cached, title, __ATOMIC_RELAXED);
+    return title;
+}
+
 // The game is in one of its own depth-of-field moments, for vk_dof.c's "game" mode: our bokeh
 // stands in only there and normal play stays sharp. There is no guest flag or pass this port can
 // read that says "the vanilla depth of field is on", and its focus and strength never reach the
