@@ -965,14 +965,20 @@ static int64_t host_read_at(PlatFile *f, void *buf, uint32_t n, uint64_t off) {
 
 // Quick load (quicksave.c, fs_save_read_from): while set, a read-only open of a file of any slot folder of the save
 // mount (save:/slot_NN/<file>) opens <file> of this folder instead, so the game loads the quick save whichever slot it
-// was asked to load, and no slot of the save is written for it.
+// was asked to load, and no slot of the save is written for it. fs_save_read_from_slot narrows that to one slot
+// folder (slot 5, the last autosave): the quick save then shows in the game's load list in that slot's place and
+// loads from there, while every other slot reads as it is. Writes are never redirected either way.
 static char read_from[PATH_CAP];
-static volatile int32_t read_from_on, read_from_hits;
+static volatile int32_t read_from_on, read_from_hits, read_from_slot = -1;   // -1: any slot; else only slot_<n>
 
-void fs_save_read_from(const char *dir) {
-    if (dir) snprintf(read_from, sizeof read_from, "%s", dir), plat_xchg32(&read_from_hits, 0);
+void fs_save_read_from_slot(const char *dir, int slot) {
+    if (dir)
+        snprintf(read_from, sizeof read_from, "%s", dir), plat_xchg32(&read_from_hits, 0),
+            plat_xchg32(&read_from_slot, slot);
     plat_xchg32(&read_from_on, dir != NULL);
 }
+
+void fs_save_read_from(const char *dir) { fs_save_read_from_slot(dir, -1); }
 
 int fs_save_read_from_hits(void) { return plat_cas32(&read_from_hits, 0, 0); }
 
@@ -980,12 +986,15 @@ static void redirect_slot_read(const char *path, char *p, size_t cap) {
     const char *rest = strstr(path, ":/slot_");
     if (!rest) return;
     const char *d = rest + 7, *file;
-    while (*d >= '0' && *d <= '9') d++;
+    int slot = 0;
+    while (*d >= '0' && *d <= '9') { if (slot < 1000) slot = slot * 10 + (*d - '0'); d++; }
     if (d == rest + 7 || *d != '/' || !d[1] || strchr(d + 1, '/')) return;
+    int only = plat_cas32(&read_from_slot, 0, 0);
+    if (only >= 0 && slot != only) return;   // the load list's quick save: the other slots read as they are
     file = d + 1;
     char q[PATH_CAP];
     if (snprintf(q, sizeof q, "%s/%s", read_from, file) >= (int)sizeof q || plat_fs_kind(q) != PLAT_FS_FILE) return;
-    rt_log("fs: quick load: %s read from %s", path, q);
+    rt_log(only >= 0 ? "fs: quicksave in list: %s read from %s" : "fs: quick load: %s read from %s", path, q);
     snprintf(p, cap, "%s", q);
     plat_inc32(&read_from_hits);
 }

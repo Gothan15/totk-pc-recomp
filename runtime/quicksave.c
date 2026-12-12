@@ -22,6 +22,14 @@
 // the list offered first, and no slot of the save is written for it (quicksave_poll); the redirect ends with the load
 // (reads_watch).
 //
+// With TOTK_QUICKSAVE_IN_LIST on (the default, live; it needs TOTK_QUICKSAVE), the quick save also shows in the
+// game's own load list, in the place of the last autosave (slot_05), and choosing it there loads it: while the pause
+// menu, the list or its confirmation has the focus box, read-only opens of slot_05's files open the quick save's
+// instead (fs_save_read_from_slot), so the list's caption for that entry is the quick save's time and place, labelled
+// an autosave by the game, and a load of that entry reads the quick save. The real slot_05 is never written or
+// moved; the redirect ends when the menus close without a load, or with the load it started (list_watch). The pause
+// menu arms it before the list opens, because the list reads every slot's caption as it opens.
+//
 // Both start only in play: the world loaded, the HUD's PlayerStatus_00 open, no screen with the focus box, no dialogue
 // box and no loading fade. Script lines QUICKSAVE and QUICKLOAD (input.c) start them as the keys do.
 //
@@ -87,6 +95,8 @@ static int key_setting(const char *var, const char *ini) {
     return k;
 }
 
+static int in_list;   // TOTK_QUICKSAVE_IN_LIST with the switch on, read with it below
+
 // The keys are read with the switch, so with it off nothing is logged
 int quicksave_on(void) {
     static unsigned seen = ~0u;
@@ -96,6 +106,7 @@ int quicksave_on(void) {
     int was = on, want = cfg_bool("TOTK_QUICKSAVE");
     static int told;
     seen = v, on = RT_V143 && want;
+    in_list = on && cfg_bool("TOTK_QUICKSAVE_IN_LIST");
     // The game's addresses below are 1.4.3's: on 1.1.0 and 1.2.1 the setting is refused once, and no call is made
     if (want && !RT_V143 && !told) told = 1, rt_log("quicksave: game 1.4.3 only; quick save and quick load stay off");
     if (!on) return 0;
@@ -109,6 +120,9 @@ int quicksave_on(void) {
     save_key = s, load_key = l;
     return on;
 }
+
+// The quick save in the game's load list (list_watch): on only with quick save itself
+static int quicksave_in_list_on(void) { return quicksave_on() && in_list; }
 
 void quicksave_request(int load) {
     if (!quicksave_on()) return;
@@ -310,6 +324,110 @@ static void reads_watch(uint64_t now) {
     else if (now - m.back_since >= BACK_MS) reads_end("the load is over");
 }
 
+// ---- the quick save in the game's load list (TOTK_QUICKSAVE_IN_LIST)
+// The list enumerates the save's slots by fixed index (slot_00, the manual save, and slot_01..slot_05, the
+// autosaves) and reads each one's caption as it opens, so an invented slot_06 would never show; instead the last
+// autosave's place is borrowed for reading only. Arming on the pause menu (Pouch_00), before Load is pressed, is
+// what gets the quick save's caption read: arming on the list itself could be a frame after its captions. Only
+// slot_05's read-only opens are redirected (fs_save_read_from_slot); the other entries, the manual save, every
+// write and the autosaves read and write as they are, and the real slot_05 stays on disk untouched, so turning
+// the setting off shows it again. A load chosen from the list keeps the redirect until it ends, as quick load's
+// does (the loading fade closed and the HUD back BACK_MS, or READ_MAX_MS at the latest); closing the menus
+// without a load ends it at once. Quick load (F7) owns the redirect while it runs: this watch stands aside then.
+#define LIST_SLOT 5        // slot_05, the last autosave, whose place in the list the quick save takes
+#define LIST_CHECK_MS 50   // the screens are looked at this often; arming in the pause menu leaves time before Load
+static struct {
+    int armed, loading, chosen, saw_confirm, told_none;
+    int hits_at_confirm;              // redirected opens up to the confirmation: caption reads, not the load's
+    uint64_t check_at, loading_since, back_since, confirm_left_at;
+    int fade_seen;
+} lst;
+
+static void list_end(const char *why) {
+    if (!lst.armed && !lst.loading) return;
+    fs_save_read_from(NULL);
+    rt_log("quicksave in list: slot_0%d reads go to the save again (%s, %d files read from the quick save)",
+           LIST_SLOT, why, fs_save_read_from_hits());
+    lst.armed = lst.loading = lst.chosen = lst.saw_confirm = lst.fade_seen = 0;
+    lst.back_since = lst.confirm_left_at = 0;
+}
+
+// Once per pad read while quick load is idle (quicksave_poll), throttled to LIST_CHECK_MS
+static void list_watch(uint64_t now) {
+    if (now - lst.check_at < LIST_CHECK_MS) return;
+    lst.check_at = now;
+    if (!quicksave_in_list_on()) { list_end("the setting is off"); return; }
+    char scr[48];
+    uint64_t node;
+    int focus = menu_ui_focus(scr, sizeof scr, &node);
+    int in_menus = focus && (!strcmp(scr, "Pouch_00") || !strcmp(scr, "SystemLoadList_00") ||
+                             !strcmp(scr, "SystemSaveLoad_00"));
+    if (lst.loading) {
+        // A load from the list is under way (the chosen entry, or another one: only slot_05's reads are
+        // redirected, so another entry loads as it is and this only waits to switch off)
+        if (!lst.chosen && fs_save_read_from_hits() > lst.hits_at_confirm) {
+            lst.chosen = 1;
+            rt_log("quicksave in list: loading the quick save from the load list (the slot_0%d entry)", LIST_SLOT);
+        }
+        if (menu_ui_open("LoadingFade_00")) lst.fade_seen = 1, lst.back_since = 0;
+        else if (in_menus) {   // the load did not happen and the menus are back: stay armed for the list
+            lst.loading = lst.chosen = lst.saw_confirm = lst.fade_seen = 0;
+            lst.back_since = lst.confirm_left_at = 0;
+            rt_log("quicksave in list: back in the menus; the slot_0%d entry still shows the quick save", LIST_SLOT);
+        } else if (lst.fade_seen && menu_ui_open("PlayerStatus_00")) {
+            if (!lst.back_since) lst.back_since = now;
+            else if (now - lst.back_since >= BACK_MS)
+                list_end(lst.chosen ? "the load is over" : "another save was loaded");
+        } else lst.back_since = 0;
+        if (lst.loading && now - lst.loading_since > READ_MAX_MS) list_end("the load did not end in time");
+        return;
+    }
+    if (!in_menus) {
+        lst.told_none = 0;
+        if (lst.armed && lst.saw_confirm) {
+            // The confirmation closed with no menu taking the focus: a load is starting (its fade, or the chosen
+            // entry's own reads past the caption baseline), or the manual save is being written and the pause
+            // menu is about to take the focus back. Wait LOAD_MS for the fade before calling it closed menus,
+            // as quick load does; the redirect is slot_05's reads only meanwhile.
+            if (!lst.confirm_left_at) lst.confirm_left_at = now;
+            if (menu_ui_open("LoadingFade_00") || fs_save_read_from_hits() > lst.hits_at_confirm) {
+                lst.loading = 1, lst.loading_since = now, lst.back_since = 0;
+                lst.fade_seen = menu_ui_open("LoadingFade_00");
+                return;
+            }
+            if (now - lst.confirm_left_at <= LOAD_MS) return;
+        }
+        list_end("the menus closed");
+        return;
+    }
+    lst.confirm_left_at = 0;
+    if (!lst.armed) {
+        char data[1200];
+        if (!quicksave_dir(data, sizeof data)) {
+            if (!lst.told_none)
+                lst.told_none = 1, rt_log("quicksave in list: there is no quick save; the list shows the slots as they are");
+            return;
+        }
+        fs_save_read_from_slot(data, LIST_SLOT);
+        lst.armed = 1, lst.saw_confirm = 0, lst.hits_at_confirm = 0;
+        rt_log("quicksave in list: the slot_0%d entry of the load list shows the quick save (%s); "
+               "the real autosave is not touched", LIST_SLOT, data);
+    }
+    if (!strcmp(scr, "SystemSaveLoad_00")) {
+        // "Load this save?" (or the manual save's own confirmation, whose reads are slot_00's): the caption reads
+        // up to here are the baseline; reads past it, once the confirmation closes, are the load's own
+        lst.saw_confirm = 1, lst.hits_at_confirm = fs_save_read_from_hits();
+    } else if (lst.saw_confirm && !strcmp(scr, "SystemLoadList_00")) {
+        lst.saw_confirm = 0;   // cancelled back to the list
+    } else if (lst.saw_confirm && !strcmp(scr, "Pouch_00")) {
+        lst.saw_confirm = 0;   // the manual save's confirmation, back to the pause menu: nothing was loaded
+    }
+    // The fade opens while the confirmation still holds the focus box: the load has started either way
+    if (lst.saw_confirm && menu_ui_open("LoadingFade_00")) {
+        lst.loading = 1, lst.loading_since = now, lst.fade_seen = 1, lst.back_since = 0;
+    }
+}
+
 static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
     if (m.reading && m.state == ST_IDLE) reads_watch(plat_now_ms());
     if (m.state == ST_IDLE && __atomic_load_n(&g_request, __ATOMIC_RELAXED) != REQ_LOAD) return 0;   // a plain read
@@ -320,6 +438,7 @@ static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx,
         if (!quicksave_dir(data, sizeof data)) { say(UI_QS_NONE, "quickload", "there is no quick save"); return 0; }
         const char *why = not_in_play();
         if (why) { say(UI_QS_NOT_NOW, "quickload: not now", why); return 0; }
+        list_end("quick load takes over");   // F7 owns the slot redirect from here; the list watch stands aside
         rt_log("quickload: through the game's load menu, under the held picture");
         menu_toast(UI_QS_LOADING, 4000);
         m.started = now;
@@ -428,11 +547,18 @@ static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx,
 }
 
 int quicksave_poll(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
-    if (!m.reading && m.state == ST_IDLE && __atomic_load_n(&g_request, __ATOMIC_RELAXED) != REQ_LOAD) return 0;
+    int load = __atomic_load_n(&g_request, __ATOMIC_RELAXED) == REQ_LOAD;
+    if (!m.reading && m.state == ST_IDLE && !load && !lst.armed && !lst.loading && !quicksave_in_list_on())
+        return 0;   // nothing running and the load list does not show the quick save: a plain read
     if (!plat_mutex_trylock(&qs_lock)) {   // another pad read steps it: this one gets the same presses
         if (m.state == ST_IDLE) return 0;
         *buttons = plat_now_ms() < m.press_until ? m.press_bit : 0, *lx = *ly = *rx = *ry = 0;
         return 1;
+    }
+    if (m.state == ST_IDLE && !m.reading && !load) {
+        list_watch(plat_now_ms());   // the player's own menus: the input is theirs, untouched
+        plat_mutex_unlock(&qs_lock);
+        return 0;
     }
     int r = poll_locked(buttons, lx, ly, rx, ry);
     plat_mutex_unlock(&qs_lock);
