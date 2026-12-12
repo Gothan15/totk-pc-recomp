@@ -538,6 +538,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_QUICKSAVE_KEY] = "Quick save key",
     [UI_MENU_QUICKLOAD_KEY] = "Quick load key",
     [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).\nPerformance: no impact.",
+    [UI_MENU_QUICKSAVE_IN_LIST] = "Quick save in the load list",
+    [UI_MENU_QUICKSAVE_IN_LIST_DESC] = "With quick save on (the row above), the quick save also shows in the game's own load list, in the place of the last autosave (slot_05): the game labels it as an autosave, and its time and place are the quick save's. Choosing it loads the quick save. The real autosave is not touched on disk: only reads of that slot are redirected while the pause menu and the list are open, and turning this off shows the real autosave again. No game slot is written. Game 1.4.3 only.\nStability: the last autosave is hidden in the list while this is on; its file stays as it is.",
     [UI_QS_SAVED] = "Game saved",
     [UI_QS_LOADING] = "Loading the quick save",
     [UI_QS_NOT_NOW] = "Quick save is not possible right now",
@@ -5869,6 +5871,17 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                    "activado, las dos teclas no hacen nada más (aparece una nota cuando una "
                                    "asignación también usa la tecla). totk.ini acepta cualquier nombre de tecla de "
                                    "las asignaciones (quicksave_key, quickload_key).\nRendimiento: sin impacto.",
+    [UI_MENU_QUICKSAVE_IN_LIST] = "Guardado rápido en la lista de carga",
+    [UI_MENU_QUICKSAVE_IN_LIST_DESC] = "Con el guardado rápido activado (la fila de arriba), el guardado rápido también "
+                                       "aparece en la lista de carga del propio juego, en el lugar del último "
+                                       "autoguardado (slot_05): el juego lo etiqueta como autoguardado, y su hora y "
+                                       "su lugar son los del guardado rápido. Al elegirlo se carga el guardado "
+                                       "rápido. El autoguardado real no se toca en disco: solo se redirigen las "
+                                       "lecturas de ese slot mientras el menú de pausa y la lista están abiertos, y "
+                                       "al apagar esto vuelve a verse el autoguardado real. No se escribe ningún "
+                                       "slot del juego. Solo la versión 1.4.3 del juego.\nEstabilidad: el último "
+                                       "autoguardado queda oculto en la lista mientras esto está activado; su "
+                                       "archivo queda como está.",
     [UI_QS_SAVED] = "Partida guardada",
     [UI_QS_LOADING] = "Cargando el guardado rápido",
     [UI_QS_NOT_NOW] = "El guardado rápido no es posible ahora",
