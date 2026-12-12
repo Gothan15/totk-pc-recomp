@@ -271,6 +271,21 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
         // caustics ride the swell instead of being painted on the rest plane.
         pattern_xz += (view.xz / max(abs(view.y), 0.25)) * pack_height * 1.6 * wave_fade;
     }
+    // How far into the distant-water treatment this pixel is: the seam is the smoothstep itself, so
+    // near water is untouched and the far look fades in across 140-520 m with no visible join.
+    float far_fade = smoothstep(140.0, 520.0, dist);
+    if (!pack && far_fade > 0.0) {
+        // Distant lakes read as empty pale patches without this: the detail octaves have faded out
+        // by their own LOD, the simulated slope is flat, and a perfectly flat sheet at a grazing
+        // angle is one uniform mirror of the horizon sky. A broad, slow swell (tens of metres
+        // across, the gradient of the same fbm the foam breaks up with) tilts the normal in
+        // patches, so the Fresnel share and the sky sample vary across the lake and it reads as
+        // water again instead of a blank ellipse.
+        vec2 swell_p = pos.xz * 0.018 + vec2(t * 0.008, t * 0.005);
+        float swell_h = fbm2(swell_p);
+        slope += vec2(fbm2(swell_p + vec2(0.11, 0.0)) - swell_h,
+                      fbm2(swell_p + vec2(0.0, 0.11)) - swell_h) * (0.55 * far_fade);
+    }
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     float ndv = max(dot(n, view), 0.0);
     // The shader level reflects harder and earlier: a lower exponent and a higher floor give the
@@ -278,10 +293,10 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     float fresnel = pack ? 0.03 + 0.97 * pow(1.0 - ndv, 4.0)
                          : 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
     // Far water calms down instead of saturating to a flat sheet of sky colour: past a few
-    // hundred metres the reflection share is capped and the detail is already gone, so distant
-    // lakes read as quiet water under the horizon haze rather than gold patches.
-    float far_fade = smoothstep(140.0, 520.0, dist);
-    fresnel = mix(fresnel, min(fresnel, 0.52), far_fade);
+    // hundred metres the reflection share is capped well under half, so the transmitted body
+    // colour (below) carries the lake and the sky only sheens it. The old 0.52 cap still left
+    // distant lakes more than half horizon-white, which is what read as empty.
+    fresnel = mix(fresnel, min(fresnel, pack ? 0.52 : 0.38), far_fade);
 
     // Refraction: the bed seen through the tilted surface, sampled from the scene copy. A sample
     // that lands on something in front of the surface (a rock, the character) is rejected. The
@@ -321,7 +336,11 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     } else {
         vec3 deep = vec3(0.012, 0.075, 0.095) * (0.35 + lum * 1.6);
         float absorb = 0.20 + 0.38 * (1.0 - abs(view.y));
-        transmitted = mix(transmitted, deep + transmitted * 0.38, absorb * 0.55);
+        // Far away the native colour arrives already washed pale by the game's aerial fog, and
+        // the gentle near absorption cannot bring the body colour back: distant water takes the
+        // deep tint at a fixed, stronger share, fading in with far_fade so the seam stays hidden.
+        transmitted = mix(transmitted, deep + transmitted * 0.38,
+                          mix(absorb * 0.55, 0.58, far_fade));
     }
 
     // Crest lightening and trough darkening from the simulated height itself, plus the
@@ -342,6 +361,9 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
     vec3 refl = reflect(-view, n);
     refl.y = abs(refl.y);
     vec3 sky = sky_sample(pos, refl, base, dist);
+    // The reflected horizon sky is near-white; on distant water it is pulled toward the blue the
+    // same sky shows higher up, so the sheen tints the lake instead of bleaching it.
+    if (!pack) sky = mix(sky, sky * vec3(0.52, 0.70, 0.94), far_fade * 0.70);
     if (pack) {
         // A second, wider reflection tap softens the mirror and picks up more of the shore and
         // sky gradient; the scene copy already carries the SSR pass where it ran.
@@ -364,7 +386,10 @@ vec3 shade_surface(ivec2 q, vec3 base, vec3 pos, vec2 sim_slope, float height, f
                           * (pack ? 3.4 : quality > 1.5 ? 2.6 : 1.9) * (0.35 + 0.65 * spec_aa)
                       + pow(ndh, 64.0) * (pack ? 0.24 : 0.14);
         vec3 sun_colour = mix(vec3(1.0, 0.52, 0.28), vec3(1.0, 0.95, 0.86), clamp(sun.y * 1.7, 0.0, 1.0));
-        colour += sun_colour * glitter * day * (0.25 + fresnel);
+        // The broad sheen lobe is the other half of the distant wash-out: it eases off far away,
+        // where one pixel covers whole wave facets and the lobe only adds flat white.
+        colour += sun_colour * glitter * day * (0.25 + fresnel)
+                * (pack ? 1.0 : mix(1.0, 0.45, far_fade));
     }
 
     // Foam: where a near neighbour is not water at a similar depth (the shoreline), and on
