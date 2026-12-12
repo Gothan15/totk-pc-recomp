@@ -2050,14 +2050,22 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         ImGui::TextDisabled("%s", menu_text(UI_MENU_SHORTCUTS));
     const char *cont = menu_text(UI_MENU_CONTINUE), *quit = menu_text(UI_MENU_QUIT);
     float bw = fmaxf(ImGui::CalcTextSize(cont).x, ImGui::CalcTextSize(quit).x) + st.FramePadding.x * 4;
-    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - st.WindowPadding.x - bw * 2 - st.ItemSpacing.x, y));
+    // the two footer buttons sink a hair while held and ease back, like the rows (option_rows.cpp)
+    static float cont_press, quit_press;
+    float bdt = ImGui::GetIO().DeltaTime > 0.05f ? 0.05f : ImGui::GetIO().DeltaTime;
+    float bk = 1.0f - expf(-14.0f * bdt);
+    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - st.WindowPadding.x - bw * 2 - st.ItemSpacing.x,
+                               y + cont_press * 2.0f * scale));
     ImGui::PushStyleColor(ImGuiCol_Button, menu_theme_light() ? ImVec4(0.145f, 0.149f, 0.161f, 1) : ImVec4(0.36f, 0.47f, 0.68f, 1));   // primary, darkened for white text
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, menu_theme_light() ? ImVec4(0.153f, 0.235f, 0.392f, 1) : ImVec4(0.42f, 0.54f, 0.76f, 1));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.97f, 0.98f, 1, 1));
     if (ImGui::Button(cont, ImVec2(bw, 0))) set_open(0);
+    cont_press += ((ImGui::IsItemActive() ? 1.0f : 0.0f) - cont_press) * bk;
     ImGui::PopStyleColor(3);
     ImGui::SameLine();
+    ImGui::SetCursorPosY(y + quit_press * 2.0f * scale);
     if (ImGui::Button(quit, ImVec2(bw, 0))) gfx_window_request_close();
+    quit_press += ((ImGui::IsItemActive() ? 1.0f : 0.0f) - quit_press) * bk;
     bool was_modal = g_modal || binds_modal();
     if (g_tab != TAB_ADVANCED && g_tab != TAB_CONTROLS) g_modal = false;
     if (!was_modal && !typing &&

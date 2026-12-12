@@ -22,6 +22,8 @@ struct MenuPal {
     ImU32 success;   // applies-at-once pill
     ImU32 desc;      // description bar text
     ImU32 desc_note; // the impact note closing a description
+    ImU32 knob;      // a switch's thumb (the panel's bg-background thumb, never the ink)
+    ImU32 switch_off;// a switch's track at rest (the panel's bg-input)
 };
 
 inline bool menu_theme_light(void) { return strcmp(cfg_value("TOTK_MENU_THEME"), "dark") != 0; }
@@ -32,7 +34,8 @@ inline const MenuPal &menu_pal(void) {
                                  IM_COL32(105, 112, 122, 255), IM_COL32(36, 43, 53, 255),
                                  IM_COL32(14, 18, 26, 255),    IM_COL32(22, 26, 33, 255),
                                  IM_COL32(222, 169, 96, 255),  IM_COL32(108, 176, 137, 255),
-                                 IM_COL32(191, 199, 209, 255), IM_COL32(155, 173, 192, 255)};
+                                 IM_COL32(191, 199, 209, 255), IM_COL32(155, 173, 192, 255),
+                                 IM_COL32(219, 224, 230, 255), IM_COL32(52, 62, 76, 255)};
     // usb_monitor light tokens (globals.css :root, oklch to sRGB): acero accent, primary navy ink,
     // foreground, muted-foreground, border, card, surface-2, warning, success.
     static const MenuPal light = {IM_COL32(92, 106, 123, 255),  IM_COL32(37, 38, 41, 255),
@@ -40,6 +43,7 @@ inline const MenuPal &menu_pal(void) {
                                   IM_COL32(140, 148, 158, 255), IM_COL32(207, 212, 218, 255),
                                   IM_COL32(251, 253, 254, 255), IM_COL32(233, 237, 242, 255),
                                   IM_COL32(168, 116, 42, 255),  IM_COL32(40, 106, 69, 255),
-                                  IM_COL32(18, 23, 33, 255),    IM_COL32(92, 106, 123, 255)};
+                                  IM_COL32(18, 23, 33, 255),    IM_COL32(92, 106, 123, 255),
+                                  IM_COL32(251, 253, 254, 255), IM_COL32(180, 188, 198, 255)};
     return menu_theme_light() ? light : dark;
 }

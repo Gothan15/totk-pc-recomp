@@ -37,6 +37,8 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define kSurface2 (menu_pal().surface2)
 #define kWarning (menu_pal().warning)
 #define kSuccess (menu_pal().success)
+#define kKnob (menu_pal().knob)
+#define kSwitchOff (menu_pal().switch_off)
 
 static float g_scale = 1;
 static bool g_focus_req, g_take_first;   // opt_focus_first: requested / this page's first row takes it
@@ -227,6 +229,33 @@ struct RowView {
     float frac = -1;     // a slider: the filled share of its track, drawn under the label; -1 none
 };
 
+// Per-row animation state, keyed like the page memory: the switch thumb slides, the slider fill and the
+// focus wash ease to their targets, a press sinks the row a hair and a step pulses its arrow. Purely
+// present-path easing on DeltaTime; a row first seen starts at its resting state, so opening the menu
+// does not animate every switch at once.
+struct RowAnim { char key[64]; float sw, frac, focus, press, pulse; int pulse_dir; bool init; };
+static RowAnim g_anim[128];
+static RowAnim &anim_of(const char *key) {
+    unsigned h = 2166136261u;
+    for (const char *c = key; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+    RowAnim &a = g_anim[h % 128];
+    if (strcmp(a.key, key)) { memset(&a, 0, sizeof a); snprintf(a.key, sizeof a.key, "%s", key); }
+    return a;
+}
+static float ease_to(float cur, float target, float rate) {
+    float dt = ImGui::GetIO().DeltaTime;
+    if (dt <= 0) return cur;
+    if (dt > 0.05f) dt = 0.05f;
+    return cur + (target - cur) * (1.0f - expf(-rate * dt));
+}
+static ImU32 mix_col(ImU32 a, ImU32 b, float t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    ImVec4 x = ImGui::ColorConvertU32ToFloat4(a), y = ImGui::ColorConvertU32ToFloat4(b);
+    return ImGui::ColorConvertFloat4ToU32(
+        ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t, x.w + (y.w - x.w) * t));
+}
+
 // One row: draws it, handles A / click and left / right while selected. Returns 2 (A / click), -1 / +1 (left / right),
 // 3 / 4 (move up / down, movable rows only) or 0; always 0 for a row the environment fixes (greyed out, still selectable
 // so its description shows). movable: the top / left face buttons, Ctrl+Up / Ctrl+Down and two drawn arrows move it.
@@ -282,6 +311,15 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                 step = 4;
         }
     }
+    RowAnim &an = anim_of(key);
+    if (!an.init) { an.sw = v.on ? 1 : 0; an.frac = v.frac >= 0 ? v.frac : 0; an.init = true; }
+    an.sw = ease_to(an.sw, v.on ? 1 : 0, 16);
+    if (v.frac >= 0) an.frac = ease_to(an.frac, v.frac, 20);
+    an.focus = ease_to(an.focus, hov || foc ? 1 : 0, 14);
+    if (clicked || step) an.press = 1;
+    else an.press = ease_to(an.press, 0, 10);
+    if (step == -1 || step == 1) { an.pulse = 1; an.pulse_dir = step; }
+    else an.pulse = ease_to(an.pulse, 0, 8);
     if (foc || clicked || step) mem_touch(key);   // where this page's cursor comes back to
     else if (hov) snprintf(g_hover_key, sizeof g_hover_key, "%s", key);
     if (foc) desc_set(g_focus, desc, key, m, disabled);
@@ -292,11 +330,14 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     ImFont *font = ImGui::GetFont();
     ImFont *mono = menu_font_mono() ? menu_font_mono() : font;
     float r = 5 * g_scale, pad = 18 * g_scale, small = fs * 0.72f;   // the panel's 0.3rem radius, at menu scale
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), hov || foc ? kSurface2 : kCard, r);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || foc ? kSteel : kBorder, r, 0, hov || foc ? 1.5f : 1.0f);
-    if (foc)   // the steel bar of the active item, as in the panel's sidebar
-        dl->AddRectFilled(ImVec2(p.x, p.y + 6 * g_scale), ImVec2(p.x + 3 * g_scale, p.y + h - 6 * g_scale), kSteel,
-                          1.5f * g_scale);
+    float sink = an.press * 1.5f * g_scale;   // a press sinks the card a hair, then it eases back
+    ImVec2 rp(p.x, p.y + sink), rq(p.x + w, p.y + h + sink);
+    dl->AddRectFilled(rp, rq, mix_col(kCard, kSurface2, an.focus), r);
+    dl->AddRect(rp, rq, mix_col(kBorder, kSteel, an.focus), r, 0, 1.0f + 0.5f * an.focus);
+    if (an.focus > 0.01f)   // the steel bar of the active item, as in the panel's sidebar, fading in
+        dl->AddRectFilled(ImVec2(p.x, p.y + 6 * g_scale + sink),
+                          ImVec2(p.x + 3 * g_scale, p.y + h - 6 * g_scale + sink),
+                          mix_col(kCard, kSteel, an.focus), 1.5f * g_scale);
     float ty = p.y + fs * 0.34f, ny = p.y + fs * 1.48f;   // the label line and the note line under it
     // the value's right edge; a slider row keeps a wider margin, so its value and track do not hug the edge
     float right = p.x + w - pad - (v.frac >= 0 ? 22 * g_scale : 0);
@@ -305,12 +346,17 @@ static int row_text(const char *key, const char *label, const char *desc, const 
         float aw = fs * 0.42f, gap = fs * 0.55f, cy = ty + fs * 0.52f;
         float rx = right - aw, lx = rx - gap - mono->CalcTextSizeA(fs, FLT_MAX, 0, v.value).x - gap - aw;
         ImU32 ac = off ? kGrey : hov || foc ? kSteel : kDim;
-        dl->AddTriangleFilled(ImVec2(lx, cy), ImVec2(lx + aw, cy - aw * 0.75f), ImVec2(lx + aw, cy + aw * 0.75f), ac);
-        dl->AddTriangleFilled(ImVec2(rx + aw, cy), ImVec2(rx, cy - aw * 0.75f), ImVec2(rx, cy + aw * 0.75f), ac);
+        float pl = an.pulse_dir < 0 ? an.pulse : 0, pr = an.pulse_dir > 0 ? an.pulse : 0;
+        float lw = aw * (1 + 0.45f * pl), rw2 = aw * (1 + 0.45f * pr);
+        dl->AddTriangleFilled(ImVec2(lx - (lw - aw), cy), ImVec2(lx + aw, cy - lw * 0.75f),
+                              ImVec2(lx + aw, cy + lw * 0.75f), mix_col(ac, kSteel, pl));
+        dl->AddTriangleFilled(ImVec2(rx + aw + (rw2 - aw), cy), ImVec2(rx, cy - rw2 * 0.75f),
+                              ImVec2(rx, cy + rw2 * 0.75f), mix_col(ac, kSteel, pr));
         if (clicked && !off) {
             float mx = ImGui::GetIO().MousePos.x;
             if (mx >= lx - gap && mx <= lx + aw + gap) step = -1;
             else if (mx >= rx - gap && mx <= rx + aw + gap) step = 1;
+            if (step == -1 || step == 1) { an.pulse = 1; an.pulse_dir = step; an.press = 1; }
         }
         right = rx - gap;
         value_left = lx;
@@ -330,12 +376,17 @@ static int row_text(const char *key, const char *label, const char *desc, const 
         value_left = cx - gap;
     }
     if (v.toggle) {   // the panel's switch (32x18.4 at its scale), primary when on, surface when off
-        float sw = 46 * g_scale, sh = 26 * g_scale, sx = right - sw, sy = ty + (fs - sh) * 0.5f;
+        float sw = 46 * g_scale, sh = 26 * g_scale, sx = right - sw, sy = ty + (fs - sh) * 0.5f + sink;
+        // the panel's switch: acero track when on, input grey at rest, a pale thumb either way; the
+        // thumb slides and the track colour follows it (an.sw), so on and off never read as one blob
         dl->AddRectFilled(ImVec2(sx, sy), ImVec2(sx + sw, sy + sh),
-                          off ? kBorder : v.on ? kPrimary : kSurface2, sh * 0.5f);
-        dl->AddRect(ImVec2(sx, sy), ImVec2(sx + sw, sy + sh), kBorder, sh * 0.5f);
-        float kr = sh * 0.5f - 3 * g_scale, kx = v.on ? sx + sw - kr - 3 * g_scale : sx + kr + 3 * g_scale;
-        dl->AddCircleFilled(ImVec2(kx, sy + sh * 0.5f), kr, off ? kGrey : kFg);
+                          off ? kBorder : mix_col(kSwitchOff, kSteel, an.sw), sh * 0.5f);
+        dl->AddRect(ImVec2(sx, sy), ImVec2(sx + sw, sy + sh), mix_col(kBorder, kSteel, an.sw * 0.6f),
+                    sh * 0.5f);
+        float kr = sh * 0.5f - 3 * g_scale + an.press * 1.2f * g_scale;
+        float kx = sx + kr + 3 * g_scale + an.sw * (sw - 2 * kr - 6 * g_scale);
+        dl->AddCircleFilled(ImVec2(kx, sy + sh * 0.5f), kr, off ? kGrey : kKnob);
+        dl->AddCircle(ImVec2(kx, sy + sh * 0.5f), kr, mix_col(kDim, kSteel, an.sw), 0, 1.0f);
         value_left = sx;
     } else if (v.value[0]) {
         float vx = right - mono->CalcTextSizeA(fs, FLT_MAX, 0, v.value).x;
@@ -370,9 +421,14 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                          // fixed value column, so every slider's track has the same width whatever its value reads
         float tx0 = p.x + pad, tx1 = fminf(right - fs * 4.2f, value_left - fs * 0.8f), tyy = ny + small + 8 * g_scale;
         if (tx1 > tx0 + 20 * g_scale) {
-            dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx1, tyy + 4 * g_scale), kBorder, 2 * g_scale);
-            dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx0 + (tx1 - tx0) * v.frac, tyy + 4 * g_scale),
-                              off ? kGrey : kPrimary, 2 * g_scale);
+            dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx1, tyy + 4 * g_scale), kSwitchOff, 2 * g_scale);
+            float fx = tx0 + (tx1 - tx0) * an.frac;   // the fill eases to the stepped value
+            dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(fx, tyy + 4 * g_scale), off ? kGrey : kSteel,
+                              2 * g_scale);
+            dl->AddCircleFilled(ImVec2(fx, tyy + 2 * g_scale),
+                                (5 + 2 * an.focus + 2 * an.press) * g_scale, off ? kGrey : kKnob);
+            dl->AddCircle(ImVec2(fx, tyy + 2 * g_scale), (5 + 2 * an.focus + 2 * an.press) * g_scale,
+                          off ? kGrey : kSteel, 0, 1.5f);
         }
     }
     ImGui::PopID();
