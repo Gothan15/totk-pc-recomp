@@ -564,6 +564,8 @@
 # Language of the settings menu and the overlay: en, ru, pt-BR, zh-Hans, de, fr, es, it, nl, ja, ko or vi. Default: the
 # Windows display language (Simplified Chinese for any Chinese), English if it is none of them.
 # menu_lang = en
+# Menu theme: the usb_monitor panel light theme (the default) or its dark Herencia theme.
+# menu_theme = light
 
 [discord]
 # Rich Presence: "Playing TotK Recomp" with the play time in your Discord status while the game runs, through the

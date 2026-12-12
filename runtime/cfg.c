@@ -282,6 +282,7 @@ static const char *const known[] = {
     "MENU_TEST",
     "MENU_TEST_DIR",
     "MENU_TEST_SET",
+    "MENU_THEME",
     "MINIMAL_LAYOUT",
     "MIRROR_GAP",
     "MIRROR_LAZY",
@@ -622,6 +623,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MODS_WITHOUT_CODE", "mods"},
     {"TEX_HEAP_EXTRA_MB", "mods"},
     {"MENU_LANG", "language"},
+    {"MENU_THEME", "language"},
     {"MENU_FONT_FONTCONFIG", "language"},
     {"LANG", "language"},
     {"OPERATION_MODE", "language"},
@@ -968,6 +970,7 @@ static const CfgMeta metas[] = {
     {"GAMEPLAY_WEAPON_WHEEL", "1", "0|1", LIVE},
     {"GAMEPLAY_WEAPON_SENSITIVITY", "1", "0.25..4", LIVE},
     {"MENU_LANG", "", "en|ru|pt-BR|zh-Hans|de|fr|es|it|nl|ja|ko|vi", LIVE},
+    {"MENU_THEME", "light", "light|dark", LIVE},   // ui/menu_theme.h: usb_monitor light tokens (default) or Herencia dark
     // plat_font_path on Linux: 1 asks fontconfig which file draws the language, 0 keeps the fixed distribution
     // paths. A rebuild of the atlas reads it, so a change shows on the next window size or language switch.
     {"MENU_FONT_FONTCONFIG", "1", "0|1", LIVE},

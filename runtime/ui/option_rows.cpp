@@ -16,6 +16,7 @@
 #include "imgui_internal.h"   // SetKeyOwner, SetFocusID, NavCursorVisible
 
 #include "ui/option_rows.h"
+#include "ui/menu_theme.h"
 
 extern "C" {
 #include "cfg.h"
@@ -25,18 +26,17 @@ extern "C" {
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 }
 
-// Herencia dark tokens (usb_monitor globals.css), oklch converted to sRGB: steel is the accent that marks the
-// selected row, primary the live pill and the switch, warning the after-restart pill.
-static const ImU32 kSteel = IM_COL32(155, 173, 192, 255);    // oklch(0.74 0.034 250)
-static const ImU32 kPrimary = IM_COL32(133, 163, 209, 255);  // oklch(0.71 0.075 258)
-static const ImU32 kFg = IM_COL32(219, 224, 230, 255);       // oklch(0.905 0.01 252)
-static const ImU32 kDim = IM_COL32(137, 144, 153, 255);      // oklch(0.65 0.016 254), muted-foreground
-static const ImU32 kGrey = IM_COL32(105, 112, 122, 255);
-static const ImU32 kBorder = IM_COL32(36, 43, 53, 255);      // oklch(0.288 0.02 257)
-static const ImU32 kCard = IM_COL32(14, 18, 26, 255);        // oklch(0.183 0.018 260)
-static const ImU32 kSurface2 = IM_COL32(22, 26, 33, 255);
-static const ImU32 kWarning = IM_COL32(222, 169, 96, 255);   // oklch(0.77 0.11 74)
-static const ImU32 kSuccess = IM_COL32(108, 176, 137, 255);  // oklch(0.7 0.09 158)
+// Row colours come from the theme palette (ui/menu_theme.h): the usb_monitor dark or light tokens.
+#define kSteel (menu_pal().accent)
+#define kPrimary (menu_pal().primary)
+#define kFg (menu_pal().fg)
+#define kDim (menu_pal().dim)
+#define kGrey (menu_pal().grey)
+#define kBorder (menu_pal().border)
+#define kCard (menu_pal().card)
+#define kSurface2 (menu_pal().surface2)
+#define kWarning (menu_pal().warning)
+#define kSuccess (menu_pal().success)
 
 static float g_scale = 1;
 static bool g_focus_req, g_take_first;   // opt_focus_first: requested / this page's first row takes it
@@ -470,7 +470,7 @@ void opt_group_text(const char *title) { group_heading(title); }
 void opt_text_str(const char *text, bool warn) {
     if (g_filter[0] && !warn) return;
     ImGui::PushTextWrapPos(0);
-    if (warn) ImGui::TextColored(ImVec4(0.87f, 0.66f, 0.38f, 1), "%s", text);
+    if (warn) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarning), "%s", text);
     else ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
 }
@@ -480,7 +480,7 @@ void opt_group(UiTextId title) { group_heading(menu_text(title)); }
 void opt_text(UiTextId text, bool warn) {
     if (g_filter[0] && !warn) return;
     ImGui::PushTextWrapPos(0);
-    if (warn) ImGui::TextColored(ImVec4(0.87f, 0.66f, 0.38f, 1), "%s", menu_text(text));
+    if (warn) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarning), "%s", menu_text(text));
     else ImGui::TextUnformatted(menu_text(text));
     ImGui::PopTextWrapPos();
 }
