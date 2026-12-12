@@ -407,7 +407,8 @@ enum { UI_DESC_BYTES = 2048 };
 // UTF-8 text for id in the language of ov_language(); English when the catalog has no row for that language.
 const char *ui_text(UiTextId id);
 // The same for an explicit catalog language ("en", "ja", "fr", "de", "it", "es", "nl", "pt", "ru", "zh-Hans",
-// "zh-Hant", "ko", "pt-BR"); an empty entry gives the English text.
+// "zh-Hant", "ko", "pt-BR"); an empty entry gives the English text. Never NULL: an id missing in English too
+// gives "", so a catalog gap draws blank instead of crashing the row that shows it.
 const char *ui_text_in(const char *lang, UiTextId id);
 // The catalog language the menu is drawn in (the row menu_text uses): the font builder merges that language's system
 // font first, so its glyphs win on the code points two system fonts share (ui/menu.cpp fonts_up).
