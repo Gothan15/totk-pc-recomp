@@ -857,7 +857,7 @@ static const CfgMeta metas[] = {
     {"FAR_DETAIL", "soft", "off|soft|strong", LIVE},   // vk_far_detail.c: far-field contrast, cavity and relief
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
-    {"WATER_REFLECTIONS", "clear", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
     {"GLOBAL_ILLUMINATION", "off", "off|light|strong", LIVE},   // vk_gi.c, experimental probe-grid GI
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
@@ -885,7 +885,7 @@ static const CfgMeta metas[] = {
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
-    {"WATER_SURFACE", "natural", "off|natural|realistic", LIVE},   // vk_water.c; the shader level is TOTK_WATER_SHADER=1 only
+    {"WATER_SURFACE", "realistic", "off|natural|realistic", LIVE},   // vk_water.c; the shader level is TOTK_WATER_SHADER=1 only
     {"WET_SURFACES", "natural", "off|natural|strong", LIVE},   // vk_wet.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
