@@ -364,6 +364,7 @@ static const char *const known[] = {
     "PUSH_STAGE",
     "QUICKLOAD_KEY",
     "QUICKSAVE",
+    "QUICKSAVE_IN_LIST",
     "QUICKSAVE_KEY",
     "RDOC",
     "RDOC_DIR",
@@ -655,6 +656,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"DIALOGUE_CLICK", "input"},
     {"POINTER_IMAGE", "input"},
     {"QUICKSAVE", "input"},
+    {"QUICKSAVE_IN_LIST", "input"},
     {"QUICKSAVE_KEY", "input"},
     {"QUICKLOAD_KEY", "input"},
     {"EXIT_BUTTONS", "input"},
@@ -945,6 +947,7 @@ static const CfgMeta metas[] = {
     {"DIALOGUE_CLICK", "0", "0|1", LIVE},   // menu_cursor.c: in a dialogue box left click is B, right click A
     {"POINTER_IMAGE", "0", "0|1", LIVE},    // input_win.c / input_sdl.c: the game window's own pointer (cursor_art.c)
     {"QUICKSAVE", "0", "0|1", LIVE},        // quicksave.c: one key saves (an autosave), another loads it
+    {"QUICKSAVE_IN_LIST", "1", "0|1", LIVE},   // quicksave.c: with QUICKSAVE on, the quick save shows in the load list
     // Half-Life's keys; a key name or none
     {"QUICKSAVE_KEY", "f6", NULL, LIVE},
     {"QUICKLOAD_KEY", "f7", NULL, LIVE},

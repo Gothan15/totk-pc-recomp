@@ -99,7 +99,10 @@ uint32_t fs_save_commits(char *slot, size_t cap);          // commits that chang
 int fs_save_copy_slot(const char *slot, const char *dst);  // a folder of the newest save to dst, atomically; the old dst kept as dst.prev
 void fs_save_read_from(const char *dir);                   // quick load: reads of save:/slot_NN/<file> open dir/<file>
                                                            // while dir is set; NULL ends it
+void fs_save_read_from_slot(const char *dir, int slot);    // as fs_save_read_from, but only reads of slot_<slot>
+                                                           // (quicksave in the load list, slot 5); slot -1 is any slot
 int fs_save_read_from_hits(void);                          // opens redirected since the last fs_save_read_from(dir)
+int64_t fs_save_slot_caption_mtime(int slot);              // caption.sav mtime of slot_<slot> in the newest save, 0 none
 // Failed nn::fs calls (fs_host.c, section "failed calls"): an override that returns a failure notes the call name, the
 // path (or the handle) and the module that asked (c: the guest's registers, NULL for a host caller). open: OpenFile,
 // OpenDirectory or ReadFileAtOnce, whose first distinct paths are logged.
