@@ -406,6 +406,7 @@ static const char *const known[] = {
     "SHADER_CACHE",
     "SHADER_MEMO",
     "SHADOW",
+    "SHADOW_CENSUS",
     "SHADOW_DEFER",
     "SHADOW_FAR",
     "SHADOW_RANGE",
@@ -752,6 +753,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"AUTOBUILD_GUARD", "performance"},
     {"TRACE", "diagnostics"},
     {"FX_TIMES", "diagnostics"},
+    {"SHADOW_CENSUS", "diagnostics"},
     {"FG_TIMES", "diagnostics"},
     {"FG_CACHE", "diagnostics"},
     {"CORE_DIAG", "diagnostics"},
@@ -1064,6 +1066,7 @@ static const CfgMeta metas[] = {
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
     {"FX_TIMES", "0", "0|1", RESTART},   // vk_fx_times.c: GPU timestamps of the host effects
+    {"SHADOW_CENSUS", "0", "0|1", RESTART},   // vk_shadow_far.c: log the guest shadow passes per cascade
     {"FG_TIMES", "1", "0|1", RESTART},   // vk_fg.cpp: frame generation's GPU timestamps and log line
     {"FG_CACHE", "1", "0|1", RESTART},   // vk_fg.cpp: cached image views and descriptor writes (0: A/B)
     {"CORE_DIAG", "0", "0|1", RESTART},   // kernel.c: why ready guest threads wait for a virtual core
