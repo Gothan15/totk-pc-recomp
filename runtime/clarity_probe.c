@@ -105,6 +105,51 @@ int probe_clarity(void) {
     n = build_table(p, 0, 1, 100.0f, 100.0f, 2.0f, 0.2f);
     CHECK(clarity_patch_table(p, n, 0, 0) == 0 && NEAR(field(p, n, "/FogEnd"), 100.0f), "off writes nothing");
 
+    // The fog-off patch (preset 4, the volumetric fog replacing the native one) also zeroes the aerial
+    // and sky haze and the fog colour's alpha, the part that used to stay over the open world; a clarity
+    // preset leaves them alone. The table is build_table's open-world one with the haze fields added by
+    // hand: keys 8..11 and root rows past the five build_table wrote do not fit its layout, so this uses
+    // its own small table instead.
+    {
+        static const char *const keys[] = {"FogEnd", "AfParam_attenuationForGrd", "AfParam_attenuationForSky",
+                                           "SfParam_attenuation", "FogColor", "A"};
+        const unsigned nkeys = 6, nroot = 5;
+        uint8_t *q = p;
+        memset(q, 0, 2048);
+        q[0] = 'Y', q[1] = 'B', q[2] = 7, q[3] = 0;
+        const size_t key_off = 16;
+        memcpy(q + 4, &(uint32_t){(uint32_t)key_off}, 4);
+        q[key_off] = 0xc2, q[key_off + 1] = (uint8_t)nkeys;
+        size_t at = key_off + 4 + 4 * nkeys;
+        for (unsigned i = 0; i < nkeys; i++) {
+            uint32_t off = (uint32_t)(at - key_off);
+            memcpy(q + key_off + 4 + 4 * i, &off, 4);
+            size_t len = strlen(keys[i]) + 1;
+            memcpy(q + at, keys[i], len);
+            at += len;
+        }
+        while (at & 3) q[at++] = 0;
+        const size_t root = at, nested = root + 4 + 8 * nroot;
+        memcpy(q + 12, &(uint32_t){(uint32_t)root}, 4);
+        q[root] = 0xc1, q[root + 1] = (uint8_t)nroot;
+        entry_bits(q, root + 4, 0, 0xd2, f32_bits(300.0f));
+        entry_bits(q, root + 12, 1, 0xd2, f32_bits(4.0f));
+        entry_bits(q, root + 20, 2, 0xd2, f32_bits(10.0f));
+        entry_bits(q, root + 28, 3, 0xd2, f32_bits(45.0f));
+        entry_bits(q, root + 36, 4, 0xc1, (uint32_t)nested);
+        q[nested] = 0xc1, q[nested + 1] = 1;
+        entry_bits(q, nested + 4, 5, 0xd2, f32_bits(0.8f));
+        n = nested + 4 + 8;
+        CHECK(clarity_patch_table(q, n, 2, 0) == 1 && NEAR(field(q, n, "/AfParam_attenuationForGrd"), 4.0f),
+              "clarity preset: the haze stays");
+        CHECK(clarity_patch_table(q, n, 4, 0) == 5, "fog off: five values");
+        CHECK(NEAR(field(q, n, "/FogEnd"), 720000.0f), "fog off: fog end far out");
+        CHECK(NEAR(field(q, n, "/AfParam_attenuationForGrd"), 0.0f) &&
+                  NEAR(field(q, n, "/AfParam_attenuationForSky"), 0.0f) &&
+                  NEAR(field(q, n, "/SfParam_attenuation"), 0.0f) && NEAR(field(q, n, "/FogColor/A"), 0.0f),
+              "fog off: aerial haze, sky haze and fog alpha zeroed");
+    }
+
     // A table without the fields, a table without a fog start, and something that is not BYML.
     n = build_table(p, 0, 0, 100.0f, 0.0f, 2.0f, 0.2f);
     CHECK(clarity_patch_table(p, n, 2, 0) == 4, "table without a fog start: four values");

@@ -64,10 +64,14 @@ static void wave_done(void *opaque) {
         water_shores(f->ids,f->map->shores);
     __atomic_store_n(&f->busy,0,__ATOMIC_RELEASE);
 }
-// The surface quality: 0 native, 1 natural, 2 realistic, 3 shader pack (TOTK_WATER_SURFACE).
+// The surface quality: 0 native, 1 natural, 2 realistic (TOTK_WATER_SURFACE, natural by default). The
+// shader-pack level (3) was dropped from the menu; TOTK_WATER_SHADER=1 in the environment still asks for
+// it, and a saved "shader" in totk.ini reads as natural, the default.
 static int water_quality(void) {
+    const char *e = getenv("TOTK_WATER_SHADER");
+    if (e && !strcmp(e, "1")) return 3;
     const char *v = cfg_value("TOTK_WATER_SURFACE");
-    return !strcmp(v, "shader") ? 3 : !strcmp(v, "realistic") ? 2 : !strcmp(v, "off") ? 0 : 1;
+    return !strcmp(v, "realistic") ? 2 : !strcmp(v, "off") ? 0 : 1;
 }
 
 static struct WaveFrame *wave_frame(const VkExecJob *j,int64_t t,int force) {

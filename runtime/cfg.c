@@ -855,7 +855,7 @@ static const CfgMeta metas[] = {
     {"FAR_DETAIL", "soft", "off|soft|strong", LIVE},   // vk_far_detail.c: far-field contrast, cavity and relief
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
-    {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"WATER_REFLECTIONS", "clear", "off|natural|clear", LIVE},   // vk_ssr.c
     {"GLOBAL_ILLUMINATION", "off", "off|light|strong", LIVE},   // vk_gi.c, experimental probe-grid GI
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
@@ -874,7 +874,7 @@ static const CfgMeta metas[] = {
     {"DOF_BACKGROUND", "100", "0..300", LIVE},       // far blur, percent
     {"DOF_ANAMORPH", "100", "50..200", LIVE},        // bokeh squeeze, percent (100 round, lower anamorphic)
     {"DOF_HIGHLIGHT", "100", "0..300", LIVE},        // highlight boost in the bokeh, percent
-    {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
+    {"SURFACE_REFLECTIONS", "sharp", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
@@ -883,7 +883,7 @@ static const CfgMeta metas[] = {
     {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     {"WATER_PHYSICS", "0", "0|1", LIVE},
-    {"WATER_SURFACE", "natural", "off|natural|realistic|shader", LIVE},   // vk_water.c
+    {"WATER_SURFACE", "natural", "off|natural|realistic", LIVE},   // vk_water.c; the shader level is TOTK_WATER_SHADER=1 only
     {"WET_SURFACES", "natural", "off|natural|strong", LIVE},   // vk_wet.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
