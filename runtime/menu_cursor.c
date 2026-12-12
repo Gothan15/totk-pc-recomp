@@ -853,6 +853,146 @@ uint64_t menu_ui_first_save(void) {
     return 0;
 }
 
+// ---- the quick save's label in the load list (quicksave.c)
+// The game labels each entry by slot kind (manual / autosave) with its own text in the entry's TextBox pane, so
+// the borrowed slot_05 entry reads as an autosave. There is no quick-save kind to ask for; instead the entry's
+// own text buffer is rewritten in place, once the entry is identified and only under guards that keep every
+// other entry untouched: the buffer must hold a known autosave label, must not be shared with another entry,
+// and the new label must fit the old one's length (padded with spaces, so a cached text length draws blanks,
+// not garbage). The entry is the one at rank among the filled entries, newest first (quicksave.c ranks the
+// quick save by caption time among the other slots). Whatever happens, the entries' texts are logged once per
+// list opening: if the guards refuse, the log shows exactly what the game put there and where.
+#define LABEL_TEXTS 24
+typedef struct { uint64_t buf; int len; char text[160]; } LabelText;
+
+// A UTF-16 string at p as UTF-8 in out; its length in UTF-16 units, 0 when p does not hold a short printable one
+static int utf16_text(uint64_t p, char *out, size_t cap) {
+    if (p < 0x10000 || p >= (1ull << 47) || (p & 1) || !mem_guest_readable(p, 4)) return 0;
+    size_t o = 0;
+    for (int i = 0; i < 48; i++) {
+        if (!mem_guest_readable(p + 2ull * i, 2)) return 0;
+        uint32_t c = *(const uint16_t *)(uintptr_t)(p + 2ull * i);
+        if (!c) {
+            if (i < 2) return 0;
+            out[o] = 0;
+            return i;
+        }
+        if (c < 0x20 || (c >= 0xd800 && c <= 0xdfff)) return 0;
+        if (c < 0x80) {
+            if (o + 1 >= cap) return 0;
+            out[o++] = (char)c;
+        } else if (c < 0x800) {
+            if (o + 2 >= cap) return 0;
+            out[o++] = (char)(0xc0 | c >> 6), out[o++] = (char)(0x80 | (c & 0x3f));
+        } else {
+            if (o + 3 >= cap) return 0;
+            out[o++] = (char)(0xe0 | c >> 12), out[o++] = (char)(0x80 | (c >> 6 & 0x3f)),
+                out[o++] = (char)(0x80 | (c & 0x3f));
+        }
+    }
+    return 0;
+}
+// The texts a pane tree holds: every pointer field past the Pane base that points at a short UTF-16 string
+// (a TextBox's text buffer is one of them; the scan does not need to know which field)
+static void pane_texts(uint64_t pane, int depth, LabelText *t, int *n) {
+    if (depth > 6 || *n >= LABEL_TEXTS || !ok_at(pane, PANE_NAME + PANE_NAME_MAX)) return;
+    for (uint64_t off = 0xc0; off < 0x220 && *n < LABEL_TEXTS; off += 4) {
+        if (!mem_guest_readable(pane + off, 8)) continue;
+        uint64_t buf;
+        memcpy(&buf, (const void *)(uintptr_t)(pane + off), 8);
+        char text[160];
+        int len = utf16_text(buf, text, sizeof text);
+        if (!len) continue;
+        int seen = 0;
+        for (int i = 0; i < *n; i++) seen |= t[i].buf == buf;
+        if (!seen) t[*n].buf = buf, t[*n].len = len, snprintf(t[*n].text, sizeof t[*n].text, "%s", text), (*n)++;
+    }
+    uint64_t head = pane + PANE_CHILDREN;
+    int kids = 0;
+    for (uint64_t link = rd64(head); link != head && kids < 64; link = rd64(link), kids++) {
+        if (!ok_at(link, 16)) return;
+        uint64_t child = link - PANE_LINK;
+        if (!ok_at(child, PANE_NAME + PANE_NAME_MAX) || rd64(child + PANE_PARENT) != pane) return;
+        pane_texts(child, depth + 1, t, n);
+    }
+}
+static int autosave_label(const char *text) {
+    static const char *const labels[] = {
+        "Autoguardado", "Guardado automático", "Guardado automatico", "Auto-save", "Autosave", "Auto Save",
+        "Salvamento automático", "Sauvegarde automatique", "Automatisches Speichern", "Salvataggio automatico",
+        "Automatisch opslaan", "Автосохранение", "自动保存", "自動保存", "자동 저장",
+    };
+    for (size_t i = 0; i < sizeof labels / sizeof *labels; i++)
+        if (!strcmp(text, labels[i])) return 1;
+    return 0;
+}
+
+int menu_ui_quicksave_label(int rank, const char *label) {
+    main_range();
+    Focus f = focus_now();
+    if (!f.screen) return 0;
+    char scr[48];
+    layout_name(f.screen, scr, sizeof scr);
+    if (strcmp(scr, "SystemLoadList_00")) return 0;
+    static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    int n = nodes_of(f.screen, node, btn), entries = 0;
+    static LabelText texts[8][LABEL_TEXTS];
+    static int counts[8];
+    for (int i = 0; i < n && entries < 8; i++) {
+        uint64_t pane = root_pane(btn[i]);
+        char nm[48];
+        layout_name(btn[i] - SCR_LAYOUT + BTN_LAYOUT, nm, sizeof nm);
+        if (strcmp(nm, "PaDataFileBtn_00") || !usable(btn[i]) || !pane_shown(pane)) continue;
+        uint64_t filled = pane_find(pane, "N_Disable_00", 0);
+        if (!filled || rd8(filled + PANE_ALPHA) < 128) continue;
+        counts[entries] = 0;
+        pane_texts(pane, 0, texts[entries], &counts[entries]);
+        entries++;
+    }
+    if (!entries) return 0;
+    static uint64_t dumped_screen;
+    if (dumped_screen != f.screen) {
+        dumped_screen = f.screen;
+        for (int e = 0; e < entries; e++) {
+            char line[900];
+            size_t o = (size_t)snprintf(line, sizeof line, "quicksave label: entry %d:", e);
+            for (int i = 0; i < counts[e] && o < sizeof line - 170; i++)
+                o += (size_t)snprintf(line + o, sizeof line - o, " [%s]", texts[e][i].text);
+            rt_log("%s", line);
+        }
+    }
+    if (rank < 0 || rank >= entries) return 0;
+    // The rank entry's autosave label buffer, unshared and long enough for the new label
+    uint16_t wide[48];
+    int wide_len = 0;
+    for (const uint8_t *p = (const uint8_t *)label; *p && wide_len < 47;) {
+        uint32_t c = *p;
+        if (c >= 0xf0) break;
+        if (c >= 0xe0) c = (c & 0xf) << 12 | (p[1] & 0x3f) << 6 | (p[2] & 0x3f), p += 3;
+        else if (c >= 0xc0) c = (c & 0x1f) << 6 | (p[1] & 0x3f), p += 2;
+        else p++;
+        wide[wide_len++] = (uint16_t)c;
+    }
+    for (int i = 0; i < counts[rank]; i++) {
+        LabelText *t = &texts[rank][i];
+        if (!autosave_label(t->text) || wide_len > t->len) continue;
+        int shared = 0;
+        for (int e = 0; e < entries && !shared; e++)
+            for (int j = 0; j < counts[e]; j++)
+                if (e != rank && texts[e][j].buf == t->buf) shared = 1;
+        if (shared) {
+            rt_log("quicksave label: entry %d shares its label buffer; left as the game wrote it", rank);
+            return 0;
+        }
+        uint16_t *buf = (uint16_t *)(uintptr_t)t->buf;
+        for (int k = 0; k < t->len; k++) buf[k] = k < wide_len ? wide[k] : (uint16_t)' ';
+        buf[t->len] = 0;
+        rt_log("quicksave label: entry %d relabelled '%s' -> '%s'", rank, t->text, label);
+        return 1;
+    }
+    return 0;
+}
+
 int menu_ui_focus_to(uint64_t node) {
     main_range();
     Focus f = focus_now();

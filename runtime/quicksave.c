@@ -25,8 +25,11 @@
 // With TOTK_QUICKSAVE_IN_LIST on (the default, live; it needs TOTK_QUICKSAVE), the quick save also shows in the
 // game's own load list, in the place of the last autosave (slot_05), and choosing it there loads it: while the pause
 // menu, the list or its confirmation has the focus box, read-only opens of slot_05's files open the quick save's
-// instead (fs_save_read_from_slot), so the list's caption for that entry is the quick save's time and place, labelled
-// an autosave by the game, and a load of that entry reads the quick save. The real slot_05 is never written or
+// instead (fs_save_read_from_slot), so the list's caption for that entry is the quick save's time and place, and a
+// load of that entry reads the quick save. The entry is relabelled "quick save" in the game's language
+// (menu_ui_quicksave_label): the game labels by slot kind and has no quick-save kind, so the entry's own text
+// buffer is rewritten under guards, ranked among the entries by caption time; when the guards refuse, the log
+// dumps the entries' texts and the entry keeps the game's autosave label. The real slot_05 is never written or
 // moved; the redirect ends when the menus close without a load, or with the load it started (list_watch). The pause
 // menu arms it before the list opens, because the list reads every slot's caption as it opens.
 //
@@ -337,7 +340,7 @@ static void reads_watch(uint64_t now) {
 #define LIST_SLOT 5        // slot_05, the last autosave, whose place in the list the quick save takes
 #define LIST_CHECK_MS 50   // the screens are looked at this often; arming in the pause menu leaves time before Load
 static struct {
-    int armed, loading, chosen, saw_confirm, told_none;
+    int armed, loading, chosen, saw_confirm, told_none, labelled;
     int hits_at_confirm;              // redirected opens up to the confirmation: caption reads, not the load's
     uint64_t check_at, loading_since, back_since, confirm_left_at;
     int fade_seen;
@@ -348,8 +351,36 @@ static void list_end(const char *why) {
     fs_save_read_from(NULL);
     rt_log("quicksave in list: slot_0%d reads go to the save again (%s, %d files read from the quick save)",
            LIST_SLOT, why, fs_save_read_from_hits());
-    lst.armed = lst.loading = lst.chosen = lst.saw_confirm = lst.fade_seen = 0;
+    lst.armed = lst.loading = lst.chosen = lst.saw_confirm = lst.fade_seen = lst.labelled = 0;
     lst.back_since = lst.confirm_left_at = 0;
+}
+
+
+// The quick save's rank among the load list's entries, newest first: the other slots whose caption is newer
+// than the quick save's (slot_05's place is the quick save's, so it does not count). -1 when a caption time is
+// missing or too close to call (the entry then keeps the game's label and the log dump says what it showed).
+static int quicksave_rank(const char *dir) {
+    char caption[1300];
+    snprintf(caption, sizeof caption, "%s/caption.sav", dir);
+    int64_t qs = 0;
+    if (!plat_fs_mtime(caption, &qs) || !qs) return -1;
+    int rank = 0;
+    for (int slot = 0; slot < LIST_SLOT; slot++) {
+        int64_t t = fs_save_slot_caption_mtime(slot);
+        if (!t) continue;   // an empty slot shows no entry
+        if (t > qs - 2 && t < qs + 2) return -1;
+        rank += t > qs;
+    }
+    return rank;
+}
+static const char *quicksave_label_text(void) {
+    const char *lang = cfg_value("LANG");
+    if (!strncmp(lang, "es", 2)) return "Guardado rápido";
+    if (!strncmp(lang, "pt", 2)) return "Salvamento rápido";
+    if (!strncmp(lang, "fr", 2)) return "Sauvegarde rapide";
+    if (!strncmp(lang, "de", 2)) return "Schnellspeichern";
+    if (!strncmp(lang, "it", 2)) return "Salvataggio rapido";
+    return "Quick save";
 }
 
 // Once per pad read while quick load is idle (quicksave_poll), throttled to LIST_CHECK_MS
@@ -412,6 +443,11 @@ static void list_watch(uint64_t now) {
         lst.armed = 1, lst.saw_confirm = 0, lst.hits_at_confirm = 0;
         rt_log("quicksave in list: the slot_0%d entry of the load list shows the quick save (%s); "
                "the real autosave is not touched", LIST_SLOT, data);
+    }
+    if (!strcmp(scr, "SystemLoadList_00") && !lst.labelled) {
+        char data[1200];
+        if (quicksave_dir(data, sizeof data))
+            lst.labelled = menu_ui_quicksave_label(quicksave_rank(data), quicksave_label_text());
     }
     if (!strcmp(scr, "SystemSaveLoad_00")) {
         // "Load this save?" (or the manual save's own confirmation, whose reads are slot_00's): the caption reads

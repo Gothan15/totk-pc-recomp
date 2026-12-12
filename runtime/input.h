@@ -82,6 +82,10 @@ int menu_ui_focus(char *screen, size_t n, uint64_t *node);
 uint64_t menu_ui_button(const char *parts, const char *root, int *usable_out);
 uint64_t menu_ui_first_save(void);
 int menu_ui_focus_to(uint64_t node);
+// menu_cursor.c: relabel the load list entry at rank (newest first) from the game's autosave label to label
+// (UTF-8), only when that entry's label buffer is its own and the new text fits; 1 done, 0 not (the entries'
+// texts are logged once per list opening either way, so a miss shows what the game put there)
+int menu_ui_quicksave_label(int rank, const char *label);
 // quicksave.c (TOTK_QUICKSAVE): keys: the keys held now, its two keys (TOTK_QUICKSAVE_KEY, TOTK_QUICKLOAD_KEY) start
 // it when pressed and act is set, and are cleared from down either way; request: save (0) or load (1), as the keys
 // and the script lines QUICKSAVE / QUICKLOAD do; guest: once per game pad read on the game thread, where quick save

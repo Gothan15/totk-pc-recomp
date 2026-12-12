@@ -624,6 +624,19 @@ int fs_save_copy_slot(const char *slot, const char *dst) {
     return bad ? -1 : 0;
 }
 
+// caption.sav's mtime in slot_<slot> of the newest save (quicksave.c ranks the quick save among the load
+// list's entries by it), 0 when there is none
+int64_t fs_save_slot_caption_mtime(int slot) {
+    if (!*save_root || slot < 0 || slot > 9) return 0;
+    char rel[64], *path;
+    snprintf(rel, sizeof rel, "slot_0%d/caption.sav", slot);
+    path = join(newest_save(), rel);
+    int64_t t = 0;
+    if (!plat_fs_mtime(path, &t)) t = 0;
+    free(path);
+    return t;
+}
+
 
 static uint32_t commit_run(void) {
     plat_mutex_lock(&tx_lock);
