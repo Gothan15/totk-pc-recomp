@@ -53,6 +53,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WET_SURFACES_DESC] = "Rain-soaked ground: upward faces darken and take a sky sheen, droplets bead on rock and stone, and flat patches become puddles with a rippled reflection. The rain is inferred from the grey sky and the sun's dimming, surfaces soak over about twenty seconds and dry over about a minute, and caves and interiors stay dry. Strong deepens the darkening, the sheen and the puddles.\nPerformance: about 0.3-0.8 ms of GPU while it rains, less when dry; Off is free.",
     [UI_MENU_WET_SURFACES_NATURAL] = "Natural",
     [UI_MENU_WET_SURFACES_STRONG] = "Strong",
+    [UI_MENU_GRASS_FAR] = "Far grass carpet",
+    [UI_MENU_GRASS_FAR_DESC] = "A carpet of procedural tufts on the green ground beyond where the real blades fade out, in the manner of Voxy's distance levels, so grassland reads continuous instead of ending in a ring. Carpet is the normal band, Deep widens it; caves and interiors stay bare. Applies at once.\nPerformance: one full-screen pass, an estimated 0.1-0.3 ms of GPU; Off is free.",
+    [UI_MENU_GRASS_FAR_CARPET] = "Carpet",
+    [UI_MENU_GRASS_FAR_DEEP] = "Deep",
     [UI_MENU_SHADOW_FAR] = "Far shadows",
     [UI_MENU_SHADOW_FAR_DESC] = "Sun shadows far away without stretching the game's cascades: a half-resolution march toward the sun over the depth already on screen, joining where the game's own shadow turns coarse and only where it says sunlit, so trees and rocks shade the ground hundreds of metres out. Casters off screen cast nothing until they enter the frame. Soft is the gentle level, Strong the fuller one. Applies at once.\nPerformance: an estimated 0.2-0.5 ms of GPU at half resolution; far cheaper than raising the cascade range, which costs drawn frames.",
     [UI_MENU_SHADOW_FAR_SOFT] = "Soft",
@@ -5263,6 +5267,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_WET_SURFACES_DESC] = "Suelo empapado por la lluvia: las caras hacia arriba se oscurecen y toman brillo de cielo, las gotitas se forman en roca y piedra, y las zonas planas se vuelven charcos con reflejo ondulado. La lluvia se infiere del cielo gris y del sol tapado, las superficies se empapan en unos veinte segundos y se secan en un minuto, y cuevas e interiores quedan secos. Fuerte profundiza el oscurecimiento, el brillo y los charcos.\nRendimiento: unos 0,3-0,8 ms de GPU mientras llueve, menos en seco; Apagado no cuesta nada.",
     [UI_MENU_WET_SURFACES_NATURAL] = "Natural",
     [UI_MENU_WET_SURFACES_STRONG] = "Fuerte",
+    [UI_MENU_GRASS_FAR] = "Tapiz de hierba lejana",
+    [UI_MENU_GRASS_FAR_DESC] = "Un tapiz de mechones procedurales sobre el suelo verde más allá de donde las briznas reales se apagan, al estilo de los niveles de distancia de Voxy, para que el prado se lea continuo en vez de acabar en un anillo. Tapiz es la banda normal y Profundo la ensancha; cuevas e interiores quedan sin tapiz. Se aplica al momento.\nRendimiento: un pase de pantalla completa, unos 0,1-0,3 ms de GPU estimados; Apagado es gratis.",
+    [UI_MENU_GRASS_FAR_CARPET] = "Tapiz",
+    [UI_MENU_GRASS_FAR_DEEP] = "Profundo",
     [UI_MENU_SHADOW_FAR] = "Sombras lejanas",
     [UI_MENU_SHADOW_FAR_DESC] = "Sombras del sol a lo lejos sin estirar las cascadas del juego: una marcha a media resolución hacia el sol sobre la profundidad que ya se ve, que se suma donde la sombra del juego se vuelve gruesa y solo donde él dice que hay sol, para que árboles y rocas sombreen el suelo a cientos de metros. Lo que está fuera de pantalla no proyecta hasta entrar en cuadro. Suave es el nivel ligero y Fuerte el completo. Se aplica al momento.\nRendimiento: unos 0,2-0,5 ms de GPU estimados a media resolución; mucho más barato que subir el rango de cascadas, que cuesta fotogramas dibujados.",
     [UI_MENU_SHADOW_FAR_SOFT] = "Suave",
@@ -10769,7 +10777,10 @@ int ui_text_defined(const char *lang, UiTextId id) {
 
 const char *ui_text_in(const char *lang, UiTextId id) {
     if ((unsigned)id >= UI_TEXT_COUNT) return "";
-    return ui_text_defined(lang, id) ? find_row(lang)->text[id] : rows[0].text[id];
+    // Never NULL: an id with no English entry either (a catalog bug tests/ui_text_check.py fails on) must
+    // still give the menu a string to draw and measure, not a pointer its rows dereference.
+    const char *text = ui_text_defined(lang, id) ? find_row(lang)->text[id] : rows[0].text[id];
+    return text ? text : "";
 }
 
 const char *ui_text(UiTextId id) { return ui_text_in(ui_text_lang(ov_language()), id); }
