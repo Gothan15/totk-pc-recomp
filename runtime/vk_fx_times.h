@@ -23,6 +23,7 @@ enum {
     VK_FX_DOF,
     VK_FX_GRASS_FAR,
     VK_FX_SHADOW_FAR,
+    VK_FX_FAR_DETAIL,
     VK_FX_N
 };
 

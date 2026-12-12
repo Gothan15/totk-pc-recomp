@@ -1070,6 +1070,8 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_GRASS_FAR", UI_MENU_GRASS_FAR, grass_far, 3, UI_MENU_GRASS_FAR_DESC);
     static const UiTextId shadow_far[] = {UI_MENU_OFF, UI_MENU_SHADOW_FAR_SOFT, UI_MENU_SHADOW_FAR_STRONG};
     opt_choice("TOTK_SHADOW_FAR", UI_MENU_SHADOW_FAR, shadow_far, 3, UI_MENU_SHADOW_FAR_DESC);
+    static const UiTextId far_detail[] = {UI_MENU_OFF, UI_MENU_SHADOW_FAR_SOFT, UI_MENU_SHADOW_FAR_STRONG};
+    opt_choice("TOTK_FAR_DETAIL", UI_MENU_FAR_DETAIL, far_detail, 3, UI_MENU_FAR_DETAIL_DESC);
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     if (rt_game_version == 143) opt_toggle("TOTK_WATER_PHYSICS", UI_MENU_WATER_PHYSICS, UI_MENU_WATER_PHYSICS_DESC);
     static const UiTextId water_surface[] = {UI_MENU_OFF, UI_MENU_WATER_SURFACE_NATURAL,

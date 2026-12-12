@@ -221,7 +221,7 @@ void vk_shadow_far_exec(VkExec *ex, const VkExecJob *j) {
                                 cl.clima == VK_CLIMA_NUBLADO))
         weather = 1.0f - 0.75f * cl.confianza * (0.4f + 0.6f * cl.intensidad);
     float day = cl.sol_elev > 0.02f ? fminf(1.0f, cl.sol_elev / 0.12f) : (cl.cambios ? 0.0f : 1.0f);
-    float strength = (S.level == 2 ? 1.0f : 0.65f) * weather * day * j->fx_fade;
+    float strength = (S.level == 2 ? 1.0f : 0.75f) * weather * day * j->fx_fade;
     if (strength <= 0.01f || cl.interior) return;
     uint32_t w = scene->width, h = scene->height, hw = (w + 1) / 2, hh = (h + 1) / 2;
     int in_place = vk_exec_scene_in_place(scene);
@@ -247,12 +247,15 @@ void vk_shadow_far_exec(VkExec *ex, const VkExecJob *j) {
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_SHADOW_FAR);
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
-    // The fade band follows the vanilla cascades: they end near 160 m at range 100 and turn coarse well
-    // before that, so we join across 55-130 m of range-scaled distance and march about 220 m of ray.
+    // The fade band is chained to the vanilla cascades: the last cascade covers 80-160 m of
+    // range-scaled distance and turns coarse across it, so the march fades in over that same ground
+    // (70-155) and is at full strength where the game's shadow ends. The two levels overlap and
+    // cross-fade at the seam; because the march only darkens where the game says sunlit, the overlap
+    // never doubles a shadow the cascade already drew. The ray marches about 340 m.
     float pc[16] = {j->pc[0], j->pc[1], j->pc[2], j->znear,
                     (float)w, (float)h, (float)S.level, up ? 1.0f : 0.0f,
                     lx, ly, lz, strength,
-                    55.0f * S.range, 130.0f * S.range, 220.0f, sun ? 1.0f : 0.0f};
+                    70.0f * S.range, 155.0f * S.range, 340.0f, sun ? 1.0f : 0.0f};
     static const VkDescriptorType t_march[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,

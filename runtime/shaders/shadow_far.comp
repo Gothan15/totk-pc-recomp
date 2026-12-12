@@ -81,10 +81,12 @@ void main() {
     float shadow = 0.0;
     float t = 2.0;
     // Exponential steps: fine near the receiver, coarse far along the ray, about pc.band.z metres of
-    // reach in 24 taps. A sample blocks when the surface on screen sits in front of the ray point by
+    // reach in 32 taps. The finer growth is what lets a tree trunk or a rock edge register at the
+    // seam distances instead of falling between taps; the pass measured about 0.15 ms, so it can
+    // afford them. A sample blocks when the surface on screen sits in front of the ray point by
     // more than the bias and by less than a thickness that grows with t, so the ground far below the
     // ray does not shadow everything above it.
-    for (int i = 0; i < 24; i++) {
+    for (int i = 0; i < 32; i++) {
         vec3 q = origin + pc.sun.xyz * t;
         if (q.z > -1.0) break;
         vec2 uv = vec2(q.x * pc.proj.x / -q.z, -q.y * pc.proj.y / -q.z) * 0.5 + 0.5;
@@ -92,13 +94,13 @@ void main() {
         ivec2 tp = ivec2(uv * pc.size.xy);
         float zd = metres(texelFetch(lin_depth, tp, 0).r);
         float gap = -q.z - zd;
-        float bias = 0.8 + t * 0.03 + z * 0.004;
+        float bias = 0.6 + t * 0.025 + z * 0.004;
         float thick = 18.0 + t * 0.9;
         float hit = smoothstep(bias, bias + 2.0 + t * 0.05, gap) * (1.0 - smoothstep(thick, thick * 1.6, gap));
         // Near blockers shadow harder than far ones: the penumbra of a distant caster is wide and pale.
         shadow = max(shadow, hit * (1.0 - 0.45 * t / pc.band.z));
         if (shadow > 0.97) break;
-        t *= 1.32;
+        t *= 1.22;
         if (t > pc.band.z) break;
     }
     imageStore(occ, hp, vec4(clamp(shadow, 0.0, 1.0) * gate * facing, 0.0, 0.0, 0.0));

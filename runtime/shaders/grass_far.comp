@@ -30,6 +30,7 @@ layout(push_constant) uniform Params {
     vec4 axis_x;  // inverse-view X axis (xyz), camera world x (w)
     vec4 axis_z;  // inverse-view Z axis (xyz), camera world z (w)
     vec4 axis_up; // inverse-view Y axis (xyz), time in seconds (w)
+    vec4 band;    // fade in from, fade in to, fade out from, fade out to (metres, from the blade reach)
 } pc;
 
 float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
@@ -81,13 +82,16 @@ void main() {
     }
     float z = metres(d);
     float deep = pc.size.z > 1.5 ? 1.0 : 0.0;
-    // The distance band: in over the far blade ring's own fade (96-120 m at the game's reach, sooner
-    // where blades already thin), out before the horizon. Deep reaches further, like a coarser octree
-    // level drawn for a wider ring.
-    float band = smoothstep(34.0, 72.0, z) * (1.0 - smoothstep(mix(210.0, 330.0, deep), mix(360.0, 560.0, deep), z));
+    // The distance band is chained to the blades themselves (vk_grass_far.c reads their reach): the
+    // carpet fades in across the ground where the far blade ring thins and is at full strength where
+    // the blades end, so the two levels overlap and cross-fade at the seam instead of leaving a ring
+    // of bare terrain texture between them. Out before the horizon; deep holds further, like a
+    // coarser octree level drawn for a wider ring.
+    float band = smoothstep(pc.band.x, pc.band.y, z) * (1.0 - smoothstep(pc.band.z, pc.band.w, z));
     // Only ground the picture already paints green: green excess over red and blue, tolerant of the
-    // warm light of morning and evening.
-    float green = smoothstep(0.02, 0.16, (c0.g - max(c0.r, c0.b)) / max(c0.g, 1e-4));
+    // warm light of morning and evening and of the haze, which desaturates the far field before this
+    // pass runs and would otherwise gate the carpet off exactly where it is needed.
+    float green = smoothstep(-0.01, 0.10, (c0.g - max(c0.r, c0.b)) / max(c0.g, 1e-4));
     if (band * green <= 0.003) {
 #ifndef SCENE_DST
         imageStore(outc, px, vec4(c0, 1.0));
@@ -124,7 +128,7 @@ void main() {
     vec3 c = c0 * shade;
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(lum), c, 1.0 + 0.18 * t);
-    c = mix(c0, c, w * mix(0.55, 0.75, deep));
+    c = mix(c0, c, w * mix(0.65, 0.85, deep));
 #ifdef SCENE_DST
     imageStore(scene, px, vec4(c, 1.0));
 #else

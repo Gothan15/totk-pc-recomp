@@ -171,6 +171,7 @@ static const char *const known[] = {
     "DYN_DELTA",
     "EXEFS",
     "EXIT_BUTTONS",
+    "FAR_DETAIL",
     "FEEDBACK",
     "FG_CACHE",
     "FG_DEBUG",
@@ -587,6 +588,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"GRASS_RANGE", "display"},
     {"GRASS_BLADE_RANGE", "display"},
     {"GRASS_FAR", "display"},
+    {"FAR_DETAIL", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
     {"WATER_PHYSICS", "display"},
@@ -848,8 +850,9 @@ static const CfgMeta metas[] = {
     {"SHADOW_RANGE", "100", "50..400", RESTART},
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"GRASS_BLADE_RANGE", "auto", "auto|50|100|150|200|300|400", RESTART},
-    {"GRASS_FAR", "off", "off|carpet|deep", LIVE},   // vk_grass_far.c: far-grass carpet beyond the blade rings
+    {"GRASS_FAR", "carpet", "off|carpet|deep", LIVE},   // vk_grass_far.c: far-grass carpet chained to the blade reach
     {"SHADOW_FAR", "soft", "off|soft|strong", LIVE},   // vk_shadow_far.c: screen-space far sun shadows
+    {"FAR_DETAIL", "soft", "off|soft|strong", LIVE},   // vk_far_detail.c: far-field contrast, cavity and relief
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
