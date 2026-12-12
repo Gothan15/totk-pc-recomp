@@ -8,7 +8,9 @@
 // main+0x513ab8 says whether it would autosave now (a cutscene, an event, a fight or a recent autosave say no) and
 // main+0x1f8ed24 queues the request with kind 4, as that node does. The game then writes one of its autosave slots and
 // commits the save; fs_host.c reports the slot folder that commit wrote (fs_save_commits), and quicksave copies it to
-// <profile>/quicksave/slot, its name to <profile>/quicksave/slot.txt. A toast at the top of the picture says "Game
+// <profile>/quicksave/slot, its name to <profile>/quicksave/slot.txt. That copy sits outside the game's slot
+// rotation, like the manual save: autosaves never overwrite it, only the next quick save does, atomically, keeping
+// the one before as slot.prev (fs_save_copy_slot), which quick load falls back to if slot itself is missing. A toast at the top of the picture says "Game
 // saved" (ui/menu.cpp menu_toast), or why nothing was saved.
 //
 // Quick load: the game starts a load only from its own load list (System tab) or its Game Over screen, and loads the
@@ -155,6 +157,17 @@ static uint64_t autosave_mgr(Cpu *c) {
 
 static void path_of(char *out, size_t cap, const char *leaf) {
     snprintf(out, cap, "%s/quicksave%s%s", rt_config()->profile, leaf ? "/" : "", leaf ? leaf : "");
+}
+
+// The quick save folder to load: slot, or slot.prev when slot is missing (a crash between the two renames of
+// fs_save_copy_slot, or slot deleted by hand). 1 when one of them is there.
+static int quicksave_dir(char *out, size_t cap) {
+    path_of(out, cap, "slot");
+    if (plat_fs_kind(out) == PLAT_FS_DIR) return 1;
+    path_of(out, cap, "slot.prev");
+    if (plat_fs_kind(out) != PLAT_FS_DIR) return 0;
+    rt_log("quickload: slot is missing; loading the previous quick save (slot.prev)");
+    return 1;
 }
 
 static void save_start(Cpu *c) {
@@ -304,8 +317,7 @@ static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx,
     if (m.state == ST_IDLE) {
         if (plat_cas32(&g_request, REQ_NONE, REQ_LOAD) != REQ_LOAD || !quicksave_on()) return 0;
         char data[1200];
-        path_of(data, sizeof data, "slot");
-        if (plat_fs_kind(data) != PLAT_FS_DIR) { say(UI_QS_NONE, "quickload", "there is no quick save"); return 0; }
+        if (!quicksave_dir(data, sizeof data)) { say(UI_QS_NONE, "quickload", "there is no quick save"); return 0; }
         const char *why = not_in_play();
         if (why) { say(UI_QS_NOT_NOW, "quickload: not now", why); return 0; }
         rt_log("quickload: through the game's load menu, under the held picture");
@@ -383,7 +395,7 @@ static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx,
         if (!b) { fail("the confirmation has no first button", now); break; }
         if (menu_ui_focus_to(b)) {
             char data[1200];
-            path_of(data, sizeof data, "slot");
+            if (!quicksave_dir(data, sizeof data)) { fail("the quick save vanished", now); break; }
             fs_save_read_from(data);
             m.reading = now, m.back_since = 0;
             press(B_A, now);
