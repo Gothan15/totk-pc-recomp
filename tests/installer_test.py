@@ -759,6 +759,116 @@ class CompileKeyTest(unittest.TestCase):
         self.assertNotEqual(self.key('0.4.2+abc'), self.key('0.4.3+def'))
 
 
+class PrepareTest(unittest.TestCase):
+    """Prepare is keyed in two halves (installer/steps.py Prepare): an ordinary update and a translator rebuilt
+    from the same sources redo neither the RomFS patches nor the shaders, and keep the shader cache."""
+
+    ID = 'a' * 64
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.dest, self.temp = base / 'install', base / 'temp'
+        self.dest.mkdir()
+        self.temp.mkdir()
+        tools, runtime = base / 'tools', base / 'runtime'
+        tools.mkdir()
+        runtime.mkdir()
+        for name in ('prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py', 'make_romfs_patches.py',
+                     'ultrawide_layout.py', 'button_icons.py'):
+            (tools / name).write_text(name)
+        self.xlate = base / 'totk_xlate.exe'
+        self.xlate.write_bytes(b'translator v1')
+        self.xlate.with_suffix('.id').write_text(self.ID + '\n')
+        shader_list = base / 'shader_list.tsv'
+        shader_list.write_text('V\trow\n')
+        layout = SimpleNamespace(tools=tools, runtime=runtime, xlate=self.xlate, shader_list=shader_list)
+        self.record = {}
+        self.ctx = SimpleNamespace(dest=self.dest, temp=self.temp, layout=layout, keys={'extract': 'x'},
+                                   state={'version': '1.4.3'}, reporter=Reporter(out=io.StringIO()),
+                                   record=lambda step_id: self.record)
+        self.addCleanup(self.ctx.reporter.close)
+        self.ran = []
+        saved = steps.run_tool
+        self.addCleanup(lambda: setattr(steps, 'run_tool', saved))
+        steps.run_tool = self.run_tool
+
+    def run_tool(self, ctx, step, script, args, parse=None, cwd=None):
+        self.ran.append(Path(script).name)
+        if Path(script).name == 'make_romfs_patches.py':
+            out = Path(args[args.index('--out') + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / 'manifest.tsv').write_text('manifest')
+        elif Path(script).name == 'prepare_shaders.py':
+            (self.dest / 'shader-prepared.bin').write_bytes(b'prepared')
+        elif Path(script).name == 'pack_shader_cache.py':
+            cache = self.dest / 'shader-cache'
+            cache.mkdir(exist_ok=True)
+            (cache / 'shader-cache.pack').write_bytes(b'pack')
+        log = self.temp / 'tool.log'
+        log.write_text('')
+        return 0, log
+
+    def prepare(self):
+        self.record = steps.Prepare().run(self.ctx)
+        self.ran = []
+        if hasattr(self.ctx, 'prepare_subkeys'):
+            del self.ctx.prepare_subkeys
+
+    def test_runtime_and_rebuilt_translator_keep_the_shader_key(self):
+        _, shaders, identity = steps.Prepare().subkeys(self.ctx)
+        self.assertEqual(identity, self.ID)
+        (self.ctx.layout.runtime / 'menu.c').write_text('a menu change')
+        self.xlate.write_bytes(b'translator v1, rebuilt: other bytes, same sources')
+        if hasattr(self.ctx, 'prepare_subkeys'):
+            del self.ctx.prepare_subkeys
+        self.assertEqual(steps.Prepare().subkeys(self.ctx)[1], shaders)
+        self.xlate.with_suffix('.id').write_text('b' * 64 + '\n')
+        if hasattr(self.ctx, 'prepare_subkeys'):
+            del self.ctx.prepare_subkeys
+        self.assertNotEqual(steps.Prepare().subkeys(self.ctx)[1], shaders)
+
+    def test_update_with_the_same_identity_redoes_nothing_and_keeps_the_cache(self):
+        self.prepare()
+        sentinel = self.dest / 'shader-cache' / 'sentinel'
+        sentinel.write_text('translations')
+        self.xlate.write_bytes(b'translator v1, rebuilt')
+        fields = steps.Prepare().run(self.ctx)
+        self.assertEqual(self.ran, [])
+        self.assertEqual(sentinel.read_text(), 'translations')
+        self.assertEqual((self.dest / 'totk_xlate.exe').read_bytes(), b'translator v1, rebuilt')
+        self.assertEqual(fields['xlate_id'], self.ID)
+
+    def test_new_identity_drops_the_cache_and_reprepares(self):
+        self.prepare()
+        sentinel = self.dest / 'shader-cache' / 'sentinel'
+        sentinel.write_text('translations')
+        self.xlate.write_bytes(b'translator v2')
+        self.xlate.with_suffix('.id').write_text('b' * 64 + '\n')
+        steps.Prepare().run(self.ctx)
+        self.assertFalse(sentinel.exists())
+        self.assertIn('prepare_shaders.py', self.ran)
+        self.assertIn('pack_shader_cache.py', self.ran)
+        # The patches did not change with the translator, so they are not redrawn either.
+        self.assertNotIn('make_romfs_patches.py', self.ran)
+
+    def test_missing_pack_is_not_current(self):
+        self.prepare()
+        record = {**self.record, 'xlate_sha256': steps.file_sha256(self.dest / 'totk_xlate.exe')}
+        self.assertTrue(steps.Prepare().current(self.ctx, record))
+        (self.dest / 'shader-cache' / 'shader-cache.pack').unlink()
+        self.assertFalse(steps.Prepare().current(self.ctx, record))
+
+    def test_shapes_follow_the_patches_not_the_translator(self):
+        self.ctx.keys['pc_prompts'] = ''
+        with mock.patch.object(steps.screens, 'wanted', return_value=(['2560x1080'], '')):
+            before = steps.Shapes().key(self.ctx)
+            self.xlate.write_bytes(b'translator v1, rebuilt')
+            self.xlate.with_suffix('.id').write_text('b' * 64 + '\n')
+            self.assertEqual(steps.Shapes().key(self.ctx), before)
+
+
 class CompileLockedTest(unittest.TestCase):
     """Compile.run when the linker cannot write its totk.exe: another program holds the file (a game started from the
     temp build folder, an antivirus that quarantined it), which gets its own message instead of the plain failure."""
@@ -1643,11 +1753,12 @@ class ShapesTest(unittest.TestCase):
         self.assertFalse((self.dest / 'romfs-patches-2560x1080-hud16x9').exists())
 
     def test_full_hud_keeps_the_key_of_a_setup_before_hud_width(self):
-        # An install that writes no capped folder keeps the Shapes key it had, so its next setup run prepares nothing
+        # An install that writes no capped folder keeps one Shapes key whatever hud_width says; the key follows the
+        # RomFS patches alone (Prepare.patches_key), not the whole prepare step
         screens.displays = lambda: [(2560, 1080), (2560, 1600)]
         step = steps.Shapes()
         sizes, style = step.wanted(self.ctx)
-        old = steps.fingerprint('shapes-2', 'p', '', style or 'nintendo', *sizes)
+        old = steps.fingerprint('shapes-4', steps.Prepare().patches_key(self.ctx), '', style or 'nintendo', '', *sizes)
         self.assertEqual(step.key(self.ctx), old)
         (self.dest / 'totk.ini').write_text('hud_width = full\n')
         self.assertEqual(step.key(self.ctx), old)
@@ -1656,7 +1767,8 @@ class ShapesTest(unittest.TestCase):
         del self.ctx.shapes_wanted
         (self.dest / 'totk.ini').write_text('hud_width = 16:9\n')
         sizes, style = step.wanted(self.ctx)
-        self.assertEqual(step.key(self.ctx), steps.fingerprint('shapes-2', 'p', '', style or 'nintendo', *sizes))
+        self.assertEqual(step.key(self.ctx), steps.fingerprint('shapes-4', steps.Prepare().patches_key(self.ctx), '',
+                                                              style or 'nintendo', '', *sizes))
 
     def test_capped_pc_prompts_reuse_bindings(self):
         screens.displays = lambda: [(3840, 1080)]

@@ -97,11 +97,17 @@ loads the saves 1.4.3 wrote.
    hashes and the game version's patch page) and link
    them with the prebuilt runtime library for the host's level (`libtotkrt.a` or `libtotkrt-v2.a`) into `totk.exe`
    (`build_game.py --runtime-lib`; about 3 min on 24 cores).
-7. **Prepare** (only when the runtime, the translator or the game version changed, not for a new lift) the RomFS
-   patches and the shaders (`tools/make_romfs_patches.py`, `tools/prepare_shaders.py`,
+7. **Prepare** the RomFS patches and the shaders (`tools/make_romfs_patches.py`, `tools/prepare_shaders.py`,
    `totk.exe --prepare-shaders`) in the install folder, then fold the shader cache's loose files (four per shader, about
-   117,000) into `shader-cache/shader-cache.pack` (`tools/pack_shader_cache.py`). totk.exe reads the pack first and
-   writes the translations it makes in play as loose files; running the tool again with the game closed folds those in.
+   117,000) into `shader-cache/shader-cache.pack` (`tools/pack_shader_cache.py`). The two halves are keyed apart
+   (`installer/steps.py` Prepare): the patches on the extraction and their tools, the shaders on the extraction, the
+   shader list, their tools and the translator identity (`totk_xlate.id`, a hash of the translator's sources) -- not
+   on the runtime as a whole and not on the translator exe's bytes. An ordinary update, and a translator rebuilt
+   from the same sources, therefore copies the new `totk_xlate.exe` over and redoes neither half: no seed walk, no
+   driver warm-up of every prepared variant, no pack rewrite, and the shader cache is kept. A new translator
+   identity still re-prepares and drops the old cache, whose keys no longer name anything. totk.exe reads the pack
+   first and writes the translations it makes in play as loose files; running the tool again with the game closed
+   folds those in.
    The patches are written five times: `romfs-patches`, `romfs-patches-xbox` and `romfs-patches-xbox-label`
    (`--prompts`: Xbox button prompts for `prompts = xbox`, the first for `pad_layout = nintendo`, the second for `xbox`
    and `auto`), `romfs-patches-playstation` and `romfs-patches-playstation-xbox` (PlayStation prompts for

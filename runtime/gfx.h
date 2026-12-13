@@ -71,8 +71,10 @@ const uint8_t *gfx_shader_key(const GfxShader *s);          // the 32-byte cache
 const uint8_t *gfx_shader_input_id(const GfxShader *s);     // the 32-byte input id (stable across translators)
 // By input id from memory or disk; xlate 1 also translates it from its stored inputs. NULL if absent.
 const GfxShader *gfx_shader_load_input(const uint8_t iid[32], int xlate);
-// Boot prewarm: out[i] = gfx_shader_load_input(iids[i], 1) on `threads` threads with up to `procs` translators, then
-// every other stored input not cached under this translator is translated. Logs progress and the total.
+// Boot prewarm: out[i] = gfx_shader_load_input(iids[i], 1) on `threads` threads with up to `procs` translators, and
+// nothing else before the guest runs. The recorded and prepared variants not cached under this translator follow on
+// a background thread (TOTK_PREWARM_IDLE=0 turns it off); every other stored input is translated when play meets it.
+// Logs progress and the total.
 void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **out, int threads, int procs);
 // Answers met in play: from this call on, every (program, answers) a gfx_shader_get* call resolves is appended
 // to shader-answers.bin, and its program to shader-programs.bin, in the directory of `keys_path` (pipeline-keys.bin).

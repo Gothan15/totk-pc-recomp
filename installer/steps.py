@@ -1701,29 +1701,81 @@ SKIPPED = re.compile(r'prepare-shaders: (\d+) variants skipped: the graphics dri
 ASPECT_SIZES = screens.ASPECT_SIZES
 
 
+def xlate_identity(exe):
+    """The translator identity next to exe (totk_xlate.id, tools/build_xlate.py: a sha256 over the sources it was
+    built from), or None when there is no usable one. The runtime keys every shader cache entry by this identity
+    (runtime/gfx_shader.c xlate_identity), not by the exe's bytes, so a rebuilt translator with the same identity
+    reads the cache the old one wrote."""
+    try:
+        text = Path(exe).with_suffix('.id').read_text(encoding='ascii').strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if re.fullmatch(r'[0-9a-fA-F]{64}', text) else None
+
+
 class Prepare(Step):
+    """The RomFS patches and the prepared shaders, keyed apart so an ordinary update redoes neither.
+
+    The patches depend on the extraction and their tools. The shaders depend on the extraction, the shader list,
+    their tools and the translator identity -- not on the runtime as a whole and not on the translator exe's
+    bytes: a release that changes the menu, the renderer or the toolchain, or rebuilds totk_xlate from the same
+    sources, keeps the prepared variants, the driver warm-up and the pack. The exe's bytes stay in the step key
+    only so the new exe is copied over; run() then finds both parts current and does nothing else. The shader
+    sources are fingerprinted when the layout carries them (a checkout; a release's runtime/ holds headers and
+    the install-side sources), so a change to the cache keys or the host answers re-prepares in dev mode. In a
+    release such a change still cannot break the cache: keys are content-addressed and the stored inputs let the
+    boot prewarm retranslate what pipeline-keys.bin names (runtime/gfx_shader.c gfx_shader_prewarm)."""
+
     id = 'prepare'
 
-    def key(self, ctx):
+    def patches_key(self, ctx):
         layout = ctx.layout
-        xlate_id = layout.xlate.with_suffix('.id')
-        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'make_romfs_patches.py',
-                                            'pack_shader_cache.py', 'ultrawide_layout.py', 'button_icons.py')]
-        # not the compile key: a rebuild for the mods' code cheats keeps the prepared shaders
-        return fingerprint('prepare-2', ctx.keys['extract'], runtime_key(ctx), layout.xlate, xlate_id,
-                           shader_list_text(layout), *tools)
+        tools = [layout.tools / n for n in ('make_romfs_patches.py', 'ultrawide_layout.py', 'button_icons.py')]
+        return fingerprint('prepare-patches-1', ctx.keys.get('extract', ''), version_tag(game_version(ctx)), *tools)
+
+    def subkeys(self, ctx):
+        """(patches key, shader key, translator identity), computed once per run of the setup."""
+        cached = getattr(ctx, 'prepare_subkeys', None)
+        if cached:
+            return cached
+        layout = ctx.layout
+        identity = xlate_identity(layout.xlate)
+        # Without an identity file the runtime falls back to the exe's sha256, so the bytes are the identity.
+        ident = identity or ('exe:' + file_sha256(layout.xlate) if layout.xlate.is_file() else 'no-xlate')
+        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py')]
+        sources = [layout.runtime / n for n in ('gfx_shader.c', 'gfx.h', 'vk_caps.c')]
+        shaders = fingerprint('prepare-shaders-1', ctx.keys['extract'], version_tag(game_version(ctx)), ident,
+                              shader_list_text(layout), *tools, *sources)
+        ctx.prepare_subkeys = (self.patches_key(ctx), shaders, identity)
+        return ctx.prepare_subkeys
+
+    def key(self, ctx):
+        patches, shaders, _ = self.subkeys(ctx)
+        return fingerprint('prepare-3', patches, shaders, ctx.layout.xlate)
 
     def current(self, ctx, record):
         dest = ctx.dest
         xlate = dest / ctx.layout.xlate.name
+        # The pack too: deleting shader-cache/shader-cache.pack by hand must not leave the setup believing the
+        # shaders are prepared while the translations are gone.
         return ((dest / 'shader-prepared.bin').is_file() and (dest / 'romfs-patches' / 'manifest.tsv').is_file()
+                and (dest / 'shader-cache' / 'shader-cache.pack').is_file()
                 and xlate.is_file() and file_sha256(xlate) == record.get('xlate_sha256'))
+
+    def verify(self, ctx, record):
+        return self.current(ctx, record)
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
+        record = ctx.record('prepare') or {}
+        patches_key, shader_key, identity = self.subkeys(ctx)
         xlate = dest / layout.xlate.name
-        if xlate.is_file() and file_sha256(xlate) != file_sha256(layout.xlate):
-            # Another translator: its cache keys differ, so the old translations would only take space.
+        same_translator = (identity is not None and xlate_identity(xlate) == identity) or (
+            xlate.is_file() and layout.xlate.is_file() and file_sha256(xlate) == file_sha256(layout.xlate))
+        if xlate.is_file() and not same_translator:
+            # Another translator identity: its cache keys differ, so the old translations would only take space.
+            # The same identity in a rebuilt exe keeps them, however its bytes differ.
+            rep.log('prepare: translator identity changed; the old shader cache goes')
             for name in ('shader-cache', 'shader-prepared.bin'):
                 remove(dest / name)
         # totk.exe starts totk_xlate.exe as a child while it prepares shaders; a preparation that was stopped from
@@ -1741,71 +1793,87 @@ class Prepare(Step):
         else:
             remove(xlate.with_suffix('.id'))
 
-        rep.progress('prepare', 'romfs_patches', force=True)
-        remove(dest / 'romfs-patches')
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
-                             ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
-                              dest / 'romfs-patches'])
-        if code:
-            raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
-        # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
-        # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
-        # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
-        # input_prompts_folder). All are written on every install, so the menu choices work without another run of
-        # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
-        # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
-        # step's: they follow totk.ini's bindings.
-        failed = None
-        for style in screens.PAD_PROMPTS:
-            out = dest / f'romfs-patches-{style}'
-            remove(out)
-            code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
-                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
-                                  '--prompts', style])
+        patches_current = (record.get('patches_key') == patches_key and not record.get('patches_failed')
+                           and (dest / 'romfs-patches' / 'manifest.tsv').is_file())
+        patches_failed = bool(record.get('patches_failed')) if patches_current else False
+        if patches_current:
+            rep.log('prepare: RomFS patches current; not redrawn')
+        else:
+            rep.progress('prepare', 'romfs_patches', force=True)
+            remove(dest / 'romfs-patches')
+            code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
+                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
+                                  dest / 'romfs-patches'])
             if code:
+                raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
+            # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
+            # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
+            # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
+            # input_prompts_folder). All are written on every install, so the menu choices work without another run of
+            # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
+            # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
+            # step's: they follow totk.ini's bindings.
+            failed = None
+            for style in screens.PAD_PROMPTS:
+                out = dest / f'romfs-patches-{style}'
                 remove(out)
-                failed = failed or (code, log)
-        if failed:
-            rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
+                code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
+                                     ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
+                                      '--prompts', style])
+                if code:
+                    remove(out)
+                    failed = failed or (code, log)
+            if failed:
+                patches_failed = True
+                rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
 
-        shader_list = layout.shader_list
-        if not shader_list:
-            shader_list = ctx.temp / 'shader_list.tsv'
-            shader_list.write_text(shader_list_text(layout), encoding='utf-8', newline='\n')
+        shaders_current = (record.get('shader_key') == shader_key
+                           and (dest / 'shader-prepared.bin').is_file()
+                           and (dest / 'shader-cache' / 'shader-cache.pack').is_file())
+        if shaders_current:
+            # No seed walk, no translation check of every prepared variant, no driver warm-up of them and no pack
+            # rewrite: those run only when the extraction, the list, the tools or the translator identity change.
+            rep.log('prepare: shaders current; seed, driver warm-up and pack skipped')
+        else:
+            shader_list = layout.shader_list
+            if not shader_list:
+                shader_list = ctx.temp / 'shader_list.tsv'
+                shader_list.write_text(shader_list_text(layout), encoding='utf-8', newline='\n')
 
-        skipped = [0]
+            skipped = [0]
 
-        def parse(line):
-            m = TRANSLATED.search(line)
-            if m:
-                rep.progress('prepare', 'translate', int(m.group(1)), int(m.group(2)), 'shaders')
-            elif SKIPPED.search(line):
-                skipped[0] = int(SKIPPED.search(line).group(1))
-            elif 'listed variants' in line:
-                rep.progress('prepare', 'translate', force=True)
-            elif 'gfx_shader: prepare:' in line and 'translated' in line and 'programs' in line:
-                rep.progress('prepare', 'libraries', force=True)
+            def parse(line):
+                m = TRANSLATED.search(line)
+                if m:
+                    rep.progress('prepare', 'translate', int(m.group(1)), int(m.group(2)), 'shaders')
+                elif SKIPPED.search(line):
+                    skipped[0] = int(SKIPPED.search(line).group(1))
+                elif 'listed variants' in line:
+                    rep.progress('prepare', 'translate', force=True)
+                elif 'gfx_shader: prepare:' in line and 'translated' in line and 'programs' in line:
+                    rep.progress('prepare', 'libraries', force=True)
 
-        rep.progress('prepare', 'seed', force=True)
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'prepare_shaders.py',
-                             [dest, '--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--exefs',
-                              dest / 'exefs', '--list', shader_list], parse)
-        if code or not (dest / 'shader-prepared.bin').is_file():
-            # The loader stopped the game before it ran: name the library rather than exit code 127
-            missing = loader_missing(log)
-            if missing:
-                raise InstallError('prepare.libraries_missing', libraries=', '.join(missing),
-                                   packages=library_packages(missing), log=str(log))
-            raise InstallError('prepare.shaders_failed', code=code, log=str(log))
-        if skipped[0]:
-            rep.warning('warn.shaders_skipped', count=skipped[0], log=str(log))
+            rep.progress('prepare', 'seed', force=True)
+            code, log = run_tool(ctx, 'prepare', layout.tools / 'prepare_shaders.py',
+                                 [dest, '--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--exefs',
+                                  dest / 'exefs', '--list', shader_list], parse)
+            if code or not (dest / 'shader-prepared.bin').is_file():
+                # The loader stopped the game before it ran: name the library rather than exit code 127
+                missing = loader_missing(log)
+                if missing:
+                    raise InstallError('prepare.libraries_missing', libraries=', '.join(missing),
+                                       packages=library_packages(missing), log=str(log))
+                raise InstallError('prepare.shaders_failed', code=code, log=str(log))
+            if skipped[0]:
+                rep.warning('warn.shaders_skipped', count=skipped[0], log=str(log))
 
-        # One shader-cache.pack instead of four files per shader (~117,000): totk.exe reads the pack first.
-        rep.progress('prepare', 'pack', force=True)
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'pack_shader_cache.py', [dest / 'shader-cache'])
-        if code:
-            raise InstallError('prepare.pack_failed', code=code, log=str(log))
-        return {'xlate_sha256': file_sha256(xlate)}
+            # One shader-cache.pack instead of four files per shader (~117,000): totk.exe reads the pack first.
+            rep.progress('prepare', 'pack', force=True)
+            code, log = run_tool(ctx, 'prepare', layout.tools / 'pack_shader_cache.py', [dest / 'shader-cache'])
+            if code:
+                raise InstallError('prepare.pack_failed', code=code, log=str(log))
+        return {'xlate_sha256': file_sha256(xlate), 'xlate_id': identity, 'patches_key': patches_key,
+                'shader_key': shader_key, 'patches_failed': patches_failed}
 
 
 # ---- 6b. Keyboard and mouse prompts
@@ -1928,9 +1996,10 @@ class Shapes(Step):
         # Without a capped folder to write (hud_width full, or no shape wider than the cap) the key stays the one a
         # setup before hud_width wrote, so an existing install does not prepare its shaped folders again
         hud = hud_width(ctx.dest)
-        if not any(shape_hud(size, hud) for size in sizes):
-            return fingerprint('shapes-2', ctx.keys.get('prepare', ''), prompts, style or 'nintendo', *sizes)
-        return fingerprint('shapes-3', ctx.keys.get('prepare', ''), prompts, style or 'nintendo', hud, *sizes)
+        # The shaped folders are drawn from the RomFS patches, so they follow the patches key alone: a translator
+        # or shader-list change that re-prepares the shaders does not redraw every layout.
+        return fingerprint('shapes-4', Prepare().patches_key(ctx), prompts, style or 'nintendo',
+                           hud if any(shape_hud(size, hud) for size in sizes) else '', *sizes)
 
     def current(self, ctx, record):
         return not record.get('failed') and all((ctx.dest / name / 'manifest.tsv').is_file()
