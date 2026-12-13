@@ -661,6 +661,33 @@ class SmallScreenTest(unittest.TestCase):
             else:
                 create.assert_not_called()
 
+    def test_game_files_fold_over_a_recognised_install(self):
+        app = self.app
+        self.assertFalse(app.files_folded)
+        self.assertTrue(all(w.winfo_manager() for w in app.file_widgets))
+        dest = Path(self.tmp.name) / 'installed'
+        dest.mkdir()
+        statefile.save(dest, statefile.empty('old'))
+        app.vars['dest'].set(str(dest))
+        self.root.update()
+        self.assertTrue(app.files_folded)
+        self.assertTrue(all(not w.winfo_manager() for w in app.file_widgets))
+        self.assertTrue(app.files_toggle.winfo_manager())
+        self.assertEqual(app.files_toggle.cget('text'), app.cat('ui.show_files'))
+        app.toggle_files()   # unfold on demand; the same dest keeps it unfolded
+        self.root.update()
+        self.assertFalse(app.files_folded)
+        self.assertTrue(all(w.winfo_manager() for w in app.file_widgets))
+        app.refresh_form()
+        self.assertFalse(app.files_folded)
+        app.toggle_files()   # and fold back
+        self.assertTrue(app.files_folded)
+        app.vars['dest'].set(str(Path(self.tmp.name) / 'fresh'))
+        self.root.update()
+        self.assertFalse(app.files_folded)
+        self.assertTrue(all(w.winfo_manager() for w in app.file_widgets))
+        self.assertFalse(app.files_toggle.winfo_manager())
+
     def test_form_fits_a_small_screen_with_large_fonts(self):
         self.assert_start_visible()
         self.app.toggle_details()
@@ -800,6 +827,17 @@ class PrefillTest(unittest.TestCase):
         self.update.unlink()
         gui.App.match_prefill(self.app, self.state('totk-1.4.3.nsp', 10))
         self.assertEqual(self.shown()['update'], '')
+
+
+class MainTest(unittest.TestCase):
+    def test_main_builds_one_app(self):
+        # Two App() on one root drew the header and footer twice, one window under the other.
+        import ast
+        tree = ast.parse((ROOT / 'installer' / 'gui.py').read_text(encoding='utf-8'))
+        main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main')
+        apps = [n for n in ast.walk(main) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name) and n.func.id == 'App']
+        self.assertEqual(len(apps), 1)
 
 
 class SmokeTest(unittest.TestCase):
