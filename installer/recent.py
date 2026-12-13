@@ -6,7 +6,7 @@ version starts with the form filled in.
 Absolute paths only. The keys entry is the path of the keys file, never its contents.
 
 Windows: %LOCALAPPDATA%\TotK Recomp\setup.json; elsewhere $XDG_STATE_HOME/totk-recomp/setup.json (default
-~/.local/state/totk-recomp/setup.json). TOTK_SETUP_RECENT names another file (tests, --selftest). Nothing else is
+~/.local/state/totk-recomp/setup.json). TOTK_SETUP_RECENT names another file (tests, --selftest). The pre_release switch is stored too. Nothing else is
 stored: the language comes from the install's own totk-install.json. A file of format 0 (only "dest") still loads.
 """
 import json
@@ -66,12 +66,35 @@ def load():
     return {name: data[name] for name in FIELDS if usable(name, data.get(name))}
 
 
+def read_pre_release():
+    """The saved pre-release switch (True/False), or None when never touched: the caller then
+    defaults it by the build's channel (on for rerun/dev, off for main)."""
+    value = read().get('pre_release')
+    return value if isinstance(value, bool) else None
+
+
+def save_pre_release(value):
+    """Records the pre-release switch, keeping the recorded paths. Atomic; failure ignored."""
+    target = path()
+    tmp = target.with_name(target.name + '.tmp')
+    data = {name: v for name, v in read().items() if name in FIELDS and isinstance(v, str)}
+    data['pre_release'] = bool(value)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({'format': FORMAT, **data}), encoding='utf-8')
+        os.replace(tmp, target)
+    except OSError:
+        pass
+
+
 def save(dest, sources=None):
     """Records dest and the non-empty, existing entries of sources (base, update, keys, firmware); an entry left out
     or empty keeps its saved value. Atomic; a failure to write is ignored, the window works without it."""
     target = path()
     tmp = target.with_name(target.name + '.tmp')
     data = {name: v for name, v in read().items() if name in FIELDS and isinstance(v, str)}
+    if isinstance(read().get('pre_release'), bool):
+        data['pre_release'] = read()['pre_release']
     data['dest'] = os.path.abspath(dest)
     for name, value in (sources or {}).items():
         if name in SOURCES and isinstance(value, str) and value.strip():

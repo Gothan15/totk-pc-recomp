@@ -511,6 +511,17 @@ class App:
             desktop = ttk.Checkbutton(content, variable=self.desktop_var)
             self.bind_text(desktop, 'text', 'ui.desktop_shortcut')
             desktop.pack(anchor='w', pady=(dpi.px(4), 0))
+        # Pre-release updates: on by default on the rerun/dev channels (they publish as GitHub
+        # prereleases), off on main; the choice persists in setup.json and the next start's
+        # self-update check honours it (installer/selfupdate.py).
+        guardado = recent.read_pre_release()
+        self.pre_release_var = tk.BooleanVar(
+            value=guardado if guardado is not None
+            else selfupdate.pre_release_default(selfupdate.canal_actual(self.layout)))
+        pre = ttk.Checkbutton(content, variable=self.pre_release_var,
+                              command=lambda: recent.save_pre_release(self.pre_release_var.get()))
+        self.bind_text(pre, 'text', 'ui.pre_release')
+        pre.pack(anchor='w', pady=(dpi.px(4), 0))
         # The explanations stay out of the way until asked for: a link opens them under it
         self.details_toggle = ttk.Label(content, style='Link.TLabel', cursor='hand2', takefocus=True)
         self.bind_text(self.details_toggle, 'text', 'ui.more_details')
@@ -519,7 +530,7 @@ class App:
         self.details_toggle.pack(anchor='w', pady=(dpi.px(8), 0))
         self.details = ttk.Frame(content)   # packed after the link when open; no holder frame, as an emptied Tk frame keeps
         # the height its last child gave it
-        for id in ('ui.dlss_help', 'ui.fsr_help', 'ui.formats_help', 'ui.compressed_help', 'ui.firmware_help',
+        for id in ('ui.pre_release_help', 'ui.dlss_help', 'ui.fsr_help', 'ui.formats_help', 'ui.compressed_help', 'ui.firmware_help',
                    'ui.keys_private'):
             self.label(self.details, id, style='Muted.TLabel', wraplength=WRAP - dpi.px(16),
                        justify='left').pack(anchor='w', pady=(dpi.px(6), 0))
