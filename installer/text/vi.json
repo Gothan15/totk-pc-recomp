@@ -151,6 +151,8 @@
  "ui.fsr_help": "Từ FSR SDK của AMD trên GitHub, theo giấy phép FSR SDK của AMD (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Thư viện này giúp lựa chọn AMD FSR 4 cho bộ nâng độ phân giải cảnh 3D hoạt động trên các card Radeon mà thư viện của AMD hỗ trợ FSR 4; nếu không có, lựa chọn đó không có tác dụng. Được chọn sẵn khi máy có card đồ họa AMD.",
  "ui.compressed_help": "Các tệp nén NSZ và XCZ dùng được ngay: trình cài đặt tự giải nén chúng (cho đến khi dữ liệu trò chơi được trích xuất xong, cần dung lượng trống bằng dung lượng của các tệp sau khi giải nén).",
  "ui.section_files": "Tệp trò chơi",
+ "ui.show_files": "▸ Hiện tệp trò chơi",
+ "ui.hide_files": "▾ Ẩn tệp trò chơi",
  "ui.section_install": "Cài đặt",
  "ui.more_details": "▸ Xem thêm chi tiết",
  "ui.fewer_details": "▾ Ẩn chi tiết",

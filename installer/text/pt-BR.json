@@ -157,6 +157,8 @@
  "ui.fsr_help": "Do FSR SDK da AMD no GitHub, sob a licença do AMD FSR SDK (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Elas fazem a opção AMD FSR 4 do upscaler da cena 3D funcionar nas placas Radeon para as quais as bibliotecas da AMD oferecem o FSR 4; sem elas essa opção não faz nada. Vem marcada quando o computador tem uma placa de vídeo AMD.",
  "ui.compressed_help": "Arquivos compactados NSZ e XCZ funcionam do jeito que estão: a instalação os descompacta sozinha (para isso, até os dados do jogo serem extraídos, ela precisa de tanto espaço livre quanto ocupam os arquivos descompactados).",
  "ui.section_files": "Arquivos do jogo",
+ "ui.show_files": "▸ Mostrar arquivos do jogo",
+ "ui.hide_files": "▾ Ocultar arquivos do jogo",
  "ui.section_install": "Instalação",
  "ui.more_details": "▸ Mais detalhes",
  "ui.fewer_details": "▾ Ocultar detalhes",

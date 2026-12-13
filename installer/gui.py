@@ -233,6 +233,9 @@ class App:
         for name in ('base', 'update'):
             self.vars[name].trace_add('write', lambda *_, n=name: self.touched.add(n) if not self.programmatic else None)
         self.lang_code = default_game_language(ui_lang)
+        self.files_folded = False        # game-file rows hidden because dest already holds an install
+        self.files_expanded = False      # the user unfolded them for this dest; a dest change resets it
+        self.files_dest = None           # dest the fold state above belongs to
         self.screen = None
         self.fitted = None               # the (width, height) fit last gave the window
 
@@ -447,21 +450,39 @@ class App:
         grid = ttk.Frame(content)
         grid.pack(fill='x')
         grid.columnconfigure(1, weight=1)
-        self.section(grid, 0, 'ui.section_files', dpi.px(6))
+        # The game-files header carries the fold link: it only shows when dest already holds an install
+        # (refresh_form), where the rows start folded and only the Install section is left open.
+        head = ttk.Frame(grid)
+        head.grid(row=0, column=0, columnspan=3, sticky='ew', pady=(dpi.px(6), dpi.px(2)))
+        self.label(head, 'ui.section_files', style='Section.TLabel').pack(side='left')
+        self.files_toggle = ttk.Label(head, style='Link.TLabel', cursor='hand2', takefocus=True)
+        self.bind_text(self.files_toggle, 'text', 'ui.show_files')
+        for seq in ('<Button-1>', '<Return>', '<space>'):
+            self.files_toggle.bind(seq, lambda _e: self.toggle_files())
+        self.files_toggle.pack(side='right', padx=(dpi.px(8), 0))
+        self.files_toggle.pack_forget()   # refresh_form packs it when an install is recognised
+        ttk.Separator(head).pack(side='left', fill='x', expand=True, padx=(dpi.px(8), 0), pady=(dpi.px(2), 0))
         rows = (('base', 'ui.base', 'ui.pick_game'), ('update', 'ui.update', 'ui.pick_update'),
                 ('keys', 'ui.keys', 'ui.pick_keys'))
         self.form_rows = {}
+        self.file_widgets = []   # every widget of the game-file rows, grid_remove()d while folded
         for i, (name, label_id, pick_id) in enumerate(rows, start=1):
             lab = self.label(grid, label_id)
             lab.grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
-            ttk.Entry(grid, textvariable=self.vars[name]).grid(row=i, column=1, sticky='ew', pady=gap)
+            entry = ttk.Entry(grid, textvariable=self.vars[name])
+            entry.grid(row=i, column=1, sticky='ew', pady=gap)
             b = self.button(grid, 'ui.browse', lambda n=name, p=pick_id: self.pick_file(n, p))
             b.grid(row=i, column=2, padx=(dpi.px(8), 0))
             self.form_rows[name] = lab
+            self.file_widgets += [lab, entry, b]
         i = len(rows) + 1
-        self.label(grid, 'ui.firmware').grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
-        ttk.Entry(grid, textvariable=self.vars['firmware']).grid(row=i, column=1, sticky='ew', pady=gap)
-        self.button(grid, 'ui.browse', self.pick_firmware).grid(row=i, column=2, padx=(dpi.px(8), 0))
+        lab = self.label(grid, 'ui.firmware')
+        lab.grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
+        entry = ttk.Entry(grid, textvariable=self.vars['firmware'])
+        entry.grid(row=i, column=1, sticky='ew', pady=gap)
+        b = self.button(grid, 'ui.browse', self.pick_firmware)
+        b.grid(row=i, column=2, padx=(dpi.px(8), 0))
+        self.file_widgets += [lab, entry, b]
         self.section(grid, i + 1, 'ui.section_install', dpi.px(12))
         i += 2
         self.label(grid, 'ui.game_language').grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
@@ -611,10 +632,34 @@ class App:
             if self.vars[name].get() != want:
                 self.set_prefill(name, want)
 
+    def toggle_files(self):
+        # Only reachable while an install is recognised: unfold, or fold back what the user unfolded.
+        self.files_expanded = self.files_folded
+        self.refresh_form()
+
     def refresh_form(self):
         form = self.form()
         state = form.installed_state()
         self.match_prefill(state)
+        if form.dest != self.files_dest:
+            self.files_dest, self.files_expanded = form.dest, False
+        # A recognised install needs no game files unless they turn out to be needed again: fold that
+        # section away and leave Install open. The header link unfolds it; a fresh dest always shows it.
+        folded = state is not None and not self.files_expanded
+        changed = folded != self.files_folded
+        self.files_folded = folded
+        for w in self.file_widgets:
+            if folded:
+                w.grid_remove()
+            else:
+                w.grid()
+        if state is not None:
+            if not self.files_toggle.winfo_manager():
+                self.files_toggle.pack(side='right', padx=(dpi.px(8), 0))
+        else:
+            self.files_toggle.pack_forget()
+        self.bound = [b for b in self.bound if b[0] is not self.files_toggle]
+        self.bind_text(self.files_toggle, 'text', 'ui.show_files' if folded else 'ui.hide_files')
         if state is not None:
             self.update_hint.configure(text=self.cat('ui.update_mode'))
             recorded = ini.installed_language(form.dest.strip(), state)
@@ -622,7 +667,7 @@ class App:
                 self.vars['lang'].set(self.lang_label(recorded))
         else:
             self.update_hint.configure(text='')
-        self.fit()
+        self.fit(shrink=changed and folded and self.screen == 'form')
 
     def pick_file(self, name, pick_id):
         # One filter for every game file: the setup tells an NSZ or XCZ from a plain file by its content (Check.unpack)
@@ -1022,7 +1067,6 @@ def main(argv=None):
     root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
-    App(root, lang, layout, rebuild=rebuild)
     App(root, ui_lang, layout, rebuild=rebuild, self_update=self_update)
     root.mainloop()
     return 0

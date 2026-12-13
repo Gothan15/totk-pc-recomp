@@ -157,6 +157,8 @@
  "ui.fsr_help": "来自 GitHub 上 AMD 的 FSR SDK，遵循 AMD FSR SDK 许可（github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK）。有了这些库，3D 场景超分中的 AMD FSR 4 选项才能在 AMD 库提供 FSR 4 的 Radeon 显卡上工作；没有它们，该选项不起作用。电脑装有 AMD 显卡时默认勾选。",
  "ui.compressed_help": "压缩的 NSZ 和 XCZ 文件可以直接使用：安装程序会自行解压（在游戏数据提取完成之前，需要与解压后文件大小相同的可用空间）。",
  "ui.section_files": "游戏文件",
+ "ui.show_files": "▸ 显示游戏文件",
+ "ui.hide_files": "▾ 隐藏游戏文件",
  "ui.section_install": "安装",
  "ui.more_details": "▸ 更多说明",
  "ui.fewer_details": "▾ 收起说明",
