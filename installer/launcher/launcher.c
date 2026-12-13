@@ -93,11 +93,10 @@ static void apply_staged(const wchar_t *folder)
 }
 
 /* The arguments after "--play" when the command line's first argument is exactly that, else NULL. argv[0] ends at its
+/* Keep the original argument quoting for --play and --self-update. argv[0] ends at its
    closing quote or at the first blank, with no escapes (the CommandLineToArgvW rule for the program name). */
-static const wchar_t *play_args(const wchar_t *line)
+static const wchar_t *arguments(const wchar_t *line)
 {
-    static const wchar_t flag[] = L"--play";
-    const size_t len = sizeof flag / sizeof flag[0] - 1;
     if (*line == L'"') {
         line++;
         while (*line && *line != L'"') line++;
@@ -106,6 +105,12 @@ static const wchar_t *play_args(const wchar_t *line)
         while (*line && *line != L' ' && *line != L'\t') line++;
     }
     while (*line == L' ' || *line == L'\t') line++;
+    return line;
+}
+
+static const wchar_t *after_flag(const wchar_t *line, const wchar_t *flag)
+{
+    const size_t len = wcslen(flag);
     if (wcsncmp(line, flag, len) != 0 || (line[len] && line[len] != L' ' && line[len] != L'\t')) return NULL;
     line += len;
     while (*line == L' ' || *line == L'\t') line++;
@@ -134,7 +139,7 @@ static int play(const wchar_t *folder, const wchar_t *args)
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, int show)
 {
-    wchar_t folder[PATH_CHARS], python[PATH_CHARS], command[PATH_CHARS + 64];
+    wchar_t folder[PATH_CHARS], python[PATH_CHARS];
     DWORD n = GetModuleFileNameW(NULL, folder, PATH_CHARS);
     STARTUPINFOW si = { sizeof si };
     PROCESS_INFORMATION pi;
@@ -144,11 +149,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, i
     while (n > 0 && folder[n - 1] != L'\\') n--;
     folder[n > 0 ? n - 1 : 0] = 0;
     apply_staged(folder);
-    const wchar_t *args = play_args(GetCommandLineW());
-    if (args) return play(folder, args);
+    const wchar_t *args = arguments(GetCommandLineW());
+    const wchar_t *game_args = after_flag(args, L"--play");
+    if (game_args) return play(folder, game_args);
+    if (!after_flag(args, L"--self-update")) args = L"";
     if (swprintf(python, PATH_CHARS, L"%ls\\python\\pythonw.exe", folder) < 0 ||
         GetFileAttributesW(python) == INVALID_FILE_ATTRIBUTES) { fail(); return 1; }
-    if (swprintf(command, PATH_CHARS + 64, L"\"%ls\" -m installer.gui", python) < 0) { fail(); return 1; }
+    size_t size = wcslen(python) + wcslen(args) + 32;
+    wchar_t *command = HeapAlloc(GetProcessHeap(), 0, size * sizeof *command);
+    if (!command || swprintf(command, size, L"\"%ls\" -m installer.gui %ls", python, args) < 0) { fail(); return 1; }
     if (!CreateProcessW(python, command, NULL, NULL, FALSE, 0, NULL, folder, &si, &pi)) { fail(); return 1; }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);

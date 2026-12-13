@@ -36,6 +36,9 @@ float opt_bottom(void);
 // The next page shown takes the controller's cursor back to the row it was left on, at the scroll it was
 // left at (opening the menu, switching tabs); a page never touched, or whose row is gone, starts on its
 // first row. The row shows the selection border and bar, as any focused row does.
+// Connect a custom control to the page's description pane and focus requests.
+void opt_custom_item(const char *id, const char *description);
+// The next page's first row takes the controller's cursor (opening the menu, switching tabs).
 void opt_focus_first(void);
 // The row of key (or button id) takes the cursor, scrolled into view, when it is next drawn.
 void opt_focus_key(const char *key);
