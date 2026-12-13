@@ -6,7 +6,7 @@ name: Setup
 on:
   workflow_dispatch:
   push:
-    branches: [main, dev]
+    branches: [main, dev, rerun]
     paths:
       - ".github/workflows/setup.yml"
 
@@ -131,6 +131,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: TotK-Setup — ${{ steps.tagstamp.outputs.tag }}
           body_path: build/release/notas-release.md
+          prerelease: ${{ github.ref_name != 'main' }}
+          make_latest: ${{ github.ref_name == 'main' }}
           files: |
             build/release/TotK-Setup-main-windows.zip
             build/release/TotK-Setup-codigo.zip
