@@ -386,7 +386,8 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
 // vk_godrays.c: the light shafts, recorded by vk_contact_exec after the reflections from the same job (scene, depth,
 // the sun target and the projection and light direction in pc[0..6]). Nothing when the setting is off.
 void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
-void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
+void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances, uint64_t ibuf, int32_t base,
+                           int32_t base_inst);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

@@ -73,6 +73,7 @@
 #include "platform/platform.h"
 #include "vk_exec.h"
 #include "vk_fx_times.h"
+#include "vk_shadow_own.h"
 
 static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO"};
 static const char *const ao_qualities[] = {"low", "medium", "high", "ultra"};
@@ -299,7 +300,8 @@ int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
         wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_WATER_REFLECTIONS"), "off") ||
-                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off");
+                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
+                 strcmp(cfg_value("TOTK_SHADOW_FAR"), "off");
         read = vk_ctx() != NULL;
     }
     return wanted;
@@ -725,7 +727,7 @@ static uint64_t frame_now(void) {
 
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int ssr = vk_ssr_wanted();
-    if (!ssr && !vk_godrays_wanted() &&
+    if (!ssr && !vk_godrays_wanted() && !vk_shadow_own_wanted() &&
         !vk_reshade_depth_on() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
@@ -769,7 +771,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
             return 0;
         }
-        if ((C.strength || vk_godrays_wanted()) && is_lighting(ex)) {
+        if ((C.strength || vk_godrays_wanted() || vk_shadow_own_wanted()) && is_lighting(ex)) {
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
         }
@@ -815,7 +817,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !ssr && !vk_godrays_wanted())
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !ssr && !vk_godrays_wanted() &&
+        !vk_shadow_own_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -1088,6 +1091,7 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
     if (j->fx_fade >= 0.5f)
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
+    vk_shadow_own_exec(ex, j);   // the own far shadows, under the reflections and the shafts
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed
 }
 
