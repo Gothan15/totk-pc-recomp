@@ -192,7 +192,7 @@ void vk_hdr_support(float out[4]);
 int vk_contact_enabled(void);   // the scene colour images get storage usage (fixed at the first call)
 int vk_scene_storage_wanted(void);   // contact/AO, or reflections or god rays on at the start (vk_contact.c)
 void vk_contact_prepare(void);   // at device creation: the passes' layouts; their pipelines build when a frame needs them
-int vk_ao_needs_restart(void);   // a Vulkan AO mode is chosen but the scene images were made without storage usage
+int vk_ao_needs_restart(void);   // always 0: the AO mode applies live (the scene images carry storage usage)
 void vk_contact_release(void);   // before the device goes away
 void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
 // vk_ssr.c: screen-space reflections on water and smooth surfaces (TOTK_WATER_REFLECTIONS, TOTK_SURFACE_REFLECTIONS).

@@ -2439,12 +2439,23 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
     if (!known) return 0;
     if (!ex->depth.image) return D.up;   // the scaling pass, which DLSS replaced
     if (mode >= 2) {   // SMAA in the FXAA's place, over the scene target this draw would have drawn into
+        if (!vk_smaa_fits(&ex->color[0])) {   // no SMAA over this target: the game's FXAA stands, never neither
+            static int logged_unfit;
+            if (!logged_unfit) {
+                logged_unfit = 1;
+                rt_log("dlaa: SMAA cannot take the FXAA target (%ux%u, format %d, level %u, layer %u): "
+                       "the game's FXAA stands",
+                       ex->color[0].width, ex->color[0].height, (int)ex->color[0].format, ex->color[0].level,
+                       ex->color[0].base_layer);
+            }
+            return 0;
+        }
         if (!fx_found) {
             fx_found = 1;
-            rt_log("dlaa: %s replaces the game's FXAA (fragment shader %016llx)", mode == 3 ? "SMAA T2x" : "SMAA",
-                   (unsigned long long)h);
+            rt_log("dlaa: %s replaces the game's FXAA (fragment shader %016llx, target format %d)",
+                   mode == 3 ? "SMAA T2x" : "SMAA", (unsigned long long)h, (int)ex->color[0].format);
         }
-        if (!ex->chunked && vk_smaa_fits(&ex->color[0])) vk_smaa_run(ex, &ex->color[0]);
+        if (!ex->chunked) vk_smaa_run(ex, &ex->color[0]);
         return 1;
     }
     if (!fxaa && !fx_found) {
