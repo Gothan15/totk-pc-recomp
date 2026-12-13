@@ -17,7 +17,9 @@ from pathlib import Path
 # (rerun-/dev-/main-YYYY-MM-DD-HHMM) carrying TotK-Setup-main-windows.zip. rerun and dev
 # publish as GitHub prereleases and main as the stable Latest; the tag prefix is the channel,
 # and a build only ever sees newer releases of its own branch (identified by the commit
-# suffix of its version matching a release's target_commitish), so channels never cross.
+# suffix of its version matching a release's target_commitish, or by the canal stamped in the
+# build kit's manifiesto.json), so channels never cross. Every check leaves one line in
+# build-cache/update-check.log saying what it decided and why.
 REPO = 'Gothan15/totk-pc-recomp'
 BRANCHES = ('rerun', 'dev', 'main')
 WIN = os.name == 'nt'
@@ -35,7 +37,21 @@ def version(text):
     return parsed[1] if parsed else None
 
 
-def select(releases, current, channel):
+def canal_kit():
+    """The branch stamped in the manifiesto.json beside this package (the build kit carries it,
+    installer/layout.py KIT_ITEMS), or None. It names the branch even when this build's own
+    release is no longer in the list, where the menu's saved channel alone would offer main
+    over a rerun/dev build."""
+    try:
+        texto = (Path(__file__).resolve().parent.parent / 'manifiesto.json').read_text(
+            encoding='utf-8')
+        canal = json.loads(texto).get('canal')
+    except (OSError, ValueError, AttributeError):
+        return None
+    return canal if canal in BRANCHES else None
+
+
+def select(releases, current, channel, canal=None):
     if channel not in ('stable', 'preview'):
         raise ValueError('unknown channel')
     commit = current.partition('+')[2]
@@ -60,6 +76,11 @@ def select(releases, current, channel):
         # prereleases and a main build only newer stable main, whatever channel the menu
         # saved (its default is stable, which must not offer main over a rerun build).
         wanted, floor = {own[0]}, own[1]
+    elif canal in BRANCHES:
+        # Own release not listed, but the kit's manifiesto names the branch: that branch only,
+        # whatever channel the menu saved. No date floor is known, so the newest of the branch
+        # is the offer (an unlisted own release is an old one, outside the newest 100).
+        wanted, floor = {canal}, None
     elif channel == 'stable':
         # Own release not listed (local or very old build): stable means main only.
         wanted, floor = {'main'}, None
@@ -161,26 +182,48 @@ def install(folder, tag, asset, pid, result):
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _log(folder, mensaje):
+    """One diagnostic line per check in build-cache/update-check.log. Best effort only."""
+    try:
+        with open(folder / 'build-cache' / 'update-check.log', 'a', encoding='utf-8') as f:
+            f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + mensaje + '\n')
+    except OSError:
+        pass
+
+
 def run(folder, current, channel, pid, action, result):
+    canal = canal_kit()
     try:
         # 100, not 20: the build's own release has to be in the list for its branch to be
         # known, and feature-branch releases share the list with the three channels.
         url = f'https://api.github.com/repos/{REPO}/releases?per_page=100'
-        with urllib.request.urlopen(url, timeout=10) as response:
-            found = select(json.load(response), current, channel)
+        peticion = urllib.request.Request(
+            url, headers={'User-Agent': 'TotK-Setup',
+                          'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(peticion, timeout=10) as response:
+            found = select(json.load(response), current, channel, canal)
         if action == 'check':
             if found:
                 report(result, 'available', found[0], body=notes(found[2]))
             else:
                 report(result, 'current')
+            _log(folder, f'version {current}, canal del menu {channel}, canal del kit '
+                         f'{canal}: {"disponible " + found[0] if found else "al dia"}')
         elif found and found[0] == action:
             report(result, 'downloading', action)
             install(folder, action, found[1], pid, result)
             report(result, 'ready', action, 100)
+            _log(folder, f'version {current}: descargado el Setup {action}')
         else:
             report(result, 'failed')
-    except Exception:
+            _log(folder, f'version {current}, canal del menu {channel}, canal del kit '
+                         f'{canal}: se pidio {action} y la candidata es '
+                         f'{found[0] if found else "ninguna"}')
+    except Exception as e:
+        # An HTTP 403 here is usually GitHub's unauthenticated rate limit (60/hour per IP).
         report(result, 'failed')
+        _log(folder, f'version {current}, canal del menu {channel}, canal del kit {canal}: '
+                     f'fallo {type(e).__name__} {e}')
 
 
 if __name__ == '__main__':
