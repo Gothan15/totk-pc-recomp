@@ -627,9 +627,12 @@ static void res_grass_range(void) {
     float lod = 100.0f / blade;   // blades 200 % reach twice as far, before the game's LOD clamp
     if (RT_V110) memcpy(page + 148, &lod, sizeof lod);
     // 1.4.3: blade patch selection and the far grass fade rings divide their distances by the view's LOD factor;
-    // the set multiplies that factor by page +168, so every grass distance grows by blade / 100. The game clamps the
-    // product to at least 0.2454, which caps the reach once the view factor is known (runtime/grass_lod.c logs the
-    // first observed factor and the effective multiplier). The first far ring's fade-out pair is multiplied by page
+    // the set multiplies that factor by page +168, so every grass distance grows by blade / 100. The view factor
+    // follows the field of view (0.3810 measured at 16:9 in normal play, down to the game's 0.2454 clamp floor
+    // through the scope), so without help the same grass reaches 1.55 times further zoomed in than in the normal
+    // view. runtime/grass_lod.c normalises that away (TOTK_LOD_FOV_MATCH): it rewrites page +168, and the cascade
+    // ends on page +64..+76 when shadow_range wrote them, by the factor over the clamp floor, capped at 1.6, so
+    // the normal view keeps the scope's effective factor and reach. The first far ring's fade-out pair is multiplied by page
     // +172 as well, by sqrt(100 / map), so the ring keeps moving out linearly with the map (4x at map 400 %),
     // inside the far grass map; the fade-in itself is not moved earlier, so ring 0 does not start under the blades
     // sooner than the blade factor already puts it. Rings 1 and beyond keep their extra factor at 1.
@@ -640,8 +643,8 @@ static void res_grass_range(void) {
     if (t[1] > 128) grass_cut_px = t[1];
     if (RT_V143)
         rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
-               "LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the game clamps the view "
-               "LOD factor at 0.2454 (TOTK_GRASS_RANGE=%d)",
+               "LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the view LOD factor "
+               "is normalised to the scope's reach (TOTK_GRASS_RANGE=%d, TOTK_LOD_FOV_MATCH)",
                f[0], pct, t[0], t[0], t[1], t[1], blade, 62.5f * blade / 100.0f, lod,
                30.8f * blade / 100.0f, 50.8f * blade / 100.0f / ring, blade / 100.0f / ring, pct);
     else if (RT_V110)

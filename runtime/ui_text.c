@@ -221,12 +221,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
-                                  "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
+                                  "away, as far in the normal view as through the scope. Spreads the shadow map over more "
+                                  "ground: raise Shadow resolution with it. "
                                   "Takes effect at the next start.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_GRASS_RANGE] = "Grass map range",
     [UI_MENU_GRASS_RANGE_DESC] = "Size of the near grass map around the camera (the game's: 62.5 m). Higher keeps the "
                                  "map's detail further out; its textures and heap grow with the area, so it costs "
-                                 "memory and GPU time. How far the blades themselves reach is the next row. Takes "
+                                 "memory and GPU time. The blades reach as far in the normal view as through the scope. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); raising it a lot costs CPU, GPU and heap memory.",
     [UI_MENU_DARK_NIGHTS] = "Darker nights",
     [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
@@ -5477,13 +5478,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                      "iluminación. Se aplica en el próximo inicio.\nRendimiento: junto al AO midió unos 5,3 ms de GPU por fotograma en alto; apagarlo libera GPU.",
     [UI_MENU_SHADOW_RANGE] = "Alcance de las cascadas de sombras",
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones donde las sombras se vuelven más suaves (20, 40, 80 y 160 m en "
-                                  "el juego). Reparte el mapa de sombras sobre más terreno: sube también la "
+                                  "el juego), tan lejos sin zoom como con el catalejo. Reparte el mapa de sombras sobre más "
+                                  "terreno: sube también la "
                                   "resolución de sombras. Se aplica en el próximo inicio.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_GRASS_RANGE] = "Alcance del mapa de hierba",
     [UI_MENU_GRASS_RANGE_DESC] = "Tamaño del mapa cercano de hierba alrededor de la cámara (en el juego: 62,5 m). "
                                  "Más mantiene el detalle del mapa más lejos; sus texturas y su memoria crecen con "
-                                 "el área, así que cuesta memoria y tiempo de GPU. Hasta dónde llegan las briznas "
-                                 "es la fila siguiente. Se aplica en el próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); subirlo mucho cuesta CPU, GPU y memoria del montón.",
+                                 "el área, así que cuesta memoria y tiempo de GPU. Las briznas llegan tan lejos sin zoom como "
+                                 "con el catalejo. Se aplica en el próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); subirlo mucho cuesta CPU, GPU y memoria del montón.",
     [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
     [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
                                        "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
