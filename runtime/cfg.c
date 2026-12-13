@@ -338,6 +338,8 @@ static const char *const known[] = {
     "PIPE_KEEP",
     "PIPE_MEMO",
     "PIPE_MEMO_CHUNK",
+    "PIPE_OPT_USES",
+    "PIPE_OPT_WORKERS",
     "PIPE_PREBUILD",
     "PIPE_SAVE_QUIET",
     "PIPE_SKIP",
@@ -711,6 +713,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"LIB_PREBUILD_THREADS", "performance"},
     {"PIPE_PREBUILD", "performance"},
     {"PIPE_FAST_ONLY", "performance"},
+    {"PIPE_OPT_WORKERS", "performance"},
+    {"PIPE_OPT_USES", "performance"},
     {"PREWARM_XLATE", "performance"},
     {"GPL", "performance"},
     {"ASTC", "performance"},
@@ -1011,6 +1015,8 @@ static const CfgMeta metas[] = {
     {"LIB_PREBUILD_THREADS", "", "1..64", RESTART},
     {"PIPE_PREBUILD", "1", "0|1", RESTART},
     {"PIPE_FAST_ONLY", "0", "0|1", RESTART},
+    {"PIPE_OPT_WORKERS", "1", "1..3", RESTART},   // vk_pipeline.c: optimised builds running at once
+    {"PIPE_OPT_USES", "4", "0..1000", RESTART},   // vk_pipeline.c: fast-pipeline uses before the optimised build
     {"PREWARM_XLATE", "", "1..64", RESTART},
     {"GPL", "1", "0|1", RESTART},
     // textures and memory

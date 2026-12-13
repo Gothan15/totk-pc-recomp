@@ -1584,6 +1584,11 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_PIPE_PREBUILD", UI_MENU_PIPE_PREBUILD, UI_MENU_PIPE_PREBUILD_DESC);
     row_threads("TOTK_PREWARM_XLATE", UI_MENU_PREWARM_XLATE, UI_MENU_PREWARM_XLATE_DESC);
     opt_toggle("TOTK_GPL", UI_MENU_GPL, UI_MENU_GPL_DESC);
+    static const char *const opt_worker_vals[] = {"1", "2", "3"};
+    const char *opt_worker_names[] = {"1", "2", "3"};
+    opt_choice_list("TOTK_PIPE_OPT_WORKERS", UI_MENU_PIPE_OPT_WORKERS, opt_worker_vals, opt_worker_names, 3,
+                    UI_MENU_PIPE_OPT_WORKERS_DESC);
+    opt_slider("TOTK_PIPE_OPT_USES", UI_MENU_PIPE_OPT_USES, 0, 64, UI_MENU_PIPE_OPT_USES_DESC, 1, "%.0f");
     opt_toggle("TOTK_PIPE_FAST_ONLY", UI_MENU_PIPE_FAST_ONLY, UI_MENU_PIPE_FAST_ONLY_DESC);
 
     opt_group(UI_MENU_GROUP_TEXMEM);
