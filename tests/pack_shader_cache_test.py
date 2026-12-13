@@ -1,6 +1,6 @@
 """tools/pack_shader_cache.py on a fake shader cache: the pack layout gfx_shader.c reads (sorted index, bounds, data),
 loose files folded in and deleted, a second run merging new loose files, a loose file winning over its packed copy,
-malformed files skipped, --keep, and the parallel reads: same bytes as serial, the worker choice, the read-ahead caps
+malformed files skipped, --keep, the garbage collection of unreferenced entries, and the parallel reads: same bytes as serial, the worker choice, the read-ahead caps
 and the fallback to serial reads when the parallel path fails. No game files; stdlib only.
 
 Run: python tests/pack_shader_cache_test.py
@@ -298,6 +298,121 @@ class PackTest(unittest.TestCase):
         self.assertEqual(path.read_bytes(), data)
         self.assertEqual(path.stat().st_mtime_ns, before)
 
+
+class GcTest(unittest.TestCase):
+    """The garbage collection: entries no prepared/answers/pipeline-keys record references are dropped at pack
+    time, referenced ones never are, and every doubt keeps the entry."""
+
+    XLATE = bytes(range(32))
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cache = self.root / 'shader-cache'
+        (self.cache / 'in').mkdir(parents=True)
+        (self.root / 'totk_xlate.id').write_text(self.XLATE.hex())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def variant(self, seed):
+        """A variant's four files under the names gfx_shader.c gives them; returns (input id, code hash)."""
+        iid = hashlib.sha256(f'iid{seed}'.encode()).digest()
+        code = hashlib.sha256(f'code{seed}'.encode()).digest()
+        key = psc.cache_key(self.XLATE, iid).hex()
+        (self.cache / f'{key}.spv').write_bytes(b'spv' + seed.encode())
+        (self.cache / f'{key}.res.json').write_bytes(b'{}')
+        (self.cache / f"{psc.use_name(self.XLATE, code).hex()}.use").write_bytes(USE)
+        (self.cache / 'in').mkdir(exist_ok=True)
+        (self.cache / 'in' / f'{iid.hex()}.in').write_bytes(b'TKSI' + seed.encode())
+        return iid, code
+
+    def prepared(self, *iids):
+        recs = b''.join(bytes([1, 0, 0, 0]) + iid for iid in iids)
+        (self.root / 'shader-prepared.bin').write_bytes(b'TOTKSPRP' + struct.pack('<II', 1, psc.PRP_REC) + recs)
+
+    def answers(self, *pairs):
+        recs = b''.join(struct.pack('<I', 1) + code + iid + bytes(psc.ANS_REC - 68) for iid, code in pairs)
+        (self.root / 'shader-answers.bin').write_bytes(b'TOTKSANS' + struct.pack('<II', 1, psc.ANS_REC) + recs)
+
+    def programs(self, *codes):
+        recs = b''.join(struct.pack('<III', 1, 0, 0) + code + bytes(0x880) for code in codes)
+        (self.root / 'seed-programs.bin').write_bytes(b'TOTKSPRG' + struct.pack('<II', 1, 0) + recs)
+
+    def keys(self, *iids):
+        recs = b''.join(iid + bytes(32) + struct.pack('<II', 0, 7) + bytes(64) for iid in iids)
+        (self.root / 'pipeline-keys.bin').write_bytes(b'TOTKPKEY' + struct.pack('<II', 4, 136) + recs)
+
+    def test_unreferenced_generation_dropped_referenced_union_kept(self):
+        a, b, c, dead = (self.variant(s) for s in 'abcd')
+        self.prepared(a[0])
+        self.answers(b)
+        self.keys(c[0])
+        self.programs(a[1], b[1], c[1])
+        stats = {}
+        n, new, skipped, size = psc.pack(self.cache, gc_backup=True, stats=stats)
+        self.assertEqual((n, skipped), (12, 0))
+        self.assertEqual(stats['dropped'], 4)
+        got = read_pack(self.cache / psc.PACK)
+        for iid, _ in (a, b, c):
+            self.assertIn((4, iid.hex()), got)
+            self.assertIn((1, psc.cache_key(self.XLATE, iid).hex()), got)
+        self.assertNotIn((4, dead[0].hex()), got)
+        bak = read_pack(self.cache / (psc.PACK + '.gc-bak'))
+        self.assertEqual(len(bak), 4)
+        self.assertIn((4, dead[0].hex()), bak)
+        self.assertEqual(sorted(p.name for p in self.cache.iterdir()),
+                         sorted([psc.PACK, psc.PACK + '.gc-bak']))   # loose dropped files deleted too
+
+    def test_no_base_or_malformed_records_collect_nothing(self):
+        self.variant('a')
+        self.variant('b')
+        stats = {}
+        self.assertEqual(psc.pack(self.cache, stats=stats)[0], 8)   # no prepared/answers beside the cache
+        self.assertEqual(stats['dropped'], 0)
+        (self.root / 'shader-answers.bin').write_bytes(b'garbage')
+        self.variant('c')
+        stats = {}
+        self.assertEqual(psc.pack(self.cache, stats=stats)[0], 12)
+        self.assertEqual(stats['dropped'], 0)
+        self.assertTrue(any('not fully readable' in note for note in stats['notes']))
+
+    def test_unknown_translator_keys_keep_spv_but_collect_inputs(self):
+        a, dead = self.variant('a'), self.variant('b')
+        self.prepared(a[0])
+        (self.root / 'totk_xlate.id').write_text(bytes([9] * 32).hex())   # host answers, or a new translator
+        stats = {}
+        psc.pack(self.cache, stats=stats)
+        got = read_pack(self.cache / psc.PACK)
+        self.assertIn((1, psc.cache_key(self.XLATE, dead[0]).hex()), got)   # not proven dead: kept
+        self.assertNotIn((4, dead[0].hex()), got)                            # input ids do not depend on it
+        self.assertTrue(any('kept' in note for note in stats['notes']))
+
+    def test_cap_never_drops_a_referenced_entry_and_gc_can_be_turned_off(self):
+        a, dead = self.variant('a'), self.variant('b')
+        (self.cache / f"{psc.cache_key(self.XLATE, a[0]).hex()}.spv").write_bytes(b'x' * (2 << 20))
+        self.prepared(a[0])
+        stats = {}
+        psc.pack(self.cache, max_mib=1, stats=stats)
+        self.assertGreater(stats['over_cap'], 0)   # over the cap, and the referenced entry stayed anyway
+        self.assertIn((1, psc.cache_key(self.XLATE, a[0]).hex()), read_pack(self.cache / psc.PACK))
+        (self.root / 'totk.ini').write_text('[performance]\ncache_gc = 0\n')
+        self.variant('b')
+        stats = {}
+        psc.pack(self.cache, stats=stats)
+        self.assertEqual(stats['dropped'], 0)
+        self.assertEqual(len(read_pack(self.cache / psc.PACK)), 8)
+
+    def test_collection_rewrites_a_pack_with_no_loose_files(self):
+        a, dead = self.variant('a'), self.variant('b')
+        psc.pack(self.cache, gc=False)
+        before = (self.cache / psc.PACK).stat().st_size
+        self.prepared(a[0])
+        self.programs(a[1])
+        stats = {}
+        n, new, _, size = psc.pack(self.cache, stats=stats)
+        self.assertEqual((n, new, stats['dropped']), (4, 0, 4))
+        self.assertLess(size, before)
 
 if __name__ == '__main__':
     unittest.main()

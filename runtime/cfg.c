@@ -101,6 +101,8 @@ static const char *const known[] = {
     "BIND_ZL",
     "BIND_ZR",
     "BLOCK_VIEWS_3D",
+    "CACHE_GC",
+    "CACHE_GC_SESSIONS",
     "CHUNK_LEAN",
     "CLARITY",
     "CLIMB_FIX",
@@ -336,6 +338,7 @@ static const char *const known[] = {
     "PERF_SLOW_MS",
     "PIPELINE_CACHE",
     "PIPE_CACHE_LOCK",
+    "PIPE_CACHE_MAX_MIB",
     "PIPE_FAST_ONLY",
     "PIPE_KEEP",
     "PIPE_MEMO",
@@ -411,6 +414,7 @@ static const char *const known[] = {
     "SCREENSHOT",
     "SCREENSHOT_DIR",
     "SHADER_CACHE",
+    "SHADER_CACHE_MAX_MIB",
     "SHADER_MEMO",
     "SHADOW",
     "SHADOW_CENSUS",
@@ -720,6 +724,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"PIPE_FAST_ONLY", "performance"},
     {"PIPE_OPT_WORKERS", "performance"},
     {"PIPE_OPT_USES", "performance"},
+    {"CACHE_GC", "performance"},
+    {"CACHE_GC_SESSIONS", "performance"},
+    {"PIPE_CACHE_MAX_MIB", "performance"},
+    {"SHADER_CACHE_MAX_MIB", "performance"},
     {"PREWARM_XLATE", "performance"},
     {"GPL", "performance"},
     {"ASTC", "performance"},
@@ -1025,6 +1033,14 @@ static const CfgMeta metas[] = {
     {"PIPE_FAST_ONLY", "0", "0|1", RESTART},
     {"PIPE_OPT_WORKERS", "1", "1..3", RESTART},   // vk_pipeline.c: optimised builds running at once
     {"PIPE_OPT_USES", "4", "0..1000", RESTART},   // vk_pipeline.c: fast-pipeline uses before the optimised build
+    // Cache garbage collection (vk_pipeline.c pipeline keys and cache_load, tools/pack_shader_cache.py):
+    // cache_gc is the shared switch, cache_gc_sessions the pipeline-key expiry, the two caps the pipeline
+    // cache's regeneration threshold and the shader pack's reporting cap (0: no cap, never a reason to drop
+    // a referenced entry).
+    {"CACHE_GC", "1", "0|1", RESTART},
+    {"CACHE_GC_SESSIONS", "8", "0..64", RESTART},
+    {"PIPE_CACHE_MAX_MIB", "256", "0..16384", RESTART},
+    {"SHADER_CACHE_MAX_MIB", "2048", "0..65536", RESTART},
     {"PREWARM_XLATE", "", "1..64", RESTART},
     {"GPL", "1", "0|1", RESTART},
     // textures and memory

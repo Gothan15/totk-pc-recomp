@@ -161,6 +161,19 @@
 # Uses of a fast-linked pipeline before its optimised build is queued; 0 queues it at once. A pipeline
 # drawn once never pays for the optimised build.
 # pipe_opt_uses = 4
+# Cache garbage collection: 1 drops what the caches no longer reference -- unreferenced entries leave the
+# shader pack when the installer packs it (tools/pack_shader_cache.py), pipeline records no draw has asked for
+# in cache_gc_sessions sessions expire instead of being prebuilt at every start, and a pipeline-cache.bin over
+# pipe_cache_max_mib is renamed aside (.old, one generation kept) and regenerated from the referenced
+# pipelines. Referenced entries are never dropped. 0 keeps everything, as before. Read at start (the pack
+# tool reads cache_gc and shader_cache_max_mib from this file when it packs).
+# cache_gc = 1
+# Sessions without a draw before a pipeline record expires; 0 keeps every record.
+# cache_gc_sessions = 8
+# Pipeline cache cap in MiB; 0 is no cap.
+# pipe_cache_max_mib = 256
+# Shader pack reporting cap in MiB; referenced entries are kept over it. 0 is no cap.
+# shader_cache_max_mib = 2048
 
 # Textures and memory.
 # ASTC texture decoding: native (the GPU's own ASTC support), gpu (a compute shader), cpu, or auto (native when the GPU
