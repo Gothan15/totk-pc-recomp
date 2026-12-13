@@ -1585,6 +1585,19 @@ static void tab_advanced(float scale) {
     row_threads("TOTK_PREWARM_XLATE", UI_MENU_PREWARM_XLATE, UI_MENU_PREWARM_XLATE_DESC);
     opt_toggle("TOTK_GPL", UI_MENU_GPL, UI_MENU_GPL_DESC);
     opt_toggle("TOTK_PIPE_FAST_ONLY", UI_MENU_PIPE_FAST_ONLY, UI_MENU_PIPE_FAST_ONLY_DESC);
+    opt_toggle("TOTK_CACHE_GC", UI_MENU_CACHE_GC, UI_MENU_CACHE_GC_DESC);
+    static const char *const gc_sess_vals[] = {"0", "4", "8", "16", "32"};
+    const char *gc_sess_names[] = {menu_text(UI_MENU_OFF), "4", "8", "16", "32"};
+    opt_choice_list("TOTK_CACHE_GC_SESSIONS", UI_MENU_CACHE_GC_SESSIONS, gc_sess_vals, gc_sess_names, 5,
+                    UI_MENU_CACHE_GC_SESSIONS_DESC);
+    static const char *const pipe_cap_vals[] = {"0", "128", "256", "512", "1024"};
+    const char *pipe_cap_names[] = {menu_text(UI_MENU_OFF), "128", "256", "512", "1024"};
+    opt_choice_list("TOTK_PIPE_CACHE_MAX_MIB", UI_MENU_PIPE_CACHE_MAX_MIB, pipe_cap_vals, pipe_cap_names, 5,
+                    UI_MENU_PIPE_CACHE_MAX_MIB_DESC);
+    static const char *const shader_cap_vals[] = {"0", "1024", "2048", "3072", "4096"};
+    const char *shader_cap_names[] = {menu_text(UI_MENU_OFF), "1024", "2048", "3072", "4096"};
+    opt_choice_list("TOTK_SHADER_CACHE_MAX_MIB", UI_MENU_SHADER_CACHE_MAX_MIB, shader_cap_vals, shader_cap_names,
+                    5, UI_MENU_SHADER_CACHE_MAX_MIB_DESC);
 
     opt_group(UI_MENU_GROUP_TEXMEM);
     static const UiTextId astc[] = {UI_MENU_ASTC_AUTO, UI_MENU_ASTC_GPU, UI_MENU_ASTC_NATIVE, UI_MENU_ASTC_CPU};

@@ -150,6 +150,7 @@ typedef struct Pipe {
     const struct Layout *lay;          // graphics: the layout it was entered with
     VkPipeline fast;                   // GPL: the fast-linked pipeline (kept until shutdown: recorded draws use it)
     uint8_t fast_tried;
+    uint8_t seen_marked;               // a draw asked for it this session: its key record's last-seen is current
     size_t key_size;
     uint8_t key[];
 } Pipe;
@@ -195,6 +196,8 @@ static void cache_path_init(void) {
 static size_t saved_size;
 
 static int fast_only(void);
+static int cache_gc_on(void);          // cache_gc (below, with the pipeline keys)
+static int pipe_cache_max_mib(void);   // pipe_cache_max_mib
 
 static void cache_load(VkCtx *c) {
     cache_path_init();
@@ -204,6 +207,35 @@ static void cache_load(VkCtx *c) {
     // never builds. Such a session starts empty instead. Without GPL there is no fast link to keep, so the setting is
     // inert and the cache loads as before.
     int load = !fast_only() || !P.gpl;
+    // pipe_cache_max_mib: the driver's cache is opaque -- no entry of it can be named, let alone pruned -- so
+    // over the cap it is regenerated instead: the old file is renamed aside (one generation kept, rename it
+    // back to undo) and this session starts empty. The prewarm rebuilds the pipelines pipeline-keys.bin
+    // references into the fresh cache (the driver's own disk cache carries the compiles, so the start costs
+    // what a start without the file costs), and the next save writes a cache of referenced pipelines only,
+    // without the dead generations of old mods, settings and variants the old file had accumulated. A cache
+    // that is still over the cap after regenerating rotates again next start; the log says to raise the cap.
+    if (load && cache_gc_on() && pipe_cache_max_mib() > 0 && P.cache_path[0]) {
+        FILE *probe = fopen(P.cache_path, "rb");
+        long len = -1;
+        if (probe) {
+            fseek(probe, 0, SEEK_END);
+            len = ftell(probe);
+            fclose(probe);
+        }
+        if (len > (long)pipe_cache_max_mib() * 1024 * 1024) {
+            char old[PLAT_PATH_MAX * 2 + 8];
+            snprintf(old, sizeof old, "%s.old", P.cache_path);
+            remove(old);
+            if (!rename(P.cache_path, old))
+                rt_log("vk_pipeline: %s is %.1f MB, over the %d MiB cap (pipe_cache_max_mib): renamed to %s and "
+                       "regenerated from the referenced pipelines; raise the cap if it is still over it after "
+                       "this start", P.cache_path, (double)len / 1e6, pipe_cache_max_mib(), old);
+            else
+                rt_log("vk_pipeline: %s is %.1f MB, over the %d MiB cap (pipe_cache_max_mib), but could not be "
+                       "renamed aside; it is read as before", P.cache_path, (double)len / 1e6,
+                       pipe_cache_max_mib());
+        }
+    }
     void *data = NULL;
     size_t size = 0;
     FILE *f = (load && P.cache_path[0]) ? fopen(P.cache_path, "rb") : NULL;
@@ -2113,23 +2145,40 @@ static struct {
 // built the pipeline and appended by the present thread (vk_pipeline_autosave) or at exit (vk_pipeline_save). A file
 // with another magic, version or record size is ignored and rewritten. Bump KEYS_VERSION when VkPipeState or the
 // record changes meaning without changing size.
-#define KEYS_VERSION 3                 // 3: shaders named by input id (gfx_shader.c)
+//
+// Expiry (cache_gc, cache_gc_sessions): a record carries the last session a draw asked for its pipeline
+// (last_seen; a prebuild alone does not count, or nothing would ever expire). Sessions are counted from the
+// records themselves -- this session is one past the newest last_seen in the file -- so no counter file can
+// disagree with the records. At open, records no draw has asked for in more than cache_gc_sessions sessions
+// (default 8, 0: never) are dropped and the file is compacted at the first flush: a pipeline from a zone not
+// revisited stops being rebuilt at every start, and if play asks for it again it is simply recorded anew.
+// Version 3 records have no last_seen (the field was padding): they are taken as seen in the first session
+// under this scheme, so expiry starts counting from the upgrade, never retroactively. Compaction and the
+// last-seen updates are written whole and atomically (plat_file_write_atomic) at the first flush and at exit;
+// the 2 s appends in between carry new records only, so a crash loses at most one session of last-seen
+// updates, which only delays an expiry. The records stay in memory for the session (about a megabyte), which
+// is what makes the whole-file write and the seen marking cheap.
+#define KEYS_VERSION 4                 // 4: last_seen (3: shaders named by input id, gfx_shader.c)
 typedef struct { char magic[8]; uint32_t version, rec_size; } KeysHeader;
 typedef struct {
     uint8_t vs[32], fs[32];            // gfx_shader_input_id of each stage; fs all zero with has_fs 0
-    uint32_t has_fs, pad;
+    uint32_t has_fs, last_seen;        // last_seen: session a draw last asked for it (0: not yet, version 3)
     VkPipeState s;                     // vs, fs zero
 } KeyRec;
 static struct {
     char path[PLAT_PATH_MAX * 2];
     int header_ok;                     // the file exists with our header: append
-    uint64_t *seen;                    // open addressing set of record hashes (0 empty)
+    uint64_t *seen;                    // open addressing map of record hash -> index + 1 in file (0 empty)
+    uint32_t *seen_idx;
     uint32_t seen_cap, seen_n;
     KeyRec *pend;                      // records not written yet
     uint32_t pend_n, pend_cap;
-    uint8_t *file;                     // the file as read at boot, until the prewarm is done with it
-    size_t file_n;                     // records in it
-    PlatMutex io;                        // one writer
+    uint8_t *file;                     // every kept record, all session: the prewarm's list and the compaction's
+    size_t file_n, file_cap;           // records in it, and its capacity
+    uint32_t session;                  // this session's number (one past the newest last_seen at open)
+    int rewrite;                       // the file is rewritten whole at the next flush (migration, compaction)
+    uint32_t seen_gen;                 // last-seen updates not yet written whole (a generation, for the flush)
+    PlatMutex io;                      // one writer
     // prebuild progress (under P.lock)
     int loading;                       // the prewarm still queues records
     int warm;                          // vk_pipeline_prewarm owns the file (prebuild_start leaves it)
@@ -2138,72 +2187,171 @@ static struct {
     double t0;                         // now_ms() when the prebuild started
 } K = {.io = PLAT_MUTEX_INIT};
 
+// cache_gc (default 1): the collection of the shader pack (tools/pack_shader_cache.py, at pack time), the
+// pipeline-keys expiry below and the pipeline-cache cap (cache_load) share the switch. Read once: a restart
+// setting, so a session never changes its mind halfway.
+static int cache_gc_on(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_bool("TOTK_CACHE_GC");
+    return v;
+}
+
+// pipe_cache_max_mib (default 256, 0: no cap): cache_load regenerates pipeline-cache.bin over it.
+static int pipe_cache_max_mib(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_int("TOTK_PIPE_CACHE_MAX_MIB");
+    return v < 0 ? 0 : v;
+}
+
+// cache_gc_sessions (default 8, 0: records never expire): sessions without a draw before a record is dropped.
+static int cache_gc_sessions(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_int("TOTK_CACHE_GC_SESSIONS");
+    return v < 0 ? 0 : v;
+}
+
 static uint64_t rec_hash(const KeyRec *r) {
-    uint64_t h = fnv(FNV0, r, sizeof *r);
+    // last_seen is not part of the record's identity: the same pipeline seen in another session is the same record.
+    uint64_t h = fnv(FNV0, r, 68);    // vs, fs, has_fs
+    h = fnv(h, &r->s, sizeof r->s);
     return h ? h : 1;
 }
 
-// 1 if h was new. Caller holds P.lock.
-static int seen_add(uint64_t h) {
+// The index of h's record, or -1. Caller holds P.lock.
+static int seen_find(uint64_t h) {
+    if (!K.seen_cap) return -1;
+    uint32_t j = (uint32_t)h & (K.seen_cap - 1);
+    while (K.seen[j]) {
+        if (K.seen[j] == h) return (int)K.seen_idx[j] - 1;
+        j = (j + 1) & (K.seen_cap - 1);
+    }
+    return -1;
+}
+
+// Maps h to record idx. Caller holds P.lock.
+static void seen_put(uint64_t h, uint32_t idx) {
     if ((K.seen_n + 1) * 2 > K.seen_cap) {
         uint32_t cap = K.seen_cap ? K.seen_cap * 2 : 4096;
         uint64_t *t = calloc(cap, sizeof *t);
-        if (!t) return 1;
+        uint32_t *ti = calloc(cap, sizeof *ti);
+        if (!t || !ti) {
+            free(t), free(ti);
+            return;
+        }
         for (uint32_t i = 0; i < K.seen_cap; i++) {
             if (!K.seen[i]) continue;
             uint32_t j = (uint32_t)K.seen[i] & (cap - 1);
             while (t[j]) j = (j + 1) & (cap - 1);
-            t[j] = K.seen[i];
+            t[j] = K.seen[i], ti[j] = K.seen_idx[i];
         }
-        free(K.seen);
-        K.seen = t, K.seen_cap = cap;
+        free(K.seen), free(K.seen_idx);
+        K.seen = t, K.seen_idx = ti, K.seen_cap = cap;
     }
     uint32_t j = (uint32_t)h & (K.seen_cap - 1);
     while (K.seen[j]) {
-        if (K.seen[j] == h) return 0;
+        if (K.seen[j] == h) {
+            K.seen_idx[j] = idx + 1;
+            return;
+        }
         j = (j + 1) & (K.seen_cap - 1);
     }
-    K.seen[j] = h;
+    K.seen[j] = h, K.seen_idx[j] = idx + 1;
     K.seen_n++;
-    return 1;
 }
 
 static void rec_fill(KeyRec *r, const VkPipeState *s) {
     memset(r, 0, sizeof *r);
     memcpy(r->vs, gfx_shader_input_id(s->vs), 32);
     if (s->fs) memcpy(r->fs, gfx_shader_input_id(s->fs), 32), r->has_fs = 1;
+    r->last_seen = K.session;
     r->s = *s;
     r->s.vs = r->s.fs = NULL;
     r->s.prim_restart = 0;   // dynamic state: the same pipeline either way
 }
 
-// A pipeline was built for a draw: queue its record for the file. Caller holds P.lock.
+// A draw asked for pipeline s (built now, or found prebuilt): its record is current as of this session, and a
+// pipeline with no record yet gets one queued for the file. Caller holds P.lock.
 static void keys_note(const VkPipeState *s) {
     if (!A.on || !K.path[0]) return;
     static const uint8_t none[32];
     if (s->fs && !memcmp(gfx_shader_input_id(s->fs), none, 32)) return;   // the runtime's own shader (gfx_shader_own)
     KeyRec r;
     rec_fill(&r, s);
-    if (!seen_add(rec_hash(&r))) return;
+    int at = seen_find(rec_hash(&r));
+    if (at >= 0) {
+        KeyRec *have = (KeyRec *)K.file + at;
+        if (have->last_seen != K.session) have->last_seen = K.session, K.seen_gen++;
+        return;
+    }
+    if (K.file_n == K.file_cap) {
+        size_t cap = K.file_cap ? K.file_cap * 2 : 1024;
+        uint8_t *t = realloc(K.file, cap * sizeof(KeyRec));
+        if (!t) return;
+        K.file = t, K.file_cap = cap;
+    }
     if (K.pend_n == K.pend_cap) {
         uint32_t cap = K.pend_cap ? K.pend_cap * 2 : 64;
         KeyRec *t = realloc(K.pend, cap * sizeof *t);
         if (!t) return;
         K.pend = t, K.pend_cap = cap;
     }
+    ((KeyRec *)K.file)[K.file_n] = r;
+    seen_put(rec_hash(&r), (uint32_t)K.file_n);
+    K.file_n++;
     K.pend[K.pend_n++] = r;
 }
 
-// Appends the pending records (present thread or exit; never the render thread).
-static void keys_flush(void) {
+// Writes the pending records (present thread or exit; never the render thread). force (the exit save) also
+// writes the last-seen updates whole; a pending migration or compaction is written whole at any flush. The
+// whole write is atomic, so a crash mid-write leaves the previous file whole and the expiry is simply
+// applied again at the next open.
+static void keys_flush(int force) {
     if (!K.path[0]) return;
     plat_mutex_lock(&K.io);
     plat_mutex_lock(&P.lock);
-    KeyRec *r = K.pend;
-    uint32_t n = K.pend_n;
-    K.pend = NULL, K.pend_n = K.pend_cap = 0;
+    int whole = K.rewrite || (force && K.seen_gen);
+    KeyRec *all = NULL;
+    size_t all_n = 0;
+    uint32_t gen = K.seen_gen, pend_at = K.pend_n;
+    if (whole && (all = malloc((K.file_n + 1) * sizeof *all))) {
+        memcpy(all, K.file, K.file_n * sizeof *all);
+        all_n = K.file_n;
+    } else {
+        whole = 0;
+    }
+    KeyRec *r = NULL;
+    uint32_t n = 0;
+    if (!whole) {
+        r = K.pend;
+        n = K.pend_n;
+        K.pend = NULL, K.pend_n = K.pend_cap = 0;
+    }
     plat_mutex_unlock(&P.lock);
-    if (n) {
+    if (whole) {
+        size_t bytes = sizeof(KeysHeader) + all_n * sizeof(KeyRec);
+        uint8_t *buf = malloc(bytes + 1);
+        int ok = buf != NULL;
+        if (ok) {
+            KeysHeader h = {{'T', 'O', 'T', 'K', 'P', 'K', 'E', 'Y'}, KEYS_VERSION, sizeof(KeyRec)};
+            memcpy(buf, &h, sizeof h);
+            memcpy(buf + sizeof h, all, all_n * sizeof(KeyRec));
+            ok = plat_file_write_atomic(K.path, buf, bytes);
+        }
+        free(buf);
+        plat_mutex_lock(&P.lock);
+        if (ok) {
+            K.header_ok = 1, K.rewrite = 0;
+            if (K.seen_gen == gen) K.seen_gen = 0;
+            // The snapshot's pending records are in the file now; ones noted during the write stay pending
+            // and are appended by the next flush, after the whole file they follow.
+            if (K.pend_n > pend_at) memmove(K.pend, K.pend + pend_at, (K.pend_n - pend_at) * sizeof *K.pend);
+            K.pend_n -= pend_at < K.pend_n ? pend_at : K.pend_n;
+        } else {
+            rt_log("vk_pipeline: cannot write %s", K.path);
+        }
+        plat_mutex_unlock(&P.lock);
+        free(all);
+    } else if (n) {
         FILE *f = fopen(K.path, K.header_ok ? "ab" : "wb");
         int ok = f != NULL;
         if (ok && !K.header_ok) {
@@ -2220,7 +2368,8 @@ static void keys_flush(void) {
     plat_mutex_unlock(&K.io);
 }
 
-// Reads the key file into K.file and its record hashes into the set. Caller holds P.lock (ensure_init).
+// Reads the key file into K.file and its record hashes into the map, dropping the expired records (above).
+// Caller holds P.lock (ensure_init).
 static void keys_open(void) {
     if (!A.on || !P.cache_path[0]) return;
     snprintf(K.path, sizeof K.path, "%s", P.cache_path);
@@ -2228,26 +2377,53 @@ static void keys_open(void) {
     if (fslash > slash) slash = fslash;
     snprintf(slash ? slash + 1 : K.path, sizeof K.path - (size_t)(slash ? slash + 1 - K.path : 0), "pipeline-keys.bin");
     gfx_shader_record_at(K.path);   // shader-answers.bin next to it (gfx_shader.c)
+    K.session = 1;
     FILE *f = fopen(K.path, "rb");
     if (!f) return;
     KeysHeader h;
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     fseek(f, 0, SEEK_SET);
+    int torn = 0;
     if (len >= (long)sizeof h && fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TOTKPKEY", 8) &&
-        h.version == KEYS_VERSION && h.rec_size == sizeof(KeyRec)) {
+        (h.version == 3 || h.version == KEYS_VERSION) && h.rec_size == sizeof(KeyRec)) {
         K.header_ok = 1;
         size_t n = ((size_t)len - sizeof h) / sizeof(KeyRec);
-        if (n && (K.file = malloc(n * sizeof(KeyRec))) && fread(K.file, sizeof(KeyRec), n, f) == n) K.file_n = n;
+        if (n && (K.file = malloc(n * sizeof(KeyRec))) && fread(K.file, sizeof(KeyRec), n, f) == n) K.file_n = K.file_cap = n;
         else free(K.file), K.file = NULL;
-        for (size_t i = 0; i < K.file_n; i++) seen_add(rec_hash((const KeyRec *)K.file + i));
-        if (len != (long)(sizeof h + n * sizeof(KeyRec)))   // a torn append: rewrite the file from what was read
-            K.header_ok = 0;
+        torn = len != (long)(sizeof h + n * sizeof(KeyRec));   // a torn append: rewrite from what was read
+        if (torn) K.header_ok = 0, K.rewrite = 1;
+        if (h.version != KEYS_VERSION) K.rewrite = 1;          // migration: last_seen starts counting now
     } else {
         rt_log("vk_pipeline: %s has another format or version; it is rewritten", K.path);
+        K.rewrite = 1;
     }
     fclose(f);
-    if (!K.header_ok && K.file_n) {   // keep the whole records of a torn file
+    KeyRec *recs = (KeyRec *)K.file;
+    uint32_t newest = 0;
+    for (size_t i = 0; i < K.file_n; i++)
+        if (recs[i].last_seen > newest) newest = recs[i].last_seen;
+    K.session = newest + 1;
+    int keep_sessions = cache_gc_on() ? cache_gc_sessions() : 0;
+    size_t kept = 0, expired = 0;
+    for (size_t i = 0; i < K.file_n; i++) {
+        if (!recs[i].last_seen) recs[i].last_seen = K.session;   // version 3: seen now, expiry counts from here
+        if (keep_sessions && K.session - recs[i].last_seen > (uint32_t)keep_sessions) {
+            expired++;
+            continue;
+        }
+        if (seen_find(rec_hash(&recs[i])) >= 0) continue;        // a duplicate the appends left: compact it away
+        recs[kept] = recs[i];
+        seen_put(rec_hash(&recs[kept]), (uint32_t)kept);
+        kept++;
+    }
+    if (expired || kept != K.file_n) K.rewrite = 1;
+    if (expired)
+        rt_log("vk_pipeline: pipeline keys: %zu records not asked for by a draw in over %d sessions dropped, "
+               "%zu kept (session %u); the file is compacted at the first save", expired, keep_sessions, kept,
+               K.session);
+    K.file_n = kept;
+    if (!K.header_ok && K.file_n && !K.rewrite) {   // keep the whole records of a torn file
         KeyRec *t = malloc(K.file_n * sizeof *t);
         if (t) memcpy(t, K.file, K.file_n * sizeof *t), K.pend = t, K.pend_n = K.pend_cap = (uint32_t)K.file_n;
     }
@@ -2599,6 +2775,10 @@ static VkPipeline graphics(const VkPipeState *s, const VkPipeInfo **info, int as
     } else {
         p = pipe_miss(s, &k, h, async, &queued);
     }
+    // A draw asked for this pipeline: its key record's last-seen is this session (once per pipeline, so the
+    // record hash is paid once, not per draw). A prebuild alone never marks it, which is what lets records
+    // of zones not revisited expire (the pipeline keys section).
+    if (p && !p->seen_marked) p->seen_marked = 1, keys_note(s);
     // A draw that would wait (wait_ms) gets its missing shader libraries built at once, the vertex and fragment ones in
     // parallel on idle workers (lib_wait; about 0.12 ms per library from the driver's disk cache, 5-180 ms cold), and
     // links them here: its own job may queue behind optimised builds of earlier pipelines. The job then only does the
@@ -2829,9 +3009,7 @@ void vk_pipeline_prewarm(void) {
     rt_log("vk_pipeline: prewarm: %zu records in %s: %u pipelines built, %u failed, %u already built, %u dropped "
            "(shader neither cached nor stored); shaders %.0f ms, pipelines %.0f ms on %d threads, total %.0f ms",
            n, K.path, K.built, K.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
-    free(K.file);
-    K.file = NULL;
-    plat_mutex_unlock(&P.lock);
+    plat_mutex_unlock(&P.lock);   // K.file stays: the records are the session's, for seen marking and compaction
     lw_count_end(LW_PIPELINES);
     lw_end(LW_PIPELINES);
     lb_start(pr_hist, fs_hist);
@@ -2844,8 +3022,6 @@ static void prebuild_start(void) {
     if (K.file && !K.warm) {
         rt_log("vk_pipeline: prebuild off%s; %zu records not built",
                !cfg_bool("TOTK_PIPE_PREBUILD") ? " (TOTK_PIPE_PREBUILD=0)" : " (no boot prewarm)", K.file_n);
-        free(K.file);
-        K.file = NULL;
     }
     plat_mutex_unlock(&P.lock);
 }
@@ -3726,7 +3902,7 @@ static PlatMutex save_lock = PLAT_MUTEX_INIT;   // one cache save at a time; shu
 
 // One cache save; wait: queue for cache_use (the exit saves) rather than try for it (the autosave).
 static void cache_save(int wait) {
-    if (P.ready) keys_flush();
+    if (P.ready) keys_flush(wait);
     if (P.ready && P.gpl) {
         rt_log("vk_pipeline: gpl: %llu fast links (%llu by workers; avg %.2f ms, max %.2f ms, %llu failed), %llu draws "
                "lookups found shader libraries missing (left to a worker), %llu optimised pipelines swapped in (%llu queued "
@@ -3847,7 +4023,8 @@ static void autosave_once(void) {
     static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms;
     if (!P.ready) return;
     uint64_t now = plat_now_ms();
-    if (*(volatile uint32_t *)&K.pend_n && now - last_keys >= 2000) last_keys = now, keys_flush();
+    if ((*(volatile uint32_t *)&K.pend_n || *(volatile int *)&K.rewrite) && now - last_keys >= 2000)
+        last_keys = now, keys_flush(0);   // a pending compaction goes out with the first appends
     gfx_shader_record_flush(0);
     if (!save_quiet) {
         if (now - last_ms < 20000) return;

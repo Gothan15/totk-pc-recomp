@@ -729,6 +729,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "build never replaces it, and the pipeline cache file is neither read nor written. "
                                     "Faster start and no background builds, but the fast-linked shader code can render "
                                     "slower on some GPUs. Off by default; try it and compare.\nPerformance and stability: experimental; saves background CPU work and can cost some GPU time, test it A/B restarting between values.",
+    [UI_MENU_CACHE_GC] = "Cache garbage collection",
+    [UI_MENU_CACHE_GC_DESC] = "Drops what the shader and pipeline caches no longer reference: unreferenced entries leave the shader pack when it is packed, pipeline records no draw has asked for in many sessions expire, and an oversized pipeline cache is regenerated from the referenced pipelines. Referenced entries are never dropped.\nPerformance: saves disk and start-up prewarm work; a dropped pipeline is rebuilt and recorded again if a draw asks for it.",
+    [UI_MENU_CACHE_GC_SESSIONS] = "Pipeline record expiry (sessions)",
+    [UI_MENU_CACHE_GC_SESSIONS_DESC] = "Sessions without a draw asking for a pipeline before its record expires and stops being prebuilt at start. 0 keeps every record for ever.\nPerformance: a lower value shortens the start prewarm sooner; an expired pipeline that returns costs one background build.",
+    [UI_MENU_PIPE_CACHE_MAX_MIB] = "Pipeline cache cap (MiB)",
+    [UI_MENU_PIPE_CACHE_MAX_MIB_DESC] = "Over this size the pipeline cache file is renamed aside and regenerated from the referenced pipelines at start, instead of carrying dead entries for ever. 0 is no cap.\nPerformance: that one start prewarms without the old file, leaning on the driver cache; later starts read and rewrite a smaller file.",
+    [UI_MENU_SHADER_CACHE_MAX_MIB] = "Shader pack cap (MiB)",
+    [UI_MENU_SHADER_CACHE_MAX_MIB_DESC] = "Reporting cap for the packed shader cache: packing drops unreferenced entries and says by how much the pack is still over this size. Referenced entries are kept over the cap. 0 is no cap.\nPerformance: no effect in play; it only bounds how much dead weight packing reports.",
     [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where the Switch's compressed ASTC textures are decoded: on the GPU, by the GPU's native ASTC support when it has it, or on the CPU. Automatic picks the fastest the card offers; CPU is the slow fallback for cards without either.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_ASTC_AUTO] = "Automatic", [UI_MENU_ASTC_GPU] = "GPU shader", [UI_MENU_ASTC_NATIVE] = "Native",
     [UI_MENU_ASTC_CPU] = "CPU",
@@ -6161,6 +6169,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                     "se lee ni se escribe. Arranque más rápido y sin compilaciones en segundo plano, pero "
                                     "el código de shader del enlace rápido puede rendir menos en algunas GPU. "
                                     "Apagado por defecto; pruébalo y compara.\nRendimiento y estabilidad: experimental; ahorra trabajo de fondo de CPU y puede costar algo de GPU, pruébalo en A/B reiniciando entre valores.",
+    [UI_MENU_CACHE_GC] = "Limpieza de cachés",
+    [UI_MENU_CACHE_GC_DESC] = "Suelta lo que las cachés de shaders y pipelines ya no referencian: las entradas sin referencia salen del pack de shaders al empaquetar, los registros de pipeline que ningún dibujo pide en muchas sesiones caducan y una caché de pipelines demasiado grande se regenera desde los pipelines referenciados. Lo referenciado nunca se borra.\nRendimiento: ahorra disco y trabajo de precalentamiento al arrancar; un pipeline soltado se reconstruye y se registra de nuevo si un dibujo lo pide.",
+    [UI_MENU_CACHE_GC_SESSIONS] = "Caducidad de registros (sesiones)",
+    [UI_MENU_CACHE_GC_SESSIONS_DESC] = "Sesiones sin que un dibujo pida un pipeline antes de que su registro caduque y deje de precompilarse al arrancar. 0 conserva todos los registros para siempre.\nRendimiento: un valor menor acorta antes el precalentamiento de arranque; un pipeline caducado que vuelve cuesta una compilación en segundo plano.",
+    [UI_MENU_PIPE_CACHE_MAX_MIB] = "Tope de caché de pipelines (MiB)",
+    [UI_MENU_PIPE_CACHE_MAX_MIB_DESC] = "Por encima de este tamaño, el archivo de caché de pipelines se aparta renombrado y se regenera al arrancar desde los pipelines referenciados, en vez de arrastrar entradas muertas para siempre. 0 es sin tope.\nRendimiento: ese arranque precalienta sin el archivo viejo, apoyándose en la caché del controlador; los siguientes leen y reescriben un archivo menor.",
+    [UI_MENU_SHADER_CACHE_MAX_MIB] = "Tope del pack de shaders (MiB)",
+    [UI_MENU_SHADER_CACHE_MAX_MIB_DESC] = "Tope de aviso para el pack de shaders: al empaquetar se sueltan las entradas sin referencia y se dice cuánto sigue el pack por encima de este tamaño. Lo referenciado se conserva aunque pase el tope. 0 es sin tope.\nRendimiento: sin efecto en partida; solo acota cuánto peso muerto se avisa al empaquetar.",
     [UI_MENU_ASTC] = "Descodificación de texturas ASTC",
     [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC de la Switch: en la GPU, con el soporte ASTC nativo de la GPU si lo tiene, o en la CPU. Automático elige lo más rápido que ofrece la tarjeta; CPU es la salida lenta para tarjetas sin ninguna de las dos.\nRendimiento: cuesta CPU; bajarlo o apagarlo libera fotogramas si la CPU limita.",
     [UI_MENU_ASTC_AUTO] = "Automático",

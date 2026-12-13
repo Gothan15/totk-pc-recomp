@@ -150,6 +150,19 @@
 # Faster start and no background builds, but the fast-linked shader code can render slower on some GPUs, so it is
 # off by default here (upstream defaults it on): compare both ways on the same route. Needs gpl = 1.
 # pipe_fast_only = 0
+# Cache garbage collection: 1 drops what the caches no longer reference -- unreferenced entries leave the
+# shader pack when the installer packs it (tools/pack_shader_cache.py), pipeline records no draw has asked for
+# in cache_gc_sessions sessions expire instead of being prebuilt at every start, and a pipeline-cache.bin over
+# pipe_cache_max_mib is renamed aside (.old, one generation kept) and regenerated from the referenced
+# pipelines. Referenced entries are never dropped. 0 keeps everything, as before. Read at start (the pack
+# tool reads cache_gc and shader_cache_max_mib from this file when it packs).
+# cache_gc = 1
+# Sessions without a draw before a pipeline record expires; 0 keeps every record.
+# cache_gc_sessions = 8
+# Pipeline cache cap in MiB; 0 is no cap.
+# pipe_cache_max_mib = 256
+# Shader pack reporting cap in MiB; referenced entries are kept over it. 0 is no cap.
+# shader_cache_max_mib = 2048
 
 # Textures and memory.
 # ASTC texture decoding: native (the GPU's own ASTC support), gpu (a compute shader), cpu, or auto (native when the GPU
