@@ -1159,7 +1159,8 @@ site cascade main 6fad4c 52a86408 @page:x8 b9404d08   # mov w8, #160.0 -> ldr w8
 # is scaled once on either path. x25 (written at main+0x683704 before any read), x16, s18 and s19 are dead at the
 # sites. The boundaries follow the camera, so they move out through the scope and tree shadows stop short in the
 # normal view; runtime/grass_lod.c scales page +64..+76 by the same FOV normalisation as the grass factor
-# (TOTK_LOD_FOV_MATCH, capped at 1.6) while the grass set is on, so the normal view keeps the scope's boundaries.
+# (TOTK_LOD_FOV_MATCH, f over the learned zoom reference lod_fov_ref, capped at 2.5; resolution.c writes the
+# game's ends and switches this set on at shadow_range 100 too), so the normal view keeps the scope's boundaries.
 site cascade main 6836ec bd000711 @page:x25 bd404332 1e269013 1e331a52 1e320a32 bd000712   # str s17, [x24, #4] -> adrp x25, page; ldr s18, [x25, #64]; fmov s19, #20.0; fdiv s18, s18, s19; fmul s18, s17, s18; str s18, [x24, #4]
 site cascade main 683740 bc2ed9b0 @page:x16 bd404212 1e269013 1e331a52 1e320a12 bc2ed9b2   # str s16, [x13, w14, sxtw #2] -> the same through x16 with fmul s18, s16, s18; str s18, [x13, w14, sxtw #2]
 
@@ -1194,15 +1195,18 @@ site grass  main 2063460 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr
 
 # Grass distance. Blade patch selection (main+0xe6a184 and its cell builders) and the far grass fade rings
 # (main+0x1f08c58 and main+0xe797xx; the vertex shader fades by clamp(x - y/d)) all divide their distances by the
-# view's LOD factor f = [view+0x4c], clamped to at least 0.2454. Each site multiplies f by page +168 where the grass
+# view's LOD factor f = [view+0x4c]; the game clamps the product f * page +168 to at least 0.2454 (the clamp sits
+# after the load each site multiplies at), capping the clamped blade reach at f / 0.2454 times the game's. Each
+# site multiplies f by page +168 where the grass
 # code loads it (push x10 or x11 and q16; the original ldr; ldr s16, [page+168]; fmul; pop), so every grass distance
 # grows by 1 / [page+168]. runtime/resolution.c res_grass_range writes 100 / blade there, the blade percentage
 # grass_range gives (sqrt(grass_range / 100) times: map 400 % is blades 200 %, about 125 m). f follows the field of
-# view: 0.3810 measured at 16:9 in normal play, about 0.6 at 21:9, and down to the 0.2454 floor through the scope,
-# so the same grass reaches f / 0.2454 times further zoomed in (1.55 at 16:9) than in the normal view. The far ring
-# builder's load below is a host call (runtime/grass_lod.c, page +0xf40) that performs the same load and
-# multiplication and, with TOTK_LOD_FOV_MATCH on, rewrites page +168 (and the cascade ends on page +64..+76) by
-# min(f / 0.2454, 1.6), so the normal view keeps the scope's effective factor and reach; zoomed in the scale is 1.
+# view: 0.3810 measured at 16:9 in normal play, about 0.6 at 21:9, and lower through the scope by a ratio no
+# session has measured yet (0.2454 is the product clamp above, not the scope's f). The far ring builder's load
+# below is a host call (runtime/grass_lod.c, page +0xf40) that performs the same load and multiplication and,
+# with TOTK_LOD_FOV_MATCH on, learns the zoom's f (lod_fov_ref) and rewrites page +168 (and the cascade ends on
+# page +64..+76) by min(f / reference, 2.5), so the normal view keeps the scope's effective factor and reach;
+# zoomed in the scale is 1.
 # Its enclosing function saves x30 in its prologue.
 site grass  main e6a388 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
 site grass  main e6c43c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
