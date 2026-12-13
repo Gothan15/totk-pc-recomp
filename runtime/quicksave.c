@@ -29,7 +29,7 @@
 // load of that entry reads the quick save. The entry is relabelled "quick save" in the game's language
 // (menu_ui_quicksave_label): the game labels by slot kind and has no quick-save kind, so the entry's own text
 // buffer is rewritten under guards, ranked among the entries by caption time; when the guards refuse, the log
-// dumps the entries' texts and the entry keeps the game's autosave label. The real slot_05 is never written or
+// dumps the entries' texts (pane, offset and encoding) and the entry keeps the game's autosave label. The real slot_05 is never written or
 // moved; the redirect ends when the menus close without a load, or with the load it started (list_watch). The pause
 // menu arms it before the list opens, because the list reads every slot's caption as it opens.
 //

@@ -1080,38 +1080,9 @@ static void camera_overlay(void) {
     if (ok && serve_generated(CAMPACK, base, out, out_n, "camera", "camera speed", keeps)) cam_pack_served();
 }
 
-// The open world's and the caves' palette packs with TOTK_CLARITY's fog and bloom (clarity.c). The base is an overlay
-// that replaces a pack (a mod's palette stays), else the RomFS original; the dictionary is the RomFS's own.
 #define ENVPAL "Pack/EnvPalette.pack.zs"
-#define CAVEPAL "Pack/CavePalette.pack.zs"
-static void clarity_overlay(void) {
-    static const char keeps[] = "the fog and bloom keep the game's values";
-    const char *value = cfg_get("TOTK_CLARITY");
-    if (!clarity_preset()) {
-        if (value && *value && strcmp(value, "off"))
-            rt_log("clarity: TOTK_CLARITY=%s is not off, subtle, balanced or crystal; the game's fog and bloom stay", value);
-        return;
-    }
-    Overlay *dic_base;
-    size_t dn;
-    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
-    if (!dic) return;
-    const struct { const char *rel; int cave; } packs[] = {{ENVPAL, 0}, {CAVEPAL, 1}};
-    for (size_t i = 0; i < sizeof packs / sizeof *packs; i++) {
-        Overlay *base;
-        size_t n;
-        void *in = read_served(packs[i].rel, &base, &n, keeps), *out = NULL;
-        size_t out_n = 0;
-        int ok = in && clarity_pack_build(packs[i].rel, packs[i].cave, in, n, dic, dn, &out, &out_n);
-        free(in);
-        if (ok) serve_generated(packs[i].rel, base, out, out_n, "clarity", "clearer fog and bloom", keeps);
-    }
-    free(dic);
-}
-
-// The open world's night palettes with TOTK_DARK_NIGHTS (dark_nights.c), after clarity's overlay, so the two
-// compose: the base is the pack as served by then (a mod's palette, or clarity's patch of it), else the RomFS
-// original; the dictionary is the RomFS's own.
+// The open world's night palettes with TOTK_DARK_NIGHTS (dark_nights.c): the base is the pack as served by
+// then (a mod's palette stays), else the RomFS original; the dictionary is the RomFS's own.
 static void dark_nights_overlay(void) {
     static const char keeps[] = "the nights keep the game's brightness";
     const char *value = cfg_get("TOTK_DARK_NIGHTS");
@@ -1135,29 +1106,6 @@ static void dark_nights_overlay(void) {
     free(dic);
 }
 
-// The open world's palette pack with the native fog turned off (vk_fog.c), when TOTK_VOL_FOG replaces it
-// with our volumetric fog. After clarity's and dark nights' overlays, so it composes over both: clarity's
-// bloom and the darkened night colours stay, the fog distances, Y-fog and volume mask go. The cave pack is
-// untouched: caves keep their authored fog, and our pass fades out under rock.
-static void vol_fog_overlay(void) {
-    static const char keeps[] = "the native fog stays";
-    const char *value = cfg_get("TOTK_VOL_FOG");
-    if (!vol_fog_replaces_native()) {
-        if (value && *value && strcmp(value, "vanilla"))
-            rt_log("volumetric fog: TOTK_VOL_FOG=%s is not vanilla, light or strong; the native fog stays", value);
-        return;
-    }
-    Overlay *dic_base;
-    size_t dn;
-    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
-    if (!dic) return;
-    Overlay *base;
-    size_t n;
-    void *in = read_served(ENVPAL, &base, &n, keeps), *out = NULL;
-    size_t out_n = 0;
-    int ok = in && vol_fog_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
-    free(in);
-    if (ok) serve_generated(ENVPAL, base, out, out_n, "volumetric fog", "native fog off", keeps);
 // Draw Distance: TOTK_DRAW_DISTANCE scales static actor radii in RSDB/ActorInfo.Product.*.rstbl.byml.zs
 // and widens the LOD middle band in Pack/ResidentCommon.pack.zs. The base is the RomFS original
 // (or a mod's pack if it replaces one of them); the dictionary is Pack/ZsDic.pack.zs.
@@ -1435,9 +1383,7 @@ static void overlay_init(void) {
     lw_count_end(LW_FILES);
     int actor_grown = heapdef_overlay();
     camera_overlay();
-    clarity_overlay();
     dark_nights_overlay();
-    vol_fog_overlay();
     draw_distance_overlay(actor_grown);
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);

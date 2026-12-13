@@ -295,24 +295,17 @@ uint64_t res_heap_extra_bytes(void) { return ((res_heap_extra_kib() << 10) + 0x1
 // 128x128 textures; other values scale the extent, its step and both textures together, so the grass keeps its detail
 // per metre. The larger textures come from the grass heap "草" of the HeapDef, which has no room for them (at 200 %
 // without growth the game stops at start on a failed allocation), so it grows by 9318 KiB, its size in 1.4.3, times
-// the textures' growth in area (k^2 - 1). TOTK_GRASS_BLADE_RANGE is separate: the linear distance the blades
-// themselves reach, also 50 to 400 % of about 62.5 m. Its default, "auto", keeps the reach grass_range alone used to
-// give (on 1.4.3 blades at sqrt(map / 100) times, so map 400 % is blades 200 %; on 1.1.0 the old reciprocal scale was
-// already linear in the map). 1.2.1 has no blade-distance site in its grass set, so there only the map moves.
+// the textures' growth in area (k^2 - 1). The blades' own reach follows the map: on 1.4.3 at sqrt(map / 100) times
+// (map 400 % is blades 200 %, about 125 m), on 1.1.0 at the map's own percentage. 1.2.1 has no blade-distance site
+// in its grass set, so there only the map moves.
 #define GRASS_HEAP_KIB 9318
 static int grass_pct(void) {
     int pct = cfg_int("TOTK_GRASS_RANGE");
     return pct < 50 ? 50 : pct > 400 ? 400 : pct;
 }
-// The blade percentage in effect and whether "auto" derived it. A value that is neither "auto" nor a number falls
-// back to auto, so a typo keeps the old behaviour instead of silently pinning the blades at 100 %.
-static float grass_blade_pct(int map_pct, int *automatic) {
-    const char *v = cfg_value("TOTK_GRASS_BLADE_RANGE");
-    char *end = NULL;
-    double pct = strcmp(v, "auto") ? strtod(v, &end) : 0;
-    *automatic = !strcmp(v, "auto") || end == v || (end && *end) || !(pct > 0) || pct != pct;
-    if (*automatic) return RT_V110 ? (float)map_pct : 10.0f * sqrtf((float)map_pct);
-    return pct < 50 ? 50.0f : pct > 400 ? 400.0f : (float)pct;
+// The blade percentage grass_range gives (see above).
+static float grass_blade_pct(int map_pct) {
+    return RT_V110 ? (float)map_pct : 10.0f * sqrtf((float)map_pct);
 }
 uint64_t res_grass_heap_extra_kib(void) {
     int pct = grass_pct();
@@ -618,18 +611,11 @@ static void res_shadow_range(void) {
 static uint32_t grass_cut_px;
 uint32_t res_grass_cut_px(void) { return grass_cut_px; }
 static void res_grass_range(void) {
-    int pct = grass_pct(), set = rt_patch_set("grass"), automatic;
-    float blade = grass_blade_pct(pct, &automatic);
-    int blade_moves = RT_V110 || RT_V143;   // 1.2.1's set has the map sites only
-    if (pct == 100 && (!blade_moves || blade == 100.0f)) {
-        if (!automatic && blade != 100.0f && !blade_moves)
-            rt_log("resolution: grass_blade_range has no blade-distance site on this game version; blades stay at "
-                   "the game's reach (TOTK_GRASS_BLADE_RANGE=%s)", cfg_value("TOTK_GRASS_BLADE_RANGE"));
-        return;
-    }
+    int pct = grass_pct(), set = rt_patch_set("grass");
+    float blade = grass_blade_pct(pct);
+    if (pct == 100) return;
     if (set < 0) {
-        rt_log("resolution: this game version has no grass patch set; grass_range and grass_blade_range stay at the "
-               "game's reach");
+        rt_log("resolution: this game version has no grass patch set; grass_range stays at the game's reach");
         return;
     }
     float k = pct / 100.0f, f[2] = {62.5f * k, 3.90625f * k}, half = 31.25f * k;
@@ -638,45 +624,34 @@ static void res_grass_range(void) {
     memcpy(page + 128, f, sizeof f);
     memcpy(page + 136, t, sizeof t);
     memcpy(page + 144, &half, sizeof half);
-    float lod = 100.0f / blade;   // linear: blades 200 % reach twice as far, before the game's LOD clamp
+    float lod = 100.0f / blade;   // blades 200 % reach twice as far, before the game's LOD clamp
     if (RT_V110) memcpy(page + 148, &lod, sizeof lod);
-    // 1.4.3: blade patch selection and the far grass fade rings divide their distances by the view's LOD factor; the
-    // set multiplies that factor by page +168, so every grass distance grows by blade / 100. The game clamps the
+    // 1.4.3: blade patch selection and the far grass fade rings divide their distances by the view's LOD factor;
+    // the set multiplies that factor by page +168, so every grass distance grows by blade / 100. The game clamps the
     // product to at least 0.2454, which caps the reach once the view factor is known (runtime/grass_lod.c logs the
     // first observed factor and the effective multiplier). The first far ring's fade-out pair is multiplied by page
-    // +172 as well. In auto that extra factor is the old sqrt(100 / map), so the ring keeps moving out linearly
-    // with the map (4x at map 400 %) exactly as before. A manual blade range instead takes
-    // sqrt(100 / max(map, blades)): past the map, the fade-out then grows as (blades / 100)^1.5 while the fade-in
-    // grows linearly, widening the band the pop-in dissolves over. The fade-out multiplier is capped at 4x, the
-    // reach the old map 400 % already proved inside the far grass map; the fade-in itself is not moved earlier, so
-    // ring 0 does not start under the blades sooner than the blade factor already puts it. Rings 1 and beyond keep
-    // their extra factor at 1 (their linear move is a later step).
+    // +172 as well, by sqrt(100 / map), so the ring keeps moving out linearly with the map (4x at map 400 %),
+    // inside the far grass map; the fade-in itself is not moved earlier, so ring 0 does not start under the blades
+    // sooner than the blade factor already puts it. Rings 1 and beyond keep their extra factor at 1.
     float ring = sqrtf(100.0f / (float)pct);
-    if (!automatic) {
-        ring = sqrtf(100.0f / fmaxf((float)pct, blade));
-        if (ring < blade / 400.0f) ring = blade / 400.0f;   // fade-out at most 4x
-    }
     float lodv[5] = {lod, ring, 1.0f, 1.0f, 1.0f};
     if (RT_V143) memcpy(page + 168, lodv, sizeof lodv);
     rt_patch_switch(set, 1);
     if (t[1] > 128) grass_cut_px = t[1];
     if (RT_V143)
-        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (%s, about %.0f m, page "
+        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
                "LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the game clamps the view "
-               "LOD factor at 0.2454 (TOTK_GRASS_RANGE=%d, TOTK_GRASS_BLADE_RANGE=%s)",
-               f[0], pct, t[0], t[0], t[1], t[1], blade, automatic ? "auto" : "manual", 62.5f * blade / 100.0f, lod,
-               30.8f * blade / 100.0f, 50.8f * blade / 100.0f / ring, blade / 100.0f / ring, pct,
-               cfg_value("TOTK_GRASS_BLADE_RANGE"));
+               "LOD factor at 0.2454 (TOTK_GRASS_RANGE=%d)",
+               f[0], pct, t[0], t[0], t[1], t[1], blade, 62.5f * blade / 100.0f, lod,
+               30.8f * blade / 100.0f, 50.8f * blade / 100.0f / ring, blade / 100.0f / ring, pct);
     else if (RT_V110)
-        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (%s, about %.0f m, page "
-               "reciprocal factor %.3f) (TOTK_GRASS_RANGE=%d, TOTK_GRASS_BLADE_RANGE=%s)",
-               f[0], pct, t[0], t[0], t[1], t[1], blade, automatic ? "auto" : "manual", 62.5f * blade / 100.0f, lod,
-               pct, cfg_value("TOTK_GRASS_BLADE_RANGE"));
+        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
+               "reciprocal factor %.3f) (TOTK_GRASS_RANGE=%d)",
+               f[0], pct, t[0], t[0], t[1], t[1], blade, 62.5f * blade / 100.0f, lod, pct);
     else
-        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; grass_blade_range has no "
-               "blade-distance site on this game version, so the blades stay at the game's reach "
-               "(TOTK_GRASS_RANGE=%d, TOTK_GRASS_BLADE_RANGE=%s)",
-               f[0], pct, t[0], t[0], t[1], t[1], pct, cfg_value("TOTK_GRASS_BLADE_RANGE"));
+        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; this game version has no "
+               "blade-distance site, so the blades stay at the game's reach (TOTK_GRASS_RANGE=%d)",
+               f[0], pct, t[0], t[0], t[1], t[1], pct);
 }
 
 void res_init(void) {
