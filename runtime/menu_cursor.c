@@ -354,7 +354,9 @@ static void move_focus(const Focus *f, uint64_t node) {
 }
 
 // Screens with a focus box that are gameplay, not menus: the L ability wheel, the D-pad strips, Autobuild's list, the
-// Purah Pad's camera and the map (the stick moves its own cursor there)
+// Purah Pad's camera and the map (the stick moves its own cursor there). Dialogue choices are not listed here: they
+// are gameplay for the effects gate (menu_fx_blocked exempts them there), but the pointer and the scroll wheel
+// still treat them as a menu, so a click picks the choice under the pointer.
 static int gameplay_screen(const char *nm) {
     static const char *const names[] = {"ShortCutMainItem_00", "ShortCut_00", "TreasureFullShortCut_00",
                                         "AutoBuilder_00", "CameraPointer_00", "AppMap_00"};
@@ -690,7 +692,12 @@ int menu_ui_open(const char *layout) {
 // in use and with the menu cursor off too: the title (Title_00 and the save lists it opens), any screen with
 // the focus box that is not gameplay (inventory, options, shops), and the Purah Pad's menu background (the
 // map and the pad's tabs). Dialogue, the ability wheel, the D-pad strips and the Purah camera are play and
-// stay unblocked, so effects keep working there; a cutscene or a loading screen has no screen of these kinds
+// stay unblocked, so effects keep working there. A plain dialogue line has no focus box, but its choices do:
+// the same MessageDialog_00 screen takes the focus while the options are up, so without its exemption below the
+// gate read a conversation as a menu and dropped every effect (and the colour grade) for as long as the player
+// was choosing, then faded them back in on the next line. The title, save-list and pad-background screens above
+// still block first, so a dialogue opened over one of those (a save confirmation) keeps the effects off; a
+// cutscene or a loading screen has no screen of these kinds
 // and cannot be told from play, so effects may run there if the game draws a G-buffer for them. Scanned at
 // most every 50 ms and cached, from whichever thread asks first.
 int menu_fx_blocked(void) {
@@ -721,7 +728,7 @@ int menu_fx_blocked(void) {
         Focus f = focus_now();
         char nm[48] = "";
         if (f.screen) layout_name(f.screen, nm, sizeof nm);
-        blocked = f.screen && !gameplay_screen(nm);
+        blocked = f.screen && !gameplay_screen(nm) && strcmp(nm, DIALOGUE_SCREEN);
     }
     __atomic_store_n(&cached, blocked, __ATOMIC_RELAXED);
     return blocked;
