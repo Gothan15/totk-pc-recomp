@@ -248,6 +248,7 @@ void vk_dof_frame(void);
 int vk_dof_wanted(void);
 void vk_dof_release(void);       // before the device goes away
 void vk_present_flip(void);
+int vk_present_is_immediate(void);   // the swapchain's actual mode after any fallback
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.
 int vk_present_reads(VkImage img, uint64_t *frame);

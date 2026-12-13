@@ -125,7 +125,7 @@ static int filter_match(const char *label) {
 }
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
-struct Desc { char text[UI_DESC_BYTES]; };
+struct Desc { char text[5120]; };   // release notes (4096 bytes) plus the localized warning
 static Desc g_hover, g_focus, g_first, g_shown;
 
 // disabled: the note of a row opt_disable_next greyed out, else NULL.
@@ -138,6 +138,18 @@ static void desc_set(Desc &d, const char *desc, const char *key, const CfgMeta *
         snprintf(d.text + n, sizeof d.text - n, "\n\n%s %s", menu_text(UI_MENU_SET_BY_ENV), key);
     else if (m && !m->live)
         snprintf(d.text + n, sizeof d.text - n, "\n\n%s", menu_text(UI_MENU_AFTER_RESTART));
+}
+
+void opt_custom_item(const char *id, const char *description) {
+    if (*g_focus_key && !strcmp(g_focus_key, id)) {
+        ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+        ImGui::SetNavCursorVisible(true);
+        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+        g_focus_key[0] = 0;
+    }
+    if (ImGui::IsItemFocused()) desc_set(g_focus, description, id, nullptr, nullptr);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        desc_set(g_hover, description, id, nullptr, nullptr);
 }
 
 void opt_focus_first(void) { g_focus_req = true; }
