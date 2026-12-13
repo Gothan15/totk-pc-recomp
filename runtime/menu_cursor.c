@@ -411,7 +411,7 @@ static void log_screen(const Focus *f, const char *nm, int n, float lw, float lh
 // Exit to Desktop below To Title Screen (exit_buttons.c): the hidden Switch 2 button (Pa_Button_05) is drawn
 // above To Title Screen (Pa_Button_04) in the System tab's slide list, so with TOTK_EXIT_BUTTONS on the two
 // buttons' places are swapped: the local translate Y (nn::ui2d::Pane +0x34, of the button root panes' parents
-// when they are siblings in the slide list, else of the roots themselves) and the global matrix's Y, so the
+// when they are siblings in the slide list, else of the roots themselves) and the global matrices, so the
 // swap shows at once and the next layout calculation keeps it. Checked while the pouch is the focus screen;
 // once swapped the order reads right and nothing is written again, unless the game lays the list out afresh.
 //
@@ -420,10 +420,27 @@ static void log_screen(const Focus *f, const char *nm, int n, float lw, float lh
 // Pane::SetPositionY is what sets it. Writing +0x34 directly left both subtrees' matrices (the drawn
 // button, its hit pane and the focus frame) at the old slots until something else dirtied one of them: in
 // play the exit button's subtree was dirtied and moved onto To Title Screen, whose subtree was not, so the
-// two overlapped in To Title Screen's slot and a click there could land on To Title Screen. The swap
-// therefore marks both places dirty, as SetPositionY would, and an overlap left by the old write (the
-// locals already swapped, the matrices not) is repaired by marking them dirty without swapping again.
+// two overlapped in To Title Screen's slot and a click there could land on To Title Screen.
+//
+// Marking both subtrees dirty (the first repair) still left the overlap in play, and its repair branch was
+// a dead loop: with the locals swapped and the buttons drawn overlapped it only marked them dirty again
+// every 100 ms and returned, never writing a drawn matrix. If that recalculation does not reach the pair
+// before the list lays itself out afresh from its index order (rewriting the locals), the dirty marks are
+// spent on the unswapped places and the overlap is permanent. The drawn places are therefore also written
+// directly: every pane of both subtrees (and each hit pane, when it is not already in the subtree) has its
+// global matrix Y shifted to its slot, which needs no calculation to show or to be clicked, and the cached
+// pair is re-checked at every pad read, so a layout that undoes the swap is undone again at once instead
+// of up to 100 ms later. The locals are still swapped and marked dirty, so a calculation that does run
+// lands on the same slots and the direct shift becomes a no-op.
+//
+// The pair is chosen by the slide list both buttons hang from, not by name alone: the pouch holds every
+// tab's buttons and another tab's list can reuse Pa_Button_04/05, so candidates are paired by their common
+// Pa_SlideList_00 ancestor. A button need not be usable (active and enabled) to be moved: during a tab
+// switch it may not be, and refusing then left the list as drawn with nothing in the log. Every refusal and
+// every state change is logged with the counts and places read, capped, so a session that still overlaps
+// says which guard or which overwrite did it.
 #define PANE_MTX_DIRTY 0x10   // nn::ui2d::Pane::PaneFlag_IsGlobalMatrixDirty, in mFlags (PANE_FLAG)
+enum { EXIT_PANE_CHILDREN = 0x20, EXIT_PANE_LINK = 0x8 };   // pane children, as pane_find below reads them
 static void pane_mtx_dirty(uint64_t pane) {
     if (ok_at(pane, PANE_FLAG + 1)) *(volatile uint8_t *)(uintptr_t)(pane + PANE_FLAG) |= PANE_MTX_DIRTY;
 }
@@ -434,10 +451,10 @@ static int pane_is_named(uint64_t pane, const char *name) {
     nm[24] = 0;
     return !strcmp(nm, name);
 }
-// The button is the System tab's: a PaCommonBtnThin_00 part named Pa_Button_04/05 under Pa_SlideList_00.
-// The pouch holds every tab's buttons, and another tab's list can reuse the names, so the name alone is
-// not enough to write to a pane.
-static int exit_button_pane(uint64_t btn, uint64_t pane, const char *name) {
+// The Pa_SlideList_00 the button hangs from, 0 when it is not the System tab's: a PaCommonBtnThin_00 part
+// named Pa_Button_04/05 under a slide list. The pouch holds every tab's buttons, and another tab's list can
+// reuse the names, so the name alone is not enough to write to a pane; the list itself tells pairs apart.
+static uint64_t exit_button_list(uint64_t btn, uint64_t pane, const char *name) {
     char parts[48];
     layout_name(btn - SCR_LAYOUT + BTN_LAYOUT, parts, sizeof parts);   // the button's parts layout
     if (strcmp(parts, "PaCommonBtnThin_00") || !pane_is_named(pane, name)) return 0;
@@ -445,77 +462,169 @@ static int exit_button_pane(uint64_t btn, uint64_t pane, const char *name) {
     for (int depth = 0; depth < 8; depth++) {
         p = ok_at(p, PANE_PARENT + 8) ? rd64(p + PANE_PARENT) : 0;
         if (!p) return 0;
-        if (pane_is_named(p, "Pa_SlideList_00")) return 1;
+        if (pane_is_named(p, "Pa_SlideList_00")) return p;
     }
     return 0;
+}
+static int pane_under(uint64_t pane, uint64_t ancestor) {
+    for (int depth = 0; pane && depth < 16; depth++) {
+        if (pane == ancestor) return 1;
+        pane = ok_at(pane, PANE_PARENT + 8) ? rd64(pane + PANE_PARENT) : 0;
+    }
+    return 0;
+}
+// Shift the global matrix Y of a pane and every pane below it: the drawn button, its text and background,
+// and the focus frame that follows the hit pane all move together, with no layout calculation in between.
+static void pane_shift_subtree(uint64_t pane, float dy, int depth, int *budget) {
+    if (!pane || depth > 12 || *budget <= 0 || !ok_at(pane, PANE_MTX + 0x20)) return;
+    (*budget)--;
+    float g = rdf(pane + PANE_MTX + 0x1c) + dy;
+    if (isfinite(g)) memcpy((void *)(uintptr_t)(pane + PANE_MTX + 0x1c), &g, 4);
+    pane_mtx_dirty(pane);
+    uint64_t head = pane + EXIT_PANE_CHILDREN;
+    for (uint64_t link = rd64(head); link != head && *budget > 0; link = rd64(link)) {
+        if (!ok_at(link, 16)) return;
+        uint64_t child = link - EXIT_PANE_LINK;
+        if (!ok_at(child, PANE_MTX + 0x20) || rd64(child + PANE_PARENT) != pane) return;
+        pane_shift_subtree(child, dy, depth + 1, budget);
+    }
+}
+// The pair the last full scan chose, re-checked at every pad read (exit_button_enforce): the scan itself
+// reads every node of the pouch, which is too much per read, but the pair's own places are four reads.
+static uint64_t exit_root[2], exit_btn[2], exit_at[2];
+static float exit_step;
+static int exit_cached;
+static int exit_log_lines;
+static void exit_log_state(int state, const char *what, float cy0, float cy1, float y0, float y1) {
+    static int last = -1;
+    if (state == last || exit_log_lines >= 24) return;
+    last = state, exit_log_lines++;
+    rt_log("menu_cursor: Exit to Desktop order %s: drawn y %.1f (To Title) / %.1f (Exit), local y %.1f / %.1f, "
+           "step %.1f (TOTK_EXIT_BUTTONS)",
+           what, cy0, cy1, y0, y1, exit_step);
+}
+// Put the cached pair in its slots by their drawn places alone: To Title Screen one step above Exit to
+// Desktop, centred on where the pair sits now, so an overlap separates around its own slot and an
+// unswapped pair trades places. Already right: nothing is written.
+static void exit_button_enforce(void) {
+    if (!exit_cached) return;
+    if (!pane_is_named(exit_root[0], "Pa_Button_04") || !pane_is_named(exit_root[1], "Pa_Button_05")) {
+        exit_cached = 0;   // the screens were rebuilt (a load): the next scan chooses the pair again
+        return;
+    }
+    float cx[2], cy[2], hw[2], hh[2];
+    for (int k = 0; k < 2; k++) pane_box(exit_root[k], &cx[k], &cy[k], &hw[k], &hh[k]);
+    if (!isfinite(cy[0]) || !isfinite(cy[1]) || fabsf(cx[1] - cx[0]) > fmaxf(hw[0], hw[1]) * 2) return;
+    float y[2] = {rdf(exit_at[0] + 0x34), rdf(exit_at[1] + 0x34)};
+    if (cy[1] < cy[0] - 4) {
+        exit_log_state(0, "right, Exit below To Title", cy[0], cy[1], y[0], y[1]);
+        return;
+    }
+    float mid = (cy[0] + cy[1]) * 0.5f, want[2] = {mid + exit_step * 0.5f, mid - exit_step * 0.5f};
+    for (int k = 0; k < 2; k++) {
+        float dy = want[k] - cy[k];
+        if (fabsf(dy) < 0.5f) continue;
+        int budget = 256;
+        pane_shift_subtree(exit_at[k], dy, 0, &budget);
+        uint64_t hit = ok_at(exit_btn[k], BTN_HIT_PANE + 8) ? rd64(exit_btn[k] + BTN_HIT_PANE) : 0;
+        if (hit && !pane_under(hit, exit_at[k])) {
+            budget = 256;
+            pane_shift_subtree(hit, dy, 0, &budget);
+        }
+    }
+    exit_log_state(1, cy[1] > cy[0] + 4 ? "was unswapped, matrices shifted" : "was overlapped, matrices shifted",
+                   cy[0], cy[1], y[0], y[1]);
 }
 static void exit_button_order(const Focus *f) {
     static uint64_t node[MAX_NODES], btn[MAX_NODES];
     int n = nodes_of(f->screen, node, btn);
-    uint64_t root[2] = {0, 0}, button[2] = {0, 0};
-    int found[2] = {0, 0}, named[2] = {0, 0};
+    // Candidates per button: shown, of the right part, under a slide list. Named counts every button of the
+    // name, shown or not, so the log tells a hidden pair from a missing one.
+    enum { MAX_CAND = 8 };
+    uint64_t cand_root[2][MAX_CAND], cand_btn[2][MAX_CAND], cand_list[2][MAX_CAND];
+    int cand_usable[2][MAX_CAND], cand_n[2] = {0, 0}, named[2] = {0, 0}, shown[2] = {0, 0};
+    char parts_seen[48] = "";
     for (int i = 0; i < n; i++) {
         uint64_t pane = root_pane(btn[i]);
-        if (!usable(btn[i]) || !pane_shown(pane)) continue;
         int k = pane_is_named(pane, "Pa_Button_04") ? 0 : pane_is_named(pane, "Pa_Button_05") ? 1 : -1;
         if (k < 0) continue;
         named[k]++;
-        if (exit_button_pane(btn[i], pane, k ? "Pa_Button_05" : "Pa_Button_04"))
-            found[k]++, root[k] = pane, button[k] = btn[i];
+        if (!pane_shown(pane)) continue;
+        shown[k]++;
+        if (!parts_seen[0]) layout_name(btn[i] - SCR_LAYOUT + BTN_LAYOUT, parts_seen, sizeof parts_seen);
+        uint64_t list = exit_button_list(btn[i], pane, k ? "Pa_Button_05" : "Pa_Button_04");
+        if (!list || cand_n[k] >= MAX_CAND) continue;
+        int c = cand_n[k]++;
+        cand_root[k][c] = pane, cand_btn[k][c] = btn[i], cand_list[k][c] = list;
+        cand_usable[k][c] = usable(btn[i]);
     }
-    if (found[0] != 1 || found[1] != 1) {   // none, or another tab's shown too: not this list alone
+    // The pair: one of each under the same slide list, usable ones first. Exactly one of each overall is
+    // accepted even if their lists read apart, and said so in the log.
+    int pick[2] = {-1, -1}, pick_score = -1;
+    for (int a = 0; a < cand_n[0]; a++)
+        for (int b = 0; b < cand_n[1]; b++) {
+            if (cand_list[0][a] != cand_list[1][b]) continue;
+            int score = cand_usable[0][a] + cand_usable[1][b];
+            if (score > pick_score) pick_score = score, pick[0] = a, pick[1] = b;
+        }
+    if (pick[0] < 0 && cand_n[0] == 1 && cand_n[1] == 1) pick[0] = pick[1] = 0, pick_score = -2;
+    if (pick[0] < 0) {
         static int refused;
-        if (!refused && named[0] && named[1])
-            refused = 1,
-            rt_log("menu_cursor: Exit to Desktop order left alone: %d/%d slide-list buttons of %d/%d named",
-                   found[0], found[1], named[0], named[1]);
+        if (!refused && (named[0] || named[1]))
+            refused = 1, exit_log_lines++,
+            rt_log("menu_cursor: Exit to Desktop order left alone: named %d/%d, shown %d/%d, slide-list "
+                   "candidates %d/%d, first parts %s (TOTK_EXIT_BUTTONS)",
+                   named[0], named[1], shown[0], shown[1], cand_n[0], cand_n[1], parts_seen);
         return;
     }
+    uint64_t root[2], button[2];
+    for (int k = 0; k < 2; k++) root[k] = cand_root[k][pick[k]], button[k] = cand_btn[k][pick[k]];
     float cx[2], cy[2], hw[2], hh[2];
     for (int k = 0; k < 2; k++) pane_box(root[k], &cx[k], &cy[k], &hw[k], &hh[k]);
     if (!isfinite(cx[0]) || !isfinite(cx[1]) || !isfinite(cy[0]) || !isfinite(cy[1])) return;
-    if (fabsf(cx[1] - cx[0]) > fminf(hw[0], hw[1])) return;   // not the same column: not the pair meant
+    if (fabsf(cx[1] - cx[0]) > fmaxf(hw[0], hw[1]) * 2) {   // not the same column: not the pair meant
+        exit_log_state(2, "refused, not one column", cy[0], cy[1], cx[0], cx[1]);
+        return;
+    }
+    // The panes whose local Y holds the places: the roots, or their sibling wrappers in the slide list,
+    // whichever level actually differs. A level that reads equal cannot be swapped into place.
     uint64_t at[2] = {root[0], root[1]};
     uint64_t parent[2] = {rd64(root[0] + PANE_PARENT), rd64(root[1] + PANE_PARENT)};
     if (parent[0] && parent[1] && parent[0] != parent[1] && ok_at(parent[0], 0x38) && ok_at(parent[1], 0x38) &&
-        rd64(parent[0] + PANE_PARENT) == rd64(parent[1] + PANE_PARENT))
+        rd64(parent[0] + PANE_PARENT) == rd64(parent[1] + PANE_PARENT) &&
+        fabsf(rdf(parent[1] + 0x34) - rdf(parent[0] + 0x34)) > fabsf(rdf(root[1] + 0x34) - rdf(root[0] + 0x34)))
         at[0] = parent[0], at[1] = parent[1];
     if (at[0] == at[1]) return;
     float y[2] = {rdf(at[0] + 0x34), rdf(at[1] + 0x34)};
     if (!isfinite(y[0]) || !isfinite(y[1]) || fabsf(y[0]) > 2000 || fabsf(y[1]) > 2000) return;
     float step = fabsf(y[1] - y[0]);
-    if (step < 10 || step > 300) return;   // neighbouring buttons of one list, a button's height apart
-    // Layout y is up. Drawn below with the locals swapped too: done, and nothing is written again unless
-    // the game lays the list out afresh (which puts the locals, then the matrices, back above).
-    if (cy[1] < cy[0] - 4 && y[1] < y[0]) return;
-    if (y[1] < y[0]) {
-        // The locals already read swapped and only the matrices lag (drawn above, or overlapped in To
-        // Title Screen's slot as the old write left them): dirtying both subtrees lets the next
-        // calculation put each button in its own slot, hit pane and focus frame included.
-        for (int k = 0; k < 2; k++) {
-            pane_mtx_dirty(at[k]);
-            pane_mtx_dirty(root[k]);
-            pane_mtx_dirty(rd64(button[k] + BTN_HIT_PANE));
-        }
-        static int repaired;
-        if (!repaired)
-            repaired = 1,
-            rt_log("menu_cursor: Exit to Desktop and To Title Screen marked for recalculation (TOTK_EXIT_BUTTONS)");
+    if (step < 10) step = hh[0] + hh[1];   // authored at one place: a button's height apart is the slot step
+    if (step < 10 || step > 400) {
+        exit_log_state(3, "refused, no list step", cy[0], cy[1], y[0], y[1]);
         return;
     }
-    for (int i = 0; i < 2; i++) {
-        float v = y[1 - i];
-        memcpy((void *)(uintptr_t)(at[i] + 0x34), &v, 4);
-        pane_mtx_dirty(at[i]);
-        pane_mtx_dirty(root[i]);
-        pane_mtx_dirty(rd64(button[i] + BTN_HIT_PANE));
-        if (cy[1] > cy[0]) {   // drawn unswapped: the root matrix follows at once, the calculation does the rest
-            float g = rdf(root[i] + PANE_MTX + 0x1c) + (cy[1 - i] - cy[i]);
-            memcpy((void *)(uintptr_t)(root[i] + PANE_MTX + 0x1c), &g, 4);
-        }
+    for (int k = 0; k < 2; k++) exit_root[k] = root[k], exit_btn[k] = button[k], exit_at[k] = at[k];
+    exit_step = step, exit_cached = 1;
+    // The locals into their slots (To Title above, Exit below), marked dirty as SetPositionY would, so a
+    // layout calculation that runs keeps the swap; the drawn matrices follow at once in exit_button_enforce,
+    // whether or not that calculation reaches the pair before the list is laid out afresh.
+    float hi = fmaxf(y[0], y[1]), lo = fminf(y[0], y[1]);
+    if (hi - lo < 10) hi = lo + step;   // one authored place: To Title takes the slot above it
+    float want_y[2] = {hi, lo};
+    for (int k = 0; k < 2; k++) {
+        if (fabsf(y[k] - want_y[k]) >= 0.5f) memcpy((void *)(uintptr_t)(at[k] + 0x34), &want_y[k], 4);
+        pane_mtx_dirty(at[k]);
+        pane_mtx_dirty(root[k]);
+        pane_mtx_dirty(rd64(button[k] + BTN_HIT_PANE));
     }
-    static int logged;
-    if (!logged) logged = 1, rt_log("menu_cursor: Exit to Desktop moved below To Title Screen (TOTK_EXIT_BUTTONS)");
+    static int scanned;
+    if (!scanned)
+        scanned = 1, exit_log_lines++,
+        rt_log("menu_cursor: Exit to Desktop pair found: named %d/%d, candidates %d/%d, usable %d/%d, "
+               "drawn y %.1f / %.1f, local y %.1f / %.1f, step %.1f%s (TOTK_EXIT_BUTTONS)",
+               named[0], named[1], cand_n[0], cand_n[1], cand_usable[0][pick[0]], cand_usable[1][pick[1]],
+               cy[0], cy[1], y[0], y[1], step, pick_score == -2 ? ", lists read apart" : "");
+    exit_button_enforce();
 }
 
 void menu_cursor_poll(uint64_t *buttons) {
@@ -532,8 +641,11 @@ void menu_cursor_poll(uint64_t *buttons) {
     // the menu cursor off and that zoom on, the map is still looked for, as the dialogue is for dialogue_click; the
     // pointer and the menus stay off (#1376).
     // Exit to Desktop's place in the pouch (exit_button_order) is kept whichever device is in use and with the
-    // menu cursor off: checked at most every 100 ms while the setting is on.
+    // menu cursor off: the pair is chosen by a full scan at most every 100 ms while the setting is on, and
+    // its drawn places are re-checked at every pad read, so a layout that undoes the swap between scans is
+    // undone again before the next frame is drawn from it.
     if (RT_V143 && cfg_bool("TOTK_EXIT_BUTTONS")) {
+        exit_button_enforce();
         static uint64_t exit_at;
         uint64_t t = plat_now_ms();
         if (!exit_at || t - exit_at >= 100) {
