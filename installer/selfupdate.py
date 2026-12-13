@@ -3,10 +3,17 @@
 A release publishes, beside the full zip as always, one zip per component — 'python' (python/), the
 'compilador' (llvm/) and 'codigo' (everything else) — and manifiesto.json with each zip's hash and
 size and each component's content hash. The window runs this module before it opens (installer/gui.py):
-it compares the folder's own manifiesto.json with the latest release's and downloads, verifies and
-unpacks only the components whose content hash changed. Nothing is applied until every download has
-verified, so a cancelled or failed update leaves the folder exactly as it was, and the next start
-tries again.
+it compares the folder's own manifiesto.json with the newest release of its own branch and downloads,
+verifies and unpacks only the components whose content hash changed. Nothing is applied until every
+download has verified, so a cancelled or failed update leaves the folder exactly as it was, and the
+next start tries again.
+
+Channels: rerun and dev publish as GitHub prereleases and main as the stable Latest, so
+/releases/latest is main alone and must never update a rerun/dev setup across branches. The
+manifiesto carries the branch it was built from ('canal', stamped by tools/make_partes.py from
+GITHUB_REF_NAME); only the newest release tagged for that same branch is a candidate. A manifiesto
+without a known canal (built before the stamp, or locally) does not self-update at all: failing
+closed beats crossing branches, and the in-game checker still offers the full Setup zip.
 
 The python component is the exception: the running pythonw cannot replace its own folder, so its
 verified zip waits in actualizacion/ with an aplicar.json marker and this module asks for a restart;
@@ -19,6 +26,7 @@ window opens with what there is. TOTK_NO_AUTOUPDATE=1 in the environment skips t
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,7 +36,8 @@ from pathlib import Path
 
 from .guilogic import Catalog, amount
 
-API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases/latest'
+API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases?per_page=100'
+CANALES = ('rerun', 'dev', 'main')   # the release branches; main is stable, the rest prerelease
 COMPONENTES = ('python', 'compilador', 'codigo')
 STAGING = 'actualizacion'      # the staging folder inside the setup folder
 OK, RESTART = 'ok', 'restart'   # check_and_update's answers: open the window, or relaunch the setup
@@ -43,6 +52,39 @@ def _peticion(url):
 def _leer_json(url):
     with urllib.request.urlopen(_peticion(url), timeout=TIMEOUT) as r:
         return json.loads(r.read().decode('utf-8'))
+
+
+def _canal(texto):
+    """The branch a manifiesto was built from ('canal'), or None when it carries no known one:
+    a manifiesto from before the stamp, or a local build, must not self-update across branches."""
+    try:
+        canal = json.loads(texto).get('canal')
+    except (ValueError, AttributeError):
+        return None
+    return canal if canal in CANALES else None
+
+
+def _elegir_release(releases, canal):
+    """The newest release of this setup's own branch, or None. The tag prefix is the channel
+    (rerun-/dev-/main-YYYY-MM-DD-HHMM): main must be a full stable release, rerun/dev are
+    prereleases by policy (legacy full-flagged ones still count, the tag proves the branch),
+    and drafts, other branches and upstream-style tags never do."""
+    if canal not in CANALES:
+        return None
+    mejor = None
+    for release in releases:
+        m = re.fullmatch(r'(rerun|dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})',
+                         release.get('tag_name') or '')
+        if not m or m.group(1) != canal or release.get('draft'):
+            continue
+        if canal == 'main' and release.get('prerelease'):
+            continue
+        if not any(a.get('name') == 'manifiesto.json' for a in release.get('assets', [])):
+            continue
+        fecha = tuple(int(g) for g in m.groups()[1:])
+        if mejor is None or fecha > mejor[0]:
+            mejor = fecha, release
+    return mejor[1] if mejor else None
 
 
 def _manifiesto(texto):
@@ -186,22 +228,24 @@ def check_and_update(layout, lang='en', ventana=True):
     if layout.dev or os.environ.get('TOTK_NO_AUTOUPDATE'):
         return OK
     try:
-        local = _manifiesto((root / 'manifiesto.json').read_text(encoding='utf-8'))
+        texto_local = (root / 'manifiesto.json').read_text(encoding='utf-8')
     except OSError:
         return OK   # a folder from before the components: nothing to compare against
-    if local is None:
-        return OK
+    local = _manifiesto(texto_local)
+    canal = _canal(texto_local)
+    if local is None or canal is None:
+        return OK   # no known branch stamped: never guess one and cross to another channel
     try:
-        release = _leer_json(API)
+        release = _elegir_release(_leer_json(API), canal)
+        if release is None:
+            return OK   # no release of this branch carries the components yet
         assets = {a['name']: a['browser_download_url'] for a in release.get('assets', [])}
-        if 'manifiesto.json' not in assets:
-            return OK   # the latest release predates the components
         texto_remoto = _descargar_texto(assets['manifiesto.json'])
         remoto = _manifiesto(texto_remoto)
     except Exception:
         return OK   # no network or no answer: the window opens as it is
-    if remoto is None:
-        return OK
+    if remoto is None or _canal(texto_remoto) != canal:
+        return OK   # the candidate's own manifiesto must agree on the branch
     cambiados = [remoto[n] for n in COMPONENTES if remoto[n]['contenido'] != local[n]['contenido']]
     if not cambiados:
         return OK

@@ -13,41 +13,70 @@ import zipfile
 from pathlib import Path
 
 # Fork: the in-game checker must only ever offer this fork's own releases, never upstream's,
-# which would install the official build over the fork. Fork releases are dated dev/main tags
-# carrying TotK-Setup-main-windows.zip; the running build is identified by its commit suffix.
+# which would install the official build over the fork. Fork releases are dated branch tags
+# (rerun-/dev-/main-YYYY-MM-DD-HHMM) carrying TotK-Setup-main-windows.zip. rerun and dev
+# publish as GitHub prereleases and main as the stable Latest; the tag prefix is the channel,
+# and a build only ever sees newer releases of its own branch (identified by the commit
+# suffix of its version matching a release's target_commitish), so channels never cross.
 REPO = 'Gothan15/totk-pc-recomp'
+BRANCHES = ('rerun', 'dev', 'main')
 WIN = os.name == 'nt'
+
+
+def parse(tag):
+    """A fork release tag as (branch, comparable date tuple), else None."""
+    m = re.fullmatch(r'(rerun|dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})', tag)
+    return (m.group(1), tuple(int(g) for g in m.groups()[1:])) if m else None
 
 
 def version(text):
     """A fork release tag (dev-2026-12-12-1618) as a comparable tuple, else None."""
-    m = re.fullmatch(r'(?:dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})', text)
-    return tuple(int(g) for g in m.groups()) if m else None
+    parsed = parse(text)
+    return parsed[1] if parsed else None
 
 
 def select(releases, current, channel):
     if channel not in ('stable', 'preview'):
         raise ValueError('unknown channel')
     commit = current.partition('+')[2]
-    found = None
-    best = None
+    own = None          # (branch, date) of the release this build came from, when listed
+    candidates = []
     for release in releases:
-        tag = release['tag_name']
-        number = version(tag)
-        if release['draft'] or not number or (best and number <= best):
+        parsed = parse(release['tag_name'])
+        if release['draft'] or not parsed:
             continue
-        # The release this build came from carries its commit; anything else dated later is new.
+        branch, number = parsed
+        # main is the stable channel: a main tag marked prerelease is not a stable release.
+        # rerun/dev tags are prereleases by policy; ones published before that policy carry
+        # the full-release flag, and the tag prefix still proves their branch, so they count.
+        if branch == 'main' and release.get('prerelease'):
+            continue
         target = release.get('target_commitish') or ''
-        if commit and target.startswith(commit):
-            best = number
-            found = None
+        if commit and target.startswith(commit) and (own is None or number > own[1]):
+            own = branch, number
+        candidates.append((branch, number, release))
+    if own:
+        # Never cross branches: a rerun/dev build sees only its own branch's newer
+        # prereleases and a main build only newer stable main, whatever channel the menu
+        # saved (its default is stable, which must not offer main over a rerun build).
+        wanted, floor = {own[0]}, own[1]
+    elif channel == 'stable':
+        # Own release not listed (local or very old build): stable means main only.
+        wanted, floor = {'main'}, None
+    else:
+        # Preview with no own release listed: the prerelease branches, never main.
+        wanted, floor = {'rerun', 'dev'}, None
+    found = None
+    best = floor
+    for branch, number, release in candidates:
+        if branch not in wanted or (best and number <= best):
             continue
         names = ['TotK-Setup-main-windows.zip'] if WIN else []
         assets = {asset['name']: asset for asset in release['assets']}
         for name in names:
             asset = assets.get(name)
             if asset and asset['size'] > 0 and re.fullmatch('sha256:[0-9a-f]{64}', asset.get('digest') or ''):
-                found = tag, asset, release.get('body') or ''
+                found = release['tag_name'], asset, release.get('body') or ''
                 best = number
                 break
     return found
@@ -134,7 +163,9 @@ def install(folder, tag, asset, pid, result):
 
 def run(folder, current, channel, pid, action, result):
     try:
-        url = f'https://api.github.com/repos/{REPO}/releases?per_page=20'
+        # 100, not 20: the build's own release has to be in the list for its branch to be
+        # known, and feature-branch releases share the list with the three channels.
+        url = f'https://api.github.com/repos/{REPO}/releases?per_page=100'
         with urllib.request.urlopen(url, timeout=10) as response:
             found = select(json.load(response), current, channel)
         if action == 'check':
