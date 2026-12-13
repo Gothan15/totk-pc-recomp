@@ -4,7 +4,7 @@
 
 runtime/ui_text.c holds one array per language, indexed by the UiTextId enum of runtime/ui_text.h, and a
 missing entry falls back to English (ui_text_in). That fallback is only safe while the English entry exists:
-TOTK_GRASS_FAR shipped its ids with neither English nor Spanish text, so its row drew blank and stepping it
+A row once shipped its ids with neither English nor Spanish text, so it drew blank and stepping it
 to a value whose name was also missing dereferenced NULL and crashed the game. The probe in
 runtime/ov_probe.c checks the same catalog, but it needs a build; this reads the sources, so it runs anywhere.
 

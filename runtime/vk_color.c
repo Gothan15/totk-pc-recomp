@@ -4,11 +4,8 @@
 // unchanged), read when the settings change; the menu's colour profiles only write these four. At the default values
 // nothing is recorded and the present is what it was. Design and preset values: STS78721's colour profiles (issue #136).
 //
-// Fork addition: the awakened profile (COLOR_PRESET = awakened) records the pass even at the default four values and
-// sets the grade flag in the push constants, which makes the shader run the baked-in Awakened chain around the four
-// adjustments (see shaders/color_grade.comp).
-//
-// Fork addition: the naturalfrio profile (COLOR_PRESET = naturalfrio) runs the Natural Frio chain of
+// Fork addition: the naturalfrio profile (COLOR_PRESET = naturalfrio) records the pass even at the default four
+// values and runs the Natural Frio chain of
 // shaders/color_grade.comp, whose Clarity needs a blurred luma of the picture after its Deband and Technicolor2.
 // That mode records in stages: the grade shader's stage 1 into an intermediate image, four separable blur passes
 // (shaders/color_blur.comp) at half, half, quarter and quarter size into r16f images, and the grade shader's
@@ -30,7 +27,6 @@
 
 #include "cfg.h"
 #include "color_blur_spv.h"
-#include "color_cas_spv.h"
 #include "color_hist_spv.h"
 #include "color_grade_spv.h"
 #include "host.h"
@@ -53,17 +49,13 @@ static struct {
     VkPipelineLayout layout;
     VkPipeline pipe;
     VkSampler sampler;
-    VkSampler sampler_lin;         // the spatial effects sample with this one
-    VkDescriptorSetLayout bdsl;    // the blur cascade (grade mode 2)
+    VkSampler sampler_lin;         // the blur cascade samples with this one
+    VkDescriptorSetLayout bdsl;    // the blur cascade (the naturalfrio chain)
     VkPipelineLayout blayout;
     VkPipeline bpipe;
-    VkDescriptorSetLayout cdsl;    // CAS sharpening after the grade (shaders/color_cas.comp)
-    VkPipelineLayout clayout;
-    VkPipeline cpipe;
     VkDescriptorSetLayout hdsl;    // the auto exposure histogram (shaders/color_hist.comp)
     VkPipelineLayout hlayout;
     VkPipeline hpipe;
-    CImg cas;                      // the sharpened picture, when CAS is on
     VkBuffer hist_dev[SLOTS], hist_host[SLOTS];   // per-slot histogram and its host copy, read on slot reuse
     VmaAllocation hist_dev_alloc[SLOTS], hist_host_alloc[SLOTS];
     uint32_t *hist_ptr[SLOTS];
@@ -71,23 +63,25 @@ static struct {
     int hist_failed;               // buffers could not be made: auto exposure stays at no correction
     float auto_stops;              // the adapted correction, in stops, smoothed towards the histogram's target
     uint64_t auto_seen_ns;         // kern_now_ns of the last adaptation step
+    uint64_t auto_log_ns;          // kern_now_ns of the last auto exposure log line (bounded diagnostics)
+    double auto_mean, auto_want;   // the last histogram's geometric-mean luma and the correction it asked for
+    double auto_samples;           // ... and how many samples voted above the black floor
+    int auto_valid;                // a histogram has been read since auto exposure was switched on
     VkImage img;                   // the adjusted picture, RGBA16F at the crop size
     VmaAllocation alloc;
     VkImageView view;
     uint32_t w, h;
-    CImg mid, ba, bb, bc, bd;      // grade mode 2: the intermediate and the blurred luma at half, half, quarter, quarter
+    CImg mid, ba, bb, bc, bd;      // naturalfrio: the intermediate and the blurred luma at half, half, quarter, quarter
     int luma_valid;                // bd holds a finished blurred luma a generated present may reuse
     int luma_crop[4];              // the crop rectangle that luma was computed for
     unsigned luma_seen;            // cfg_version when it was computed (a settings change retires it)
     VkImageView src_view[SLOTS];   // the source view each slot's last frame read
     unsigned seen;                 // cfg_version the values below were read at
     float adj[4];                  // brightness (added), contrast, saturation, gamma
-    float grade2[4];               // exposure (stops), highlights, shadows, hue (radians)
-    float cas_sharp;              // CAS strength 0..1
     int auto_exp;                  // histogram auto exposure on
     float auto_speed;              // adaptation rate, 1..100 from the setting
     float auto_comp;               // compensation in stops
-    int grade;                     // COLOR_PRESET at the last read: 1 awakened, 2 naturalfrio
+    int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 0 the plain adjustments
 } C = {.seen = ~0u};
 
 static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipelineLayout layout, VkPipeline *pipe) {
@@ -117,7 +111,7 @@ static int init(VkCtx *c) {
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                            .bindingCount = 3, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 56};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
@@ -149,9 +143,6 @@ static int init(VkCtx *c) {
     VkPushConstantRange hpr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
     VkPipelineLayoutCreateInfo hli = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                       .pSetLayouts = &C.hdsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &hpr};
-    VkPushConstantRange cpr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
-    VkPipelineLayoutCreateInfo cli = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
-                                      .pSetLayouts = &C.cdsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &cpr};
     if (!C.push || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &C.dsl) != VK_SUCCESS ||
         vkCreatePipelineLayout(c->device, &li, NULL, &C.layout) != VK_SUCCESS ||
         vkCreateSampler(c->device, &si, NULL, &C.sampler) != VK_SUCCESS ||
@@ -160,9 +151,6 @@ static int init(VkCtx *c) {
         vkCreatePipelineLayout(c->device, &bli, NULL, &C.blayout) != VK_SUCCESS ||
         !init_pipeline(c, color_grade_spv, sizeof color_grade_spv, C.layout, &C.pipe) ||
         !init_pipeline(c, color_blur_spv, sizeof color_blur_spv, C.blayout, &C.bpipe) ||
-        vkCreateDescriptorSetLayout(c->device, &bdci, NULL, &C.cdsl) != VK_SUCCESS ||
-        vkCreatePipelineLayout(c->device, &cli, NULL, &C.clayout) != VK_SUCCESS ||
-        !init_pipeline(c, color_cas_spv, sizeof color_cas_spv, C.clayout, &C.cpipe) ||
         vkCreateDescriptorSetLayout(c->device, &hdci, NULL, &C.hdsl) != VK_SUCCESS ||
         vkCreatePipelineLayout(c->device, &hli, NULL, &C.hlayout) != VK_SUCCESS ||
         !init_pipeline(c, color_hist_spv, sizeof color_hist_spv, C.hlayout, &C.hpipe)) {
@@ -183,7 +171,6 @@ static void free_image(VkCtx *c) {
     if (C.img) vmaDestroyImage(c->vma, C.img, C.alloc);
     C.view = VK_NULL_HANDLE, C.img = VK_NULL_HANDLE, C.w = C.h = 0;
     free_cimg(c, &C.mid), free_cimg(c, &C.ba), free_cimg(c, &C.bb), free_cimg(c, &C.bc), free_cimg(c, &C.bd);
-    free_cimg(c, &C.cas);
     C.luma_valid = 0;
 }
 
@@ -249,20 +236,17 @@ static int adjusting(void) {
         C.adj[2] = (float)cfg_double("TOTK_COLOR_SATURATION") / 100.0f;
         C.adj[3] = (float)cfg_double("TOTK_COLOR_GAMMA");
         const char *p = cfg_value("TOTK_COLOR_PRESET");
-        C.grade = !strcmp(p, "awakened") ? 1 : !strcmp(p, "naturalfrio") ? 2 : 0;
-        C.grade2[0] = (float)cfg_double("TOTK_COLOR_EXPOSURE") / 100.0f;
-        C.grade2[1] = (float)cfg_double("TOTK_COLOR_HIGHLIGHTS") / 100.0f;
-        C.grade2[2] = (float)cfg_double("TOTK_COLOR_SHADOWS") / 100.0f;
-        C.grade2[3] = (float)cfg_double("TOTK_COLOR_HUE") * 0.01745329252f;
-        C.cas_sharp = (float)cfg_double("TOTK_COLOR_CAS") / 100.0f;
+        C.grade = !strcmp(p, "naturalfrio") ? 1 : 0;
+        int was_auto = C.auto_exp;
         C.auto_exp = cfg_bool("TOTK_COLOR_AUTO_EXPOSURE");
         C.auto_speed = (float)cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED");
         C.auto_comp = (float)cfg_double("TOTK_COLOR_AUTO_EXPOSURE_COMP") / 100.0f;
-        if (!C.auto_exp) C.auto_stops = 0.0f, C.auto_seen_ns = 0;
+        if (!C.auto_exp) C.auto_stops = 0.0f, C.auto_seen_ns = 0, C.auto_valid = 0;
+        if (C.auto_exp != was_auto)
+            rt_log("color: auto exposure %s (speed %.0f, compensation %+.2f stops); its correction is logged "
+                   "every 5 s while it adapts", C.auto_exp ? "on" : "off", C.auto_speed, C.auto_comp);
     }
-    return C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f ||
-           C.grade2[0] != 0.0f || C.grade2[1] != 0.0f || C.grade2[2] != 0.0f || C.grade2[3] != 0.0f ||
-           C.cas_sharp > 0.0f || C.auto_exp;
+    return C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp;
 }
 
 static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkPipelineStageFlags2 ss, VkAccessFlags2 sa,
@@ -280,10 +264,9 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkPipel
 static const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 // One dispatch of the grade shader: src sampled at binding 0, dst stored at binding 1, the blurred luma at
-// binding 2 (the source view again when the mode does not use it). neutral writes the picture through
-// unchanged (the menu's CAS-only pass, vk_color_record): no adjustments, no preset chain, no auto exposure.
+// binding 2 (the source view again when the mode does not use it).
 static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView dst_view, VkImageView blur_view,
-                         VkSampler blur_sampler, const int crop[4], int stage, int neutral) {
+                         VkSampler blur_sampler, const int crop[4], int stage) {
     VkDescriptorImageInfo ii = {C.sampler, src_view, VK_IMAGE_LAYOUT_GENERAL},
                           oi = {VK_NULL_HANDLE, dst_view, VK_IMAGE_LAYOUT_GENERAL},
                           bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -296,15 +279,9 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &bi}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.pipe);
     rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 3, w);
-    struct { int32_t offset[2], size[2]; float adj[4]; int32_t grade, stage; float grade2[4]; } pc = {
-        {crop[0], crop[1]},
-        {crop[2], crop[3]},
-        {neutral ? 0.0f : C.adj[0], neutral ? 1.0f : C.adj[1], neutral ? 1.0f : C.adj[2],
-         neutral ? 1.0f : C.adj[3]},
-        neutral ? 0 : C.grade,
-        stage,
-        {neutral ? 0.0f : C.grade2[0] + (C.auto_exp ? C.auto_stops : 0.0f), neutral ? 0.0f : C.grade2[1],
-         neutral ? 0.0f : C.grade2[2], neutral ? 0.0f : C.grade2[3]}};
+    struct { int32_t offset[2], size[2]; float adj[4]; int32_t grade, stage; float exposure; float pad[3]; } pc = {
+        {crop[0], crop[1]}, {crop[2], crop[3]}, {C.adj[0], C.adj[1], C.adj[2], C.adj[3]}, C.grade, stage,
+        C.auto_exp ? C.auto_stops : 0.0f, {0.0f, 0.0f, 0.0f}};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
 }
@@ -360,29 +337,47 @@ fail:
 }
 
 // Read a finished histogram and step the correction: log-average luma against a 0.30 target, the correction
-// clamped to a stop either way, approached at the menu's speed (full swing in about 4 s at 1, 0.2 s at 100).
+// clamped to a stop and a half either way, approached at the menu's speed (full swing in about 4 s at 1,
+// 0.2 s at 100). Bins below a black floor (centre under 2^-6) do not vote: a log average over every pixel
+// is dragged to the floor by shadows, letterbox-black and the night sky, so with the old one-stop clamp the
+// correction sat pinned at its bright end in scene after scene (night, cave and sunset alike) and never
+// visibly reacted to the scene. Diagnostics are bounded: one log line every 5 s with the numbers behind the
+// correction, and one when no usable histogram has arrived for 5 s, so a log says whether it acts.
 static void auto_adapt(unsigned slot) {
     if (!C.hist_pending[slot] || !C.hist_ptr[slot]) return;
     C.hist_pending[slot] = 0;
     if (!C.auto_exp) return;
     double sum = 0.0, count = 0.0;
-    for (int k = 0; k < 64; k++) {
+    for (int k = 16; k < 64; k++) {   // bin centres from 2^-6 up; below that is the black floor, not the scene
         double n = C.hist_ptr[slot][k];
         sum += n * (-8.0 + (k + 0.5) / 8.0), count += n;   // log2 luma of the bin's centre
     }
-    if (count < 100.0) return;
+    uint64_t now = kern_now_ns();
+    if (count < 100.0) {
+        if (now - C.auto_log_ns > 5000000000ull) {
+            C.auto_log_ns = now;
+            rt_log("color: auto exposure: no usable histogram (%.0f samples above the black floor); "
+                   "correction %+.2f stops", count, C.auto_stops);
+        }
+        return;
+    }
     double avg = sum / count;                              // log2 of the geometric mean luma
     double target = log2(0.30) + C.auto_comp;              // compensation in stops shifts the target
     double want = target - avg;
-    if (want > 1.0) want = 1.0;
-    if (want < -1.0) want = -1.0;
-    uint64_t now = kern_now_ns();
+    if (want > 1.5) want = 1.5;
+    if (want < -1.5) want = -1.5;
     double dt = C.auto_seen_ns ? (double)(now - C.auto_seen_ns) / 1e9 : 0.0;
     C.auto_seen_ns = now;
     if (dt <= 0.0 || dt > 1.0) dt = 1.0 / 60.0;
     double rate = 0.25 + (C.auto_speed - 1.0) / 99.0 * 4.75;   // stops per second of approach, exponential
     double a = 1.0 - exp(-rate * dt);
     C.auto_stops += (float)((want - C.auto_stops) * a);
+    C.auto_mean = exp2(avg), C.auto_want = want, C.auto_samples = count, C.auto_valid = 1;
+    if (now - C.auto_log_ns > 5000000000ull) {
+        C.auto_log_ns = now;
+        rt_log("color: auto exposure: mean luma %.3f (target %.3f), wants %+.2f stops, correction %+.2f stops "
+               "(%.0f samples)", C.auto_mean, exp2(target), C.auto_want, C.auto_stops, C.auto_samples);
+    }
 }
 
 static void record_hist(VkCommandBuffer cb, unsigned slot, VkImageView src_view, const int crop[4]) {
@@ -429,46 +424,16 @@ static void record_hist(VkCommandBuffer cb, unsigned slot, VkImageView src_view,
     C.hist_pending[slot] = 1;
 }
 
-// CAS over the graded picture into C.cas (shaders/color_cas.comp).
-static void record_cas(VkCommandBuffer cb, const int crop[4]) {
-    VkDescriptorImageInfo ii = {C.sampler, C.view, VK_IMAGE_LAYOUT_GENERAL},
-                          oi = {VK_NULL_HANDLE, C.cas.view, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[2] = {
-        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
-        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &oi}};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.cpipe);
-    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.clayout, 0, 2, w);
-    struct { int32_t size[2]; float sharp, pad; } pc = {{crop[2], crop[3]}, C.cas_sharp, 0.0f};
-    vkCmdPushConstants(cb, C.clayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
-    vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
-}
-
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated) {
-    // No grade over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate): the menu
-    // keeps the game's own colours, and the grade returns with play. In a game menu CAS alone stays, like SMAA
-    // and the sharp HUD, which the gate never blocked either: the character the inventory draws is part of the
-    // scene picture at the scene's own size (its camera is off-centre, vk_dlaa.c cam_offset), beside menu text
-    // drawn at the output size, so with the world's sharpening switched off at the menu door the model alone
-    // read as a lower-resolution render. In a menu the grade dispatch runs neutral (record_grade) and only CAS
-    // applies; auto exposure neither records nor adapts there. The title keeps nothing at all
-    // (menu_cursor.c menu_title_open): no scene character stands beside its text, and its picture is the
-    // game's own, so CAS stays off there and this pass records nothing.
-    int menu = menu_fx_blocked();
-    if (menu && menu_title_open()) return VK_NULL_HANDLE;
-    if (!adjusting() || (menu && C.cas_sharp <= 0.0f)) return VK_NULL_HANDLE;   // adjusting() re-reads CAS first
-    if (menu) {
-        static int logged;
-        if (!logged)
-            logged = 1, rt_log("color: CAS %.0f %% over a game menu at %dx%d (grade off there, sharpening kept)",
-                               C.cas_sharp * 100.0f, crop[2], crop[3]);
-    }
+    // No colour pass over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate):
+    // the menu keeps the game's own colours, and the pass returns with play. Auto exposure neither records
+    // nor adapts there.
+    if (menu_fx_blocked() || !adjusting()) return VK_NULL_HANDLE;
     VkCtx *c = vk_ctx();
     if (!C.tried) init(c);
     if (!C.ok || !ensure_image(c, (uint32_t)crop[2], (uint32_t)crop[3])) return VK_NULL_HANDLE;
     slot %= SLOTS;
-    if (!menu) auto_adapt(slot);   // this slot's fence was waited for: its histogram, if any, is finished
+    auto_adapt(slot);   // this slot's fence was waited for: its histogram, if any, is finished
     if (C.src_view[slot]) vkDestroyImageView(c->device, C.src_view[slot], NULL);
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = src,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
@@ -479,9 +444,9 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     }
     uint32_t w = (uint32_t)crop[2], h = (uint32_t)crop[3];
     // a generated present with a finished luma from the previous real frame at this crop skips the cascade
-    int reuse_luma = !menu && C.grade == 2 && generated && C.luma_valid && C.luma_seen == C.seen &&
+    int reuse_luma = C.grade == 1 && generated && C.luma_valid && C.luma_seen == C.seen &&
                      !memcmp(C.luma_crop, crop, sizeof C.luma_crop);
-    if (!menu && C.grade == 2) {
+    if (C.grade == 1) {
         uint32_t hw = w / 2 ? w / 2 : 1, hh = h / 2 ? h / 2 : 1, qw = w / 4 ? w / 4 : 1, qh = h / 4 ? h / 4 : 1;
         if (!ensure_cimg(c, &C.mid, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
             (!reuse_luma && (!ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
@@ -490,21 +455,20 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             !ensure_cimg(c, &C.bd, qw, qh, VK_FORMAT_R16_SFLOAT))
             return VK_NULL_HANDLE;
     }
-    int do_hist = !menu && C.auto_exp && !generated && ensure_hist(c, slot);
-    int do_cas = C.cas_sharp > 0.0f && ensure_cimg(c, &C.cas, w, h, VK_FORMAT_R16G16B16A16_SFLOAT);
+    int do_hist = C.auto_exp && !generated && ensure_hist(c, slot);
     VkFxTime fx = vk_fx_times_begin(cb, generated ? VK_FX_COLOR_GENERATED : VK_FX_COLOR_REAL);
     const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     // the game's writes to src are visible; last frame's reads of the output are done (UNDEFINED: its old content goes)
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (do_hist) record_hist(cb, slot, C.src_view[slot], crop);
-    if (menu || C.grade != 2) {
+    if (C.grade != 1) {
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0, menu);
+        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0);
     } else {
         // stage 1 into the intermediate, the cascade over its luma (unless this generated present reuses the
         // previous real frame's), stage 2 into the output
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1, 0);
+        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1);
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         if (reuse_luma) {
@@ -531,25 +495,14 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             C.luma_valid = 1, C.luma_seen = C.seen, memcpy(C.luma_crop, crop, sizeof C.luma_crop);
         }
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, crop, 2, 0);
-    }
-    VkImage out = C.img;
-    if (do_cas) {
-        barrier(cb, C.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
-                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        barrier(cb, C.cas.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_cas(cb, crop);
-        barrier(cb, C.cas.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
-                VK_ACCESS_2_MEMORY_READ_BIT);
-        out = C.cas.img;
+        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, crop, 2);
     }
     // later submissions that write src wait for this read; FSR and the blit read the output
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
-    if (!do_cas)
-        barrier(cb, C.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
-                VK_ACCESS_2_MEMORY_READ_BIT);
+    barrier(cb, C.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
+            VK_ACCESS_2_MEMORY_READ_BIT);
     vk_fx_times_end(cb, fx);
-    return out;
+    return C.img;
 }
 
 void vk_color_release(void) {
@@ -559,7 +512,6 @@ void vk_color_release(void) {
     free_image(c);
     if (C.pipe) vkDestroyPipeline(c->device, C.pipe, NULL);
     if (C.bpipe) vkDestroyPipeline(c->device, C.bpipe, NULL);
-    if (C.cpipe) vkDestroyPipeline(c->device, C.cpipe, NULL);
     if (C.hpipe) vkDestroyPipeline(c->device, C.hpipe, NULL);
     for (int i = 0; i < SLOTS; i++) {
         if (C.hist_dev[i]) vmaDestroyBuffer(c->vma, C.hist_dev[i], C.hist_dev_alloc[i]);
@@ -570,16 +522,14 @@ void vk_color_release(void) {
     if (C.sampler_lin) vkDestroySampler(c->device, C.sampler_lin, NULL);
     if (C.layout) vkDestroyPipelineLayout(c->device, C.layout, NULL);
     if (C.blayout) vkDestroyPipelineLayout(c->device, C.blayout, NULL);
-    if (C.clayout) vkDestroyPipelineLayout(c->device, C.clayout, NULL);
     if (C.hlayout) vkDestroyPipelineLayout(c->device, C.hlayout, NULL);
     if (C.dsl) vkDestroyDescriptorSetLayout(c->device, C.dsl, NULL);
     if (C.bdsl) vkDestroyDescriptorSetLayout(c->device, C.bdsl, NULL);
-    if (C.cdsl) vkDestroyDescriptorSetLayout(c->device, C.cdsl, NULL);
     if (C.hdsl) vkDestroyDescriptorSetLayout(c->device, C.hdsl, NULL);
-    C.pipe = VK_NULL_HANDLE, C.bpipe = VK_NULL_HANDLE, C.cpipe = VK_NULL_HANDLE, C.hpipe = VK_NULL_HANDLE;
+    C.pipe = VK_NULL_HANDLE, C.bpipe = VK_NULL_HANDLE, C.hpipe = VK_NULL_HANDLE;
     C.sampler = VK_NULL_HANDLE, C.sampler_lin = VK_NULL_HANDLE;
-    C.layout = VK_NULL_HANDLE, C.blayout = VK_NULL_HANDLE, C.clayout = VK_NULL_HANDLE, C.hlayout = VK_NULL_HANDLE;
-    C.dsl = VK_NULL_HANDLE, C.bdsl = VK_NULL_HANDLE, C.cdsl = VK_NULL_HANDLE, C.hdsl = VK_NULL_HANDLE;
+    C.layout = VK_NULL_HANDLE, C.blayout = VK_NULL_HANDLE, C.hlayout = VK_NULL_HANDLE;
+    C.dsl = VK_NULL_HANDLE, C.bdsl = VK_NULL_HANDLE, C.hdsl = VK_NULL_HANDLE;
     C.hist_failed = 0, C.auto_stops = 0.0f, C.auto_seen_ns = 0;
     C.tried = C.ok = 0;
 }

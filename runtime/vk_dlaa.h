@@ -71,6 +71,15 @@ int vk_dlaa_prev_camera(VkDescriptorBufferInfo *out, float jitter[2]);
 // nvn_api_core.c ov_memcpy, after a 64-byte copy on the game's thread: the camera jitter of 1.4.3 (vk_dlaa.c).
 void vk_dlaa_camera_copied(uint64_t lr, uint64_t dst, uint64_t off);
 void vk_dlaa_game_present(void);   // vk_backend.c, each of the game's presents, on its thread
+// SMAA T2x (vk_smaa.c): the alternating sub-pixel jitter the scene is drawn with while no scene
+// upscaler or frame generation runs, in the game's camera on 1.4.3 and by the viewport elsewhere,
+// as DLSS's jitter is. vk_dlaa_t2x_state, at the resolve: 1 with this frame's jitter in pixels
+// (*jx, *jy, x right, y down) when the scene took it, 0 while it arms (the first frames, a hold:
+// the jitter is 0), -1 when the temporal half stands down, with *why naming the reason for the log.
+// vk_dlaa_t2x_resolved, after a frame's resolve is recorded: the jitter is armed and moves on to the
+// opposite subsample, as DLSS's moves on after its evaluation.
+int vk_dlaa_t2x_state(float *jx, float *jy, const char **why);
+void vk_dlaa_t2x_resolved(void);
 // vk_mvcheck.c (TOTK_MV_CHECK, test): mv_pass hands it the motion image after the camera pass and, after the object
 // pass, the motion image again and the scene light target it ran on; it measures how well the vectors fit the picture.
 void vk_mvcheck_camera(VkCommandBuffer cb, VkImage mv, uint32_t w, uint32_t h, float jx, float jy);

@@ -344,6 +344,10 @@ static struct {
     float ux, uy;                // the offset this frame's scene draws took (DLSS and the motion vectors get these)
     uint32_t jframe;
     int jit_ok, jit_used, hold;  // jitter allowed this frame / a draw used it / frames left without it
+    // SMAA T2x's jitter (vk_smaa.c): armed by a recorded resolve, disarmed when resolves stop coming
+    // (t2x_last_present, CJ.presents then) so a scene SMAA cannot take is not left shaking.
+    int t2x_armed, t2x_phase;    // t2x_phase: the viewport subsample last armed (the camera's is CJ's)
+    uint64_t t2x_last_present;
     uint64_t holds;
     // camera (vk_dlaa_draw) and motion vectors (mv_pass)
     uint64_t cam_addr;           // this frame's scene camera block (c4 of a scene draw's vertex stage), 0: none seen
@@ -401,6 +405,11 @@ VkImageView vk_dlaa_swap_view;
 static int dl_active(void) { return !D.failed && D.on; }
 // The scene is followed (its G-buffer, light target, end and camera): for the upscaler, for frame generation, or both.
 static int track(void) { return dl_active() || D.fg; }
+// SMAA T2x wants the scene jittered (vk_smaa.c): only with no scene upscaler (its picture is
+// anti-aliased already, and SMAA stands down there) and no frame generation (its motion vectors
+// assume an unjittered scene; T2x then runs as SMAA 1x). The jitter itself is armed by a recorded
+// resolve (vk_dlaa_t2x_resolved), as DLSS's follows a frame it ran on.
+static int t2x_wanted(void) { return vk_smaa_mode() == 3 && !dl_active() && !D.fg; }
 int vk_dlaa_fg_on;               // D.fg for vk_exec_draw.c's per-draw test (vk_dlaa_hud)
 
 int vk_upscaler_running(void) {
@@ -1122,6 +1131,7 @@ static int ended_at(const VkExec *ex) {
 
 void vk_dlaa_viewport(VkExec *ex, VkViewport *v) {
     if (cam_mode()) return;   // the camera carries the jitter
+    if (!dl_active() && !t2x_wanted()) return;   // a stale arm from another mode moves nothing
     if (!D.jit_ok || !ex->depth.image || ex->depth.image != D.jdepth || ended_at(ex)) return;
     v->x += D.jx, v->y += D.jy;
     D.ux = D.jx, D.uy = D.jy;
@@ -1150,7 +1160,7 @@ static void note_camera(const VkExec *ex) {
 }
 
 void vk_dlaa_draw(VkExec *ex) {
-    if (!track() || ended_at(ex)) return;
+    if ((!track() && !t2x_wanted()) || ended_at(ex)) return;
     static int survey = -1;   // TOTK_DLAA_SURVEY=1 (test): what is drawn into the armed light target
     if (survey < 0) survey = rt_knob("DLAA_SURVEY", "0");
     static uint64_t dfn[16];   // scene draws writing depth, by depth test (reversed depth: GREATER/GEQUAL)
@@ -1185,7 +1195,7 @@ void vk_dlaa_draw(VkExec *ex) {
 }
 
 void vk_dlaa_scan_draw(const VkExec *ex) {
-    if (track() && !D.ended) note_camera(ex);
+    if ((track() || t2x_wanted()) && !D.ended) note_camera(ex);
 }
 
 // The jitter moves on right after DLAA ran, not at the present: the replay can record the next frame's scene before
@@ -1242,6 +1252,7 @@ static struct {
     struct { uint64_t blk; float sx, sy; } given[CAMJ_GIVEN];  // each offset given and its block, a ring
     uint32_t ngiven;
     uint32_t idx;                    // phases handed out
+    int t2x_phase;                   // SMAA T2x's subsample last handed out (the game's thread)
     float sx, sy;                    // this frame's offset, clip units (0: none)
     VkBuffer unj;                    // UNJ_SLOTS host-visible patches the replay copies from
     VmaAllocation unj_mem;
@@ -1286,7 +1297,7 @@ void vk_dlaa_game_present(void) {
 // copies, dst = the block's base + x8), so a block takes the offset only with its matrices where the rest of this
 // code reads and writes them, the projection at 0x70 and the view-projection at 0x30, as in the scene camera's block.
 void vk_dlaa_camera_copied(uint64_t lr, uint64_t dst, uint64_t off) {
-    if ((lr != CAMJ_P_LR && lr != CAMJ_VP_LR) || !cam_mode() || !dl_active()) return;
+    if ((lr != CAMJ_P_LR && lr != CAMJ_VP_LR) || !cam_mode() || (!dl_active() && !t2x_wanted())) return;
     if (lr == CAMJ_P_LR && off != 0x70) return;
     float *m = (float *)(uintptr_t)dst;
     uint64_t blk = dst - off;
@@ -1313,6 +1324,20 @@ void vk_dlaa_camera_copied(uint64_t lr, uint64_t dst, uint64_t off) {
                 uint32_t i = CJ.idx++ % ph + 1;
                 CJ.sx = 2.0f * (halton(i, 2) - 0.5f) / (float)s[0];    // content right by the offset in pixels
                 CJ.sy = -2.0f * (halton(i, 3) - 0.5f) / (float)s[1];   // and down: NDC +y is the top row
+            } else if (t2x_wanted() && __atomic_load_n(&D.t2x_armed, __ATOMIC_RELAXED) &&
+                       !__atomic_load_n(&D.hold, __ATOMIC_RELAXED) && !nj && s[0] && s[0] == o[0] && s[1] == o[1] &&
+                       !menu_title_open()) {
+                // SMAA T2x's two subsamples, alternating a quarter pixel each way. A scaled scene is
+                // left alone: SMAA does not run there (vk_smaa.c), so nothing would resolve the jitter.
+                // Resolves that stop coming (a scene SMAA cannot take) disarm it the same way.
+                if (pf - __atomic_load_n(&D.t2x_last_present, __ATOMIC_RELAXED) > 30)
+                    __atomic_store_n(&D.t2x_armed, 0, __ATOMIC_RELAXED);
+                else {
+                    CJ.t2x_phase ^= 1;
+                    float jx = CJ.t2x_phase ? 0.25f : -0.25f, jy = -jx;
+                    CJ.sx = 2.0f * jx / (float)s[0];
+                    CJ.sy = -2.0f * jy / (float)s[1];
+                }
             }
         }
         int i = 0;
@@ -1394,7 +1419,7 @@ static int unj_put(VkCommandBuffer cb, const float *blk, float sx, float sy, VkB
 // After the DLSS point, once in each command buffer of the frame: the snapshots of the blocks that took an offset are
 // written back without it, so the effects drawn over DLSS's picture use the camera unjittered, as before the move.
 static void cam_unjitter(VkExec *ex) {
-    if (!cam_mode() || !dl_active() || !ended_at(ex)) return;
+    if (!cam_mode() || (!dl_active() && !t2x_wanted()) || !ended_at(ex)) return;
     static PlatMutex lk = PLAT_MUTEX_INIT;
     static VkCommandBuffer done[32];
     static int nd;
@@ -1425,6 +1450,41 @@ static void cam_unjitter(VkExec *ex) {
         any |= unj_put(ex->cb, b, sx, sy, bi.buffer, bi.offset);
     }
     if (any) full_barrier(ex->cb), ex->recorded += 3;
+}
+
+// SMAA T2x's jitter state for the resolve (vk_smaa.c record) and its arming. The jitter a frame's
+// scene actually took is read back as DLSS's is: note_camera's ux/uy from the camera block, the
+// viewport's jx/jy elsewhere, both only while jit_used says a scene draw took them.
+int vk_dlaa_t2x_state(float *jx, float *jy, const char **why) {
+    *jx = *jy = 0.0f, *why = NULL;
+    if (dl_active()) return *why = "a scene upscaler is on", -1;
+    if (D.fg) return *why = "frame generation is on", -1;
+    if (menu_title_open()) return *why = "the title menu is up", -1;
+    unsigned o[2], s[2];
+    res_sizes(o, s);
+    if (!s[0] || s[0] != o[0] || s[1] != o[1]) return *why = "the scene is scaled", -1;
+    if (__atomic_load_n(&D.jit_used, __ATOMIC_RELAXED)) {
+        if (cam_mode()) *jx = D.ux, *jy = D.uy;
+        else *jx = D.jx, *jy = D.jy;
+        return 1;
+    }
+    *why = D.hold ? "the jitter is held after a missed frame" : "arming, no jitter yet";
+    return 0;
+}
+
+void vk_dlaa_t2x_resolved(void) {
+    __atomic_store_n(&D.t2x_armed, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&D.t2x_last_present, __atomic_load_n(&CJ.presents, __ATOMIC_ACQUIRE), __ATOMIC_RELAXED);
+    if (cam_mode()) return;   // the game's thread hands the camera jitter out (vk_dlaa_camera_copied)
+    // The viewport's jitter for the next frame: the opposite subsample, armed only where the resolve
+    // will run on it (t2x_wanted, an unscaled scene, no title), as the camera's is handed out.
+    static int nj = -1;
+    if (nj < 0) nj = !rt_knob("DLAA_JITTER", "1");   // TOTK_DLAA_JITTER=0: no jitter (test)
+    D.t2x_phase ^= 1;
+    D.jx = D.t2x_phase ? 0.25f : -0.25f, D.jy = -D.jx;
+    unsigned o[2], s[2];
+    res_sizes(o, s);
+    D.jit_ok = t2x_wanted() && !nj && !D.hold && s[0] && s[0] == o[0] && s[1] == o[1] && !menu_title_open();
 }
 
 // The DLSS model (TOTK_DLSS_PRESET, live): default takes NVIDIA's model per mode (evaluate: K for DLAA, Quality and
@@ -1837,7 +1897,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
     // the scene ends earlier, and the volumetric fog's composite, a full-screen pass without depth into the light
     // target, would pass for the HUD's first
     if (D.fg && D.armed && D.ended && !D.bloom && bloom_start(ex, D.color.width)) D.bloom = 1;
-    if ((!track() && vk_smaa_mode() != 2) || D.done) return 0;   // SMAA follows the scene too, without planning records
+    if ((!track() && vk_smaa_mode() < 2) || D.done) return 0;   // SMAA follows the scene too, without planning records
     // The G-buffer: several colour targets with a D32F depth of at least DLAA_SCENE_MIN_W wide. Only the light target drawn after it
     // arms the frame; at night the game draws into the light target alone with the scene depth before the G-buffer too,
     // and DLAA then ran at a small pass ahead of the whole scene, which reached the screen jittered.
@@ -1893,6 +1953,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
         c->samples <= 1 && !c->is3d && scene_large(c)) {
         int first = !D.armed;
         D.color = D.lit = *c, D.depth = *z, D.armed = 1, D.nodepth = VK_NULL_HANDLE;
+        if (t2x_wanted()) D.jdepth = z->image;   // the depth note_camera and the viewport jitter know the scene by
         if (!first) return 0;   // with frame generation alone too, for the motion depth
         if (!track()) return 0;   // following the scene for SMAA alone: no record of the upscaler's is due
         *j = (VkExecJob){.kind = VK_JOB_DLSS_MASK, .scene = *c};   // the lit scene, before the transparents (reactive mask)
@@ -2220,13 +2281,14 @@ void vk_dlaa_frame(void) {
         if (!kept) {
             // either way the next DLAA frame starts a new history from an unjittered frame
             D.reset = 1, D.cam_prev_ok = 0, D.jit_ok = D.jit_used = D.armed = D.done = D.gbuf = D.ended = D.up = 0;
+            __atomic_store_n(&D.t2x_armed, 0, __ATOMIC_RELAXED);
             D.fx_seen = D.fx_open = D.fx_bad = D.fx_comp = 0, D.fx_steady = 0;
             D.nodepth = D.glight = D.light_z = VK_NULL_HANDLE;
             D.hold = 0;
             return;
         }
     }
-    if (!track() && vk_smaa_mode() != 2) return;   // SMAA's frames reset the scene's tracking too (vk_smaa_plan reads it)
+    if (!track() && vk_smaa_mode() < 2) return;   // SMAA's frames reset the scene's tracking too (vk_smaa_plan reads it)
     static unsigned fx_seen;   // the cfg_version read, + 1 (0: never)
     static int fx_after;
     if (fx_seen != cfg_version() + 1) fx_seen = cfg_version() + 1, fx_after = cfg_bool("TOTK_DLAA_EFFECTS_AFTER");
@@ -2234,6 +2296,11 @@ void vk_dlaa_frame(void) {
     if (!D.done) D.frames_missed++;
     else D.fx_steady = D.fx_seen ? D.fx_steady + (D.fx_steady < FX_STEADY) : 0;
     D.fx_seen = D.fx_open = D.fx_bad = D.fx_comp = 0;
+    // SMAA T2x's viewport jitter disarms when resolves stop coming, as its camera jitter does
+    // (vk_dlaa_camera_copied): a static offset would otherwise sit on the scene for good.
+    if (!cam_mode() && D.jit_ok && t2x_wanted() &&
+        __atomic_load_n(&CJ.presents, __ATOMIC_ACQUIRE) - __atomic_load_n(&D.t2x_last_present, __ATOMIC_RELAXED) > 30)
+        D.jit_ok = 0, __atomic_store_n(&D.t2x_armed, 0, __ATOMIC_RELAXED);
     if (D.jit_used && !D.done) D.hold = 60, D.holds++;   // jittered but not resolved: that frame shook
     else if (D.hold) D.hold--;
     if (!D.done) D.jit_ok = 0;
@@ -2247,8 +2314,8 @@ void vk_dlaa_frame(void) {
 // TotK's FXAA is two full-screen passes after the bloom, just before the HUD: one copies the scene target into a
 // scratch target, the other draws the anti-aliased result back over the scene (found by diffing frame dumps with the
 // game's own switch, ModelSceneExtensionParam EnableFXAA, on and off). With fxaa = 0 the draws of that second pass's
-// fragment shader are skipped, so the scene reaches the HUD as it was. With fxaa = smaa they are skipped too and
-// vk_smaa.c runs SMAA 1x over the scene target in their place (a chunked replay plans it in its scan, vk_smaa_plan). Shaders are known by the FNV-1a hash of their
+// fragment shader are skipped, so the scene reaches the HUD as it was. With fxaa = smaa or smaa_t2x they are skipped too and
+// vk_smaa.c runs SMAA over the scene target in their place (a chunked replay plans it in its scan, vk_smaa_plan). Shaders are known by the FNV-1a hash of their
 // SPIR-V, as vk_dump.c names them; a translator change gives new hashes and the switch then does nothing.
 // With a scene smaller than the output (the game's own 5/6 render scale, or a DLSS mode) the same shader draws the
 // scaled picture into the output-sized target, in a pass without the depth attachment the in-place FXAA has: there it
@@ -2307,7 +2374,7 @@ static uint64_t spirv_hash(const GfxShader *s) {
 int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
     static uint64_t frame_read = ~0ull;
     static int fxaa = 1;
-    static int mode = 1;   // the FXAA setting's mode (vk_smaa_mode): 0 off, 1 the game's FXAA, 2 SMAA
+    static int mode = 1;   // the FXAA setting's mode (vk_smaa_mode): 0 off, 1 the game's FXAA, 2 SMAA, 3 SMAA T2x
     // fxaa = 0 reports once whether it found the game's FXAA draw: the first skip, or a minute of frames (3600) with
     // none, which is what a translator change that moves FXAA_FS looks like on every GPU, with or without DLSS
     static uint64_t fx_off_frames;
@@ -2317,7 +2384,7 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
         frame_read = f, mode = vk_smaa_mode();
         // an upscaler's picture is already anti-aliased, and SMAA that could not be made leaves the frame to the
         // game's FXAA: both read as the FXAA in what follows
-        if (mode == 2 && (dl_active() || !vk_smaa_ready())) mode = 1;
+        if (mode >= 2 && (dl_active() || !vk_smaa_ready())) mode = 1;
         // the title keeps the game's own anti-aliasing (menu_cursor.c menu_title_open): SMAA and fxaa = 0 both
         // give way to the game's FXAA there, as the colour pass gives way whole (vk_color.c). A scene upscaler
         // still replaces the scaling draw below (D.up) and FSR in place still skips the FXAA it sharpens over:
@@ -2371,10 +2438,11 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
     }
     if (!known) return 0;
     if (!ex->depth.image) return D.up;   // the scaling pass, which DLSS replaced
-    if (mode == 2) {   // SMAA in the FXAA's place, over the scene target this draw would have drawn into
+    if (mode >= 2) {   // SMAA in the FXAA's place, over the scene target this draw would have drawn into
         if (!fx_found) {
             fx_found = 1;
-            rt_log("dlaa: SMAA replaces the game's FXAA (fragment shader %016llx)", (unsigned long long)h);
+            rt_log("dlaa: %s replaces the game's FXAA (fragment shader %016llx)", mode == 3 ? "SMAA T2x" : "SMAA",
+                   (unsigned long long)h);
         }
         if (!ex->chunked && vk_smaa_fits(&ex->color[0])) vk_smaa_run(ex, &ex->color[0]);
         return 1;

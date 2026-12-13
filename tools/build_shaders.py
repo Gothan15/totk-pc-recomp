@@ -27,22 +27,6 @@ VARIANTS = {'contact_shadow': {
     'ssr_scene': ('SCENE_DST=1',),          # the scene colour written in place instead of a work image
 }, 'godrays_blend': {
     'godrays_blend_scene': ('SCENE_DST=1',),
-}, 'vol_fog_blend': {
-    'vol_fog_blend_scene': ('SCENE_DST=1',),
-}, 'water_surface': {
-    'water_surface_scene': ('SCENE_DST=1',),
-}, 'gi_apply': {
-    'gi_apply_scene': ('SCENE_DST=1',),
-}, 'grass_far': {
-    'grass_far_scene': ('SCENE_DST=1',),
-}, 'shadow_far_blend': {
-    'shadow_far_blend_scene': ('SCENE_DST=1',),
-}, 'wet_surface': {
-    'wet_surface_scene': ('SCENE_DST=1',),
-}, 'ambient_blend': {
-    'ambient_blend_scene': ('SCENE_DST=1',),
-}, 'dof_gather': {
-    'dof_gather_scene': ('SCENE_DST=1',),
 }}
 
 

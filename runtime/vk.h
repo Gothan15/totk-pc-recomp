@@ -190,12 +190,9 @@ void vk_hdr_release(void);   // before the device goes away
 void vk_hdr_support(float out[4]);
 // vk_contact.c: screen-space contact shadows on the game's composed scene colour (TOTK_CONTACT_SHADOWS)
 int vk_contact_enabled(void);   // the scene colour images get storage usage (fixed at the first call)
-int vk_scene_storage_wanted(void);   // contact/AO, or water, reflections or god rays on at the start (vk_contact.c)
+int vk_scene_storage_wanted(void);   // contact/AO, or reflections or god rays on at the start (vk_contact.c)
 void vk_contact_prepare(void);   // at device creation: the passes' layouts; their pipelines build when a frame needs them
 int vk_ao_needs_restart(void);   // a Vulkan AO mode is chosen but the scene images were made without storage usage
-void vk_water_frame(void);
-int vk_water_wanted(void);
-void vk_water_release(void);
 void vk_contact_release(void);   // before the device goes away
 void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
 // vk_ssr.c: screen-space reflections on water and smooth surfaces (TOTK_WATER_REFLECTIONS, TOTK_SURFACE_REFLECTIONS).
@@ -208,45 +205,8 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
-// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG), recorded from vk_contact_exec before
-// the shafts. vk_fog_frame reads the setting at each present; vk_fog_wanted: it is on and the passes can run.
-void vk_fog_frame(void);
-int vk_fog_wanted(void);
-void vk_fog_release(void);       // before the device goes away
-// vk_gi.c: approximate global illumination from a probe grid (TOTK_GLOBAL_ILLUMINATION), recorded from
-// vk_contact_exec before the god rays. vk_gi_frame reads the setting at each present.
-void vk_gi_frame(void);
-int vk_gi_wanted(void);
-void vk_gi_release(void);        // before the device goes away
-// vk_wet.c: wet surfaces and puddles in the rain (TOTK_WET_SURFACES).
-// vk_wet_frame reads the setting at each present; vk_wet_wanted: it is on and the pass can run.
-void vk_wet_frame(void);
-int vk_wet_wanted(void);
-void vk_wet_release(void);       // before the device goes away
-// vk_grass_far.c: far-grass carpet beyond the blade rings (TOTK_GRASS_FAR).
-void vk_grass_far_frame(void);
-int vk_grass_far_wanted(void);
-void vk_grass_far_release(void); // before the device goes away
-// vk_shadow_far.c: cheap far sun shadows (TOTK_SHADOW_FAR), recorded from vk_contact_exec before the fog.
-void vk_shadow_far_frame(void);
-int vk_shadow_far_wanted(void);
-void vk_shadow_far_release(void); // before the device goes away
-// vk_far_detail.c: far-field detail (TOTK_FAR_DETAIL), recorded from vk_contact_exec after the fog
-// and the far-grass carpet.
-void vk_far_detail_frame(void);
-int vk_far_detail_wanted(void);
-void vk_far_detail_release(void); // before the device goes away
-// vk_particles.c: ambient particles (TOTK_AMBIENT_PARTICLES), recorded from vk_contact_exec after the god rays.
-// vk_particles_frame reads the settings at each present; vk_particles_wanted: on, with density, and runnable.
-void vk_particles_frame(void);
-int vk_particles_wanted(void);
-void vk_particles_release(void);   // before the device goes away
-void vk_clima_release(void);     // before the device goes away (vk_clima.c)
-// vk_dof.c: depth of field with bokeh (TOTK_DOF), recorded from vk_contact_exec after the particles.
-// vk_dof_frame reads the settings at each present; vk_dof_wanted: on, with strength, and runnable.
-void vk_dof_frame(void);
-int vk_dof_wanted(void);
-void vk_dof_release(void);       // before the device goes away
+// vk_shadow_far.c: the shadow caster census (TOTK_SHADOW_CENSUS), log only; the frame call logs whether it is on.
+void vk_shadow_census_frame(void);
 void vk_present_flip(void);
 int vk_present_is_immediate(void);   // the swapchain's actual mode after any fallback
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short

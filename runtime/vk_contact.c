@@ -92,7 +92,6 @@ static struct {
     int light_miss_format;
     VkExecTarget encl;                 // the enclosure cube (is_enclosure), last seen at frame encl_frame; no img: none
     uint64_t encl_frame;
-    VkExecTarget water_class;           // object classes from the current G-buffer
     VkExecTarget aux[2];               // its targets 0 (object classes) and 3 (normal, smoothness) where they are
                                        // RGBA8 of the scene's size, for the reflections; no image: absent
     int pending;                       // the composite into scene ran; the march waits for the next pass
@@ -255,18 +254,14 @@ int vk_contact_enabled(void) {
 }
 
 // Whether the B10G11R11 scene colour images are made with storage usage, fixed at the first call: the contact
-// march and the Vulkan AO modes write them in place, and so do the water, the reflections and the god rays when
-// one of them is on at the start. Those three switch while the game runs; one switched on in play writes a work
+// march and the Vulkan AO modes write them in place, and so do the reflections and the god rays when one of
+// them is on at the start. Those two switch while the game runs; one switched on in play writes a work
 // image and blits it back until a restart gives the scene images storage usage.
 int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
         wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_WATER_REFLECTIONS"), "off") ||
-                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
-                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla") || cfg_bool("TOTK_WATER_PHYSICS");
-                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") || strcmp(cfg_value("TOTK_GLOBAL_ILLUMINATION"), "off") ||
-                 cfg_bool("TOTK_WATER_PHYSICS");
-                 strcmp(cfg_value("TOTK_AMBIENT_PARTICLES"), "off") || cfg_bool("TOTK_WATER_PHYSICS");
+                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off");
         read = vk_ctx() != NULL;
     }
     return wanted;
@@ -466,7 +461,7 @@ void vk_contact_prepare(void) {
 }
 
 // A G-buffer pass: a B10G11R11 scene colour, an R32F linear depth and a D32F depth, all one size, at least 640 wide.
-// The shadow march needs STORAGE usage on the scene colour. Water resolves into separate work images.
+// The shadow march needs STORAGE usage on the scene colour.
 // The reflections (vk_ssr.c) run at the same point and do not need storage.
 static int is_gbuffer(const VkExec *ex, const VkExecTarget **scene, const VkExecTarget **depth) {
     *scene = *depth = NULL;
@@ -482,7 +477,7 @@ static int is_gbuffer(const VkExec *ex, const VkExecTarget **scene, const VkExec
     return *scene && *depth && (*scene)->img && (!C.strength || ((*scene)->img->usage & VK_IMAGE_USAGE_STORAGE_BIT));
 }
 
-// Target i of the G-buffer pass as the water pass reads it: RGBA8 of the pass's size, else none.
+// Target i of the G-buffer pass as the reflections read it: RGBA8 of the pass's size, else none.
 static VkExecTarget aux_target(const VkExec *ex, uint32_t i) {
     const VkExecTarget *t = &ex->color[i];
     if (i < ex->pass_ncolor && t->image && t->img && !t->level && t->format == VK_FORMAT_R8G8B8A8_UNORM &&
@@ -528,17 +523,8 @@ static uint64_t frame_now(void) {
 }
 
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
-    int waves = vk_water_wanted();
     int ssr = vk_ssr_wanted();
-    int fog = vk_fog_wanted();
-    int wet = vk_wet_wanted();
-    int particles = vk_particles_wanted();
-    int clima = vk_clima_wanted();
-    int dof = vk_dof_wanted();
-    int grass_far = vk_grass_far_wanted();
-    int shadow_far = vk_shadow_far_wanted();
-    int far_detail = vk_far_detail_wanted();
-    if (!waves && !ssr && !fog && !wet && !particles && !clima && !dof && !grass_far && !shadow_far && !far_detail && !vk_godrays_wanted() && !vk_gi_wanted() &&
+    if (!ssr && !vk_godrays_wanted() &&
         !vk_reshade_depth_on() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
@@ -560,7 +546,6 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             int same = C.sun.img && C.sun_frame == frame_now() && C.scene.image == scene->image &&
                        C.depth.image == depth->image;
             C.scene = *scene, C.depth = *depth;
-            C.water_class = waves ? aux_target(ex, 0) : (VkExecTarget){0};
             // The reflections' classes and normal are this pass's targets 0 and 3, at the scene's size. They were
             // taken from the half-resolution lighting pass below, whose target 3 is not RGBA8, so the reflections
             // never found a normal and stayed off however they were set.
@@ -583,7 +568,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
             return 0;
         }
-        if ((C.strength || fog || vk_godrays_wanted() || vk_gi_wanted() || wet || particles || clima || shadow_far || far_detail) && is_lighting(ex)) {
+        if ((C.strength || vk_godrays_wanted()) && is_lighting(ex)) {
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
         }
@@ -603,8 +588,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     C.pending = 0;
     // The menu gate: no host effect over the title or a game menu (menu_cursor.c menu_fx_blocked). The fade
     // drops to 0 there and ramps back over about a dozen frames in play, so returning from a menu fades the
-    // effects in instead of popping them; the passes without a strength to scale (water, reflections, fog,
-    // wet surfaces) join at half fade, under the menu's own closing animation.
+    // effects in instead of popping them; the reflections, which have no strength to scale, join at half
+    // fade, under the menu's own closing animation.
     static float fx_fade;
     if (menu_fx_blocked()) {
         fx_fade = 0.0f;
@@ -629,8 +614,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !waves && !ssr && !fog && !wet && !particles &&
-        !clima && !dof && !grass_far && !shadow_far && !far_detail && !vk_godrays_wanted() && !vk_gi_wanted())
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !ssr && !vk_godrays_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -639,7 +623,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     }
     float w = (float)C.scene.width, h = (float)C.scene.height;
     uint64_t fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    *j = (VkExecJob){.znear = znear, .scene = C.scene, .depth = C.depth, .sun = sun, .water_class = C.water_class, .aux = {C.aux[0], C.aux[1]},
+    *j = (VkExecJob){.znear = znear, .scene = C.scene, .depth = C.depth, .sun = sun, .aux = {C.aux[0], C.aux[1]},
                      // The game renders one face per frame but skips some frames (about one in nine in the
                      // Rauru well): a cube from up to 30 frames back serves, or the march flickered on and off.
                      .encl = fr - C.encl_frame <= 30 ? C.encl : (VkExecTarget){0},
@@ -647,16 +631,6 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
                             0, 0, ao_strength * fx_fade, ex->ao.radius}, .fx_fade = fx_fade};
-    if (waves || fog || vk_gi_wanted() || wet || particles || clima || grass_far || shadow_far || far_detail) {
-        // Rows 0..2 are the same rigid view transform vk_fg_camera reads. Snapshot its
-        // inverse here: a replay worker must not reconstruct waves (or fog heights) from a later camera.
-        for (int i = 0; i < 3; i++) {
-            int k = i == 2 ? 1 : i * 2;
-            float *axis = j->water_axes[i];
-            axis[0] = u[k]; axis[1] = u[4 + k]; axis[2] = u[8 + k];
-            axis[3] = -(axis[0] * u[3] + axis[1] * u[7] + axis[2] * u[11]);
-        }
-    }
     return 1;
 }
 
@@ -757,23 +731,12 @@ static void march(VkExec *ex, const VkExecJob *j) {
 }
 
 void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
-    vk_clima_exec(ex, j);   // the weather probe reads the scene before any effect composes over it
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
-    // The menu fade's second half: the passes with no strength to scale join here (see the gate in the plan).
-    if (j->fx_fade >= 0.5f) {
-        vk_shadow_far_exec(ex, j);   // far sun shadow first, so water, reflections and fog compose over it
-        vk_water_exec(ex, j);
+    // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
+    if (j->fx_fade >= 0.5f)
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
-        vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
-        vk_wet_exec(ex, j);   // the wet ground over the reflections, so puddles mirror the composed scene
-        vk_grass_far_exec(ex, j);   // the far-grass carpet beyond the blade rings, over the composed ground
-        vk_far_detail_exec(ex, j);  // far detail last of the ground passes: it restores what the fog washed
-    }
-    vk_gi_exec(ex, j);    // the bounce gathers the lit scene and lands before the shafts
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed
-    vk_particles_exec(ex, j);   // the particles float in the composed air, shafts included
-    vk_dof_exec(ex, j);   // depth of field last: it blurs everything composed before it, particles included
 }
 
 // The sequential replay's hooks; a chunk leaves the marches to the scan.

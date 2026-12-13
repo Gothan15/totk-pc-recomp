@@ -51,7 +51,7 @@ typedef struct VkExecTarget {
     uint8_t scale;                       // VkTexImage.scale
 } VkExecTarget;
 
-// The host effects after the lighting composite (contact shadows, water, reflections, god rays) can write the
+// The host effects after the lighting composite (contact shadows, reflections, god rays) can write the
 // B10G11R11 scene colour in place when its image was made with storage usage (vk_scene_storage_wanted,
 // vk_contact.c: contact shadows, a Vulkan AO mode or one of those effects on at the start). Without it they
 // write a work image and blit it back, which is also what an effect switched on in play does until a restart.
@@ -99,8 +99,6 @@ typedef struct VkExecJob {
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
                                          // (no img: none in this frame)
     VkExecTarget encl;                   // contact: the game's enclosure cube (vk_contact.c is_enclosure; no img: none)
-    VkExecTarget water_class;            // material classes from the same G-buffer pass
-    float water_axes[3][4];              // inverse-view X, Z and Y captured with this scene
     float pc[16];                        // the march's push constants
     float znear;                         // contact: the camera's near plane in metres; the game's linear depth target holds
                                          // (z - znear) / (zfar - znear) with zfar = pc[2] (0: treated as z / zfar)
@@ -382,33 +380,13 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j);
 // vk_contact_exec, at the composite).
 int vk_reshade_depth_on(void);
 void vk_reshade_record(VkExec *ex, const VkExecTarget *depth, float zfar);
-void vk_water_exec(VkExec *ex, const VkExecJob *j);
 // vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
 // projection in pc[0..2]). Nothing when both settings are off.
 void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
 // vk_godrays.c: the light shafts, recorded by vk_contact_exec after the reflections from the same job (scene, depth,
 // the sun target and the projection and light direction in pc[0..6]). Nothing when the setting is off.
 void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
-// vk_fog.c: the volumetric fog, recorded by vk_contact_exec before the shafts from the same job (scene,
-// depth, sun target, enclosure cube, camera axes and the projection and light direction in pc[0..6]).
-void vk_fog_exec(VkExec *ex, const VkExecJob *j);
-void vk_gi_exec(VkExec *ex, const VkExecJob *j);
-// vk_wet.c: wet surfaces and puddles, recorded from vk_contact_exec after the reflections from the same job
-// (scene, depth, aux, sun, encl, water_axes and the projection in pc[0..6]). Nothing when the setting is off.
-void vk_wet_exec(VkExec *ex, const VkExecJob *j);
-void vk_particles_exec(VkExec *ex, const VkExecJob *j);
-void vk_grass_far_exec(VkExec *ex, const VkExecJob *j);   // vk_grass_far.c, after the wet ground
-void vk_shadow_far_exec(VkExec *ex, const VkExecJob *j);  // vk_shadow_far.c, before the fog
-void vk_far_detail_exec(VkExec *ex, const VkExecJob *j);  // vk_far_detail.c, after the fog and the carpet
 void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
-// vk_dof.c: depth of field with bokeh, recorded from vk_contact_exec last of the host effects.
-void vk_dof_exec(VkExec *ex, const VkExecJob *j);
-// vk_clima.c: the shared weather probe, recorded by vk_contact_exec before the effects from the same job
-// (scene, depth, sun, encl, water_axes and the light direction in pc[4..6]). vk_clima_frame reads its
-// knobs at each present; the state itself is vk_clima.h.
-void vk_clima_frame(void);
-int vk_clima_wanted(void);
-void vk_clima_exec(VkExec *ex, const VkExecJob *j);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

@@ -270,12 +270,6 @@
 # null_attach = 0
 
 [display]
-# Simulate local displacement and buoyancy on ordinary water (1.4.3, live).
-# water_physics = 0
-# Physical water surface over the native colour: off, natural (default), realistic or shader (live).
-# water_surface = natural
-# Wet surfaces and puddles in the rain: off, natural (default) or strong (live).
-# wet_surfaces = natural
 # Device profile: auto (the Steam Deck when this is one), desktop or deck. On a Steam Deck the keys this file does not
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.
@@ -364,29 +358,19 @@
 # aniso = game
 # Colour adjustment of the picture, HUD included, before it is scaled to the window: brightness (-30 to 30, added in %),
 # contrast and saturation (70 to 150 and 50 to 200 %), gamma (0.8 to 1.2, below 1 brightens dark tones). At 0, 100,
-# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom), which sets the four.
+# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom, naturalfrio):
+# the first four set the values, naturalfrio runs its own colour chain around them.
 # Changes while the game runs take effect at once.
 # color_preset = default
 # color_brightness = 0
 # color_contrast = 100
 # color_saturation = 100
 # color_gamma = 1
-# Grade sliders on top of the profile, all live and all defaulting to the picture unchanged: CAS sharpening
-# (0 to 100 %), exposure (-200 to 200 hundredths of a stop), highlights and shadows (-100 to 100), hue
-# (-30 to 30 degrees). Auto exposure steers exposure from a GPU histogram; speed 1 to 100, compensation
-# -100 to 100 hundredths of a stop. Three grade slots hold a saved grade each (written by the menu).
-# color_cas = 0
-# color_exposure = 0
-# color_highlights = 0
-# color_shadows = 0
-# color_hue = 0
+# Auto exposure steers the picture's exposure from a GPU histogram: speed 1 to 100, compensation
+# -100 to 100 hundredths of a stop. All live, off by default.
 # color_auto_exposure = 0
 # color_auto_exposure_speed = 50
 # color_auto_exposure_comp = 0
-# color_grade_slot = 1
-# color_grade_slot1 = 
-# color_grade_slot2 = 
-# color_grade_slot3 = 
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
@@ -402,32 +386,9 @@
 # shadow_range = 100
 # Size of the near grass map around the camera, in percent of the game's (it covers 62.5 m), 50 to 400. Higher keeps
 # the map's detail further out; its textures grow with it, so its detail per metre stays the game's, and the grass
-# heap grows by about 9 MiB times (percent / 100)^2 - 1. Lower draws a smaller map. How far the blades themselves
-# reach is grass_blade_range below. Read at start.
+# heap grows by about 9 MiB times (percent / 100)^2 - 1. Lower draws a smaller map. The blades' own reach
+# follows the map (on 1.4.3 at its square root: 400 gives blades at 200, about 125 m). Read at start.
 # grass_range = 100
-# How far the grass blades themselves reach, linearly, in percent of the game's (about 62.5 m): 200 is about 125 m,
-# 300 about 188 m, 50 to 400. auto (the default) keeps the reach grass_range alone used to give: on game version
-# 1.4.3 blades reach sqrt(grass_range / 100) times as far (grass_range = 400 gives blades at 200, about 125 m), and
-# on 1.1.0 the map's own percentage. Higher draws more blades and far grass, which costs CPU and GPU time, and the
-# game's LOD clamp (view factor at least 0.2454) can cap the furthest values; the log gives the applied factor and
-# the first observed view factor. On 1.2.1 there is no blade-distance site, so only the map moves. Read at start.
-# grass_blade_range = auto
-# Far-grass carpet beyond the blades, in the manner of Voxy's distance levels: off, carpet (the
-# default) or deep. The carpet is chained to the blade reach: it fades in across the ground where the
-# real blades thin out and is at full strength where they end, then holds to the horizon, so grassland
-# reads continuous instead of ending in a ring; deep holds it further. One full-screen pass, an
-# estimated 0.1-0.3 ms of GPU. Applies at once.
-# grass_far = carpet
-# Far sun shadows without stretching the game's cascades: off, soft (the default) or strong. A
-# half-resolution march toward the sun over the depth on screen joins where the game's shadow turns
-# coarse, only where it says sunlit; casters off screen cast nothing. An estimated 0.2-0.5 ms of GPU,
-# where raising shadow_range costs drawn frames. Applies at once.
-# shadow_far = soft
-# Far detail: off, soft (the default) or strong. Past the near ground, local contrast and colour the
-# haze washes away are restored, hollows and ridges get their modelling back, and slopes are re-lit
-# against the sun from the depth itself. It composes after the fog, so it holds with any fog level,
-# and it cannot invent geometry the game culled. An estimated 0.3-0.6 ms of GPU. Applies at once.
-# far_detail = soft
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
 # load radius at least 20 m beyond display and capped at 1050 m. To avoid Panic Blood Moons with high grass range
@@ -469,46 +430,11 @@
 # by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
 # fog is untouched. Changes while the game runs take effect at once.
 # god_rays = off
-# Volumetric fog of our own replacing the game's: vanilla (the native fog), light or strong. The native
-# distance fog, height fog and volume mask are turned off in the open-world palettes and our fog takes
-# their place, pooling in low ground, drifting, tinted by the sky, lit toward the sun and covering the
-# horizon. Caves keep their authored fog. Read at start, because the palettes load once.
-# vol_fog = vanilla
-# Approximate global illumination from a probe grid around the camera (experimental): off, light or strong.
-# Colour bounce gathered from the lit scene, added more in shade than in direct sun. Not ray tracing; only
-# what the camera has seen can bounce. Changes while the game runs take effect at once.
-# global_illumination = off
-# Ambient particles around the camera: fireflies at night, butterflies and drifting leaves by day, hidden
-# behind geometry and faded under rock. off, light (the default) or strong; ambient_density 0-200 thins or
-# thickens the field. ambient_weather adds reinforced rain, snow or ash and embers to the same field: auto
-# (the default) only adds snow high up, rain and ash are your word, off keeps the field to the day and night
-# kinds. Changes while the game runs take effect at once.
-# ambient_particles = light
-# ambient_density = 100
-# ambient_weather = auto
-# Depth of field with bokeh standing in for the game's own: game (the default) applies it only where
-# the game itself blurs (dialogue, the Purah Pad camera, cutscenes) and normal play stays sharp; photo
-# forces it in play, focusing by dof_focus_mode (auto: centre of the picture, gliding; manual:
-# dof_focus metres). dof_strength is the aperture in percent, dof_shape the bokeh shape (circle or
-# hexagon), dof_foreground and dof_background the near and far blur in percent. The HUD stays sharp.
-# Changes while the game runs take effect at once.
-# dof = game
-# dof_focus_mode = auto
-# dof_focus = 8
-# dof_strength = 100
-# dof_shape = circle
-# dof_foreground = 100
-# dof_background = 100
-# dof_anamorph = 100
-# dof_highlight = 100
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated
 # shaders (translator patches 0010 and 0017), so the shader cache is rebuilt once after an update. Read at start.
 # pcss = 0
-# Clearer air: off (the game's own fog and bloom), subtle (1.75x fog distance), balanced (2.4x) or crystal (5x).
-# Fog fades further away, the volumetric haze thins and bloom softens; caves get gentler values. Read at start.
-# clarity = off
 # Darker nights: off, light (0.7x) or strong (0.45x) brightness in the open world's night palettes: their light,
 # fog and cloud colours and intensities, as palette mods write them. Scripted palettes (cutscenes and events) keep
 # their authored look. Read at start.
@@ -569,9 +495,15 @@
 # Anti-Lag 2 (VK_AMD_anti_lag: Mesa RADV, AMD's Windows driver) on a GPU without Reflex. On a GPU with neither the
 # setting does nothing. Frames are held to the frame limit the pacer uses. Read at start.
 # reflex = off
-# Anti-aliasing after the post effects: off, fxaa (the game's own FXAA) or smaa (SMAA 1x in its place, sharper on fine
-# detail). With an upscaler on, the game's FXAA stands. Changes while the game runs take effect at once.
+# Anti-aliasing after the post effects: off, fxaa (the game's own FXAA), smaa (SMAA 1x in its place, sharper on fine
+# detail) or smaa_t2x (SMAA with an alternating sub-pixel jitter and a temporal resolve against the previous frame:
+# smoother edges and less shimmer in a still or slowly moving view; no motion vectors, so fast motion is clamped
+# rather than followed). With an upscaler on, the game's FXAA stands; with frame generation, smaa_t2x runs as smaa.
+# Changes while the game runs take effect at once.
 # fxaa = fxaa
+# 1: the AA debug split view, with fxaa = smaa or smaa_t2x: the left half of the picture without anti-aliasing, the
+# right half with it, the pixels it changed tinted magenta. Changes while the game runs take effect at once.
+# aa_debug = 0
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your
