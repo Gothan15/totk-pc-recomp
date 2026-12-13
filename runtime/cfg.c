@@ -36,14 +36,12 @@ static int save_ok = 1;                         // the last cfg_save_to wrote (o
 // strcmp order ('_' sorts after letters and digits), so changes that add different keys do not touch the same line;
 // tests/settings_doc_check.py checks the order too.
 static const char *const known[] = {
+    "AA_DEBUG",
     "AB",
     "ABILITY_GUARD",
     "AB_ORDER",
     "ADDR_REPORT",
     "AI_TURN_FIX",
-    "AMBIENT_DENSITY",
-    "AMBIENT_PARTICLES",
-    "AMBIENT_WEATHER",
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
@@ -104,26 +102,16 @@ static const char *const known[] = {
     "CACHE_GC",
     "CACHE_GC_SESSIONS",
     "CHUNK_LEAN",
-    "CLARITY",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
     "COLOR_AUTO_EXPOSURE",
     "COLOR_AUTO_EXPOSURE_COMP",
     "COLOR_AUTO_EXPOSURE_SPEED",
     "COLOR_BRIGHTNESS",
-    "COLOR_CAS",
     "COLOR_CONTRAST",
-    "COLOR_EXPOSURE",
     "COLOR_GAMMA",
-    "COLOR_GRADE_SLOT",
-    "COLOR_GRADE_SLOT1",
-    "COLOR_GRADE_SLOT2",
-    "COLOR_GRADE_SLOT3",
-    "COLOR_HIGHLIGHTS",
-    "COLOR_HUE",
     "COLOR_PRESET",
     "COLOR_SATURATION",
-    "COLOR_SHADOWS",
     "CONSOLE",
     "CONTACT_DEBUG",
     "CONTACT_SHADOWS",
@@ -154,15 +142,6 @@ static const char *const known[] = {
     "DLSS_FIXED_EXPOSURE",
     "DLSS_PRESET",
     "DLSS_REACTIVE",
-    "DOF",
-    "DOF_ANAMORPH",
-    "DOF_BACKGROUND",
-    "DOF_FOCUS",
-    "DOF_FOCUS_MODE",
-    "DOF_FOREGROUND",
-    "DOF_HIGHLIGHT",
-    "DOF_SHAPE",
-    "DOF_STRENGTH",
     "DRAWCUT",
     "DRAWPLAN_CHECK",
     "DRAW_DISTANCE",
@@ -175,7 +154,6 @@ static const char *const known[] = {
     "DYN_DELTA",
     "EXEFS",
     "EXIT_BUTTONS",
-    "FAR_DETAIL",
     "FEEDBACK",
     "FG_CACHE",
     "FG_DEBUG",
@@ -229,15 +207,12 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
-    "GLOBAL_ILLUMINATION",
     "GOD_RAYS",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
     "GPU_INDEX",
     "GPU_NAME",
-    "GRASS_BLADE_RANGE",
-    "GRASS_FAR",
     "GRASS_RANGE",
     "GYRO_AUTO_BIAS",
     "GYRO_BIAS_PAD",
@@ -419,7 +394,6 @@ static const char *const known[] = {
     "SHADOW",
     "SHADOW_CENSUS",
     "SHADOW_DEFER",
-    "SHADOW_FAR",
     "SHADOW_RANGE",
     "SHADOW_RES",
     "SHADOW_SCALE",
@@ -441,6 +415,7 @@ static const char *const known[] = {
     "SPLIT_ALT_US",
     "SPLIT_DRAWS",
     "SPLIT_US",
+    "SSR_DEBUG",
     "STICK_DEADZONE",
     "STICK_SENS",
     "SURFACE_REFLECTIONS",
@@ -487,22 +462,18 @@ static const char *const known[] = {
     "VOLUME_MUSIC",
     "VOLUME_SFX",
     "VOLUME_VOICE",
-    "VOL_FOG",
     "VRAM_HEADROOM",
     "VRAM_LIMIT_FRAMES",
     "VRAM_LIMIT_MIB",
     "VS_OUTS",
     "WALK_KEY",
     "WALK_SCALE",
-    "WATER_PHYSICS",
     "WATER_REFLECTIONS",
-    "WATER_SURFACE",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FAST",
     "WB_FENCE_LIMIT",
     "WB_MERGE",
-    "WET_SURFACES",
     "WINDOW_MODE",
     "WINDOW_SIZE",
     "XLATE",
@@ -558,18 +529,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"COLOR_CONTRAST", "display"},
     {"COLOR_SATURATION", "display"},
     {"COLOR_GAMMA", "display"},
-    {"COLOR_CAS", "display"},
-    {"COLOR_EXPOSURE", "display"},
-    {"COLOR_HIGHLIGHTS", "display"},
-    {"COLOR_SHADOWS", "display"},
-    {"COLOR_HUE", "display"},
     {"COLOR_AUTO_EXPOSURE", "display"},
     {"COLOR_AUTO_EXPOSURE_SPEED", "display"},
     {"COLOR_AUTO_EXPOSURE_COMP", "display"},
-    {"COLOR_GRADE_SLOT", "display"},
-    {"COLOR_GRADE_SLOT1", "display"},
-    {"COLOR_GRADE_SLOT2", "display"},
-    {"COLOR_GRADE_SLOT3", "display"},
     {"HDR", "display"},
     {"HDR_PEAK_NITS", "display"},
     {"HDR_GAME_NITS", "display"},
@@ -586,6 +548,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"DLAA_EFFECTS_AFTER", "display"},
     {"REFLEX", "display"},
     {"FXAA", "display"},
+    {"AA_DEBUG", "display"},
     {"DEVICE_PROFILE", "display"},
     {"ASSUME_FOCUS", "display"},
     {"DISCORD_RPC", "discord"},
@@ -598,34 +561,13 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
-    {"SHADOW_FAR", "display"},
     {"GRASS_RANGE", "display"},
-    {"GRASS_BLADE_RANGE", "display"},
-    {"GRASS_FAR", "display"},
-    {"FAR_DETAIL", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
-    {"WATER_PHYSICS", "display"},
     {"WATER_REFLECTIONS", "display"},
-    {"WATER_SURFACE", "display"},
-    {"GLOBAL_ILLUMINATION", "display"},
-    {"WET_SURFACES", "display"},
     {"GOD_RAYS", "display"},
-    {"VOL_FOG", "display"},
-    {"AMBIENT_PARTICLES", "display"},
-    {"AMBIENT_DENSITY", "display"},
-    {"AMBIENT_WEATHER", "display"},
-    {"DOF", "display"},
-    {"DOF_FOCUS", "display"},
-    {"DOF_STRENGTH", "display"},
-    {"DOF_SHAPE", "display"},
-    {"DOF_FOREGROUND", "display"},
-    {"DOF_BACKGROUND", "display"},
-    {"DOF_ANAMORPH", "display"},
-    {"DOF_HIGHLIGHT", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
-    {"CLARITY", "display"},
     {"DARK_NIGHTS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
@@ -837,7 +779,8 @@ static const CfgMeta metas[] = {
     {"DLAA_EFFECTS_AFTER", "0", "0|1", LIVE},
     {"DLSS_CHAR_MASK", "65", "0|35|65|100", LIVE},
     {"REFLEX", "off", "off|auto|on|boost", RESTART},
-    {"FXAA", "fxaa", "off|fxaa|smaa", LIVE},
+    {"FXAA", "fxaa", "off|fxaa|smaa|smaa_t2x", LIVE},
+    {"AA_DEBUG", "0", "0|1", LIVE},   // vk_smaa.c: the AA debug split view (SMAA modes)
     {"LOD_STEADY", "0", "0|1", RESTART},   // sets steady
     {"ASPECT", "fit", "fit|stretch", LIVE},
     {"MOVIE_ASPECT", "keep", "keep|stretch", LIVE},
@@ -845,24 +788,15 @@ static const CfgMeta metas[] = {
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
-    {"COLOR_PRESET", "default", "default|vivid|clarity|custom|awakened|naturalfrio", LIVE},
+    {"COLOR_PRESET", "default", "default|vivid|clarity|custom|naturalfrio", LIVE},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},
     {"COLOR_CONTRAST", "100", "70..150", LIVE},
     {"COLOR_SATURATION", "100", "50..200", LIVE},
     {"COLOR_GAMMA", "1", "0.8..1.2", LIVE},
-    // grade sliders, CAS sharpening and histogram auto exposure (vk_color.c); all default to the picture unchanged
-    {"COLOR_CAS", "0", "0..100", LIVE},
-    {"COLOR_EXPOSURE", "0", "-200..200", LIVE},          // hundredths of a stop
-    {"COLOR_HIGHLIGHTS", "0", "-100..100", LIVE},
-    {"COLOR_SHADOWS", "0", "-100..100", LIVE},
-    {"COLOR_HUE", "0", "-30..30", LIVE},                 // degrees
+    // histogram auto exposure (vk_color.c); off by default, the picture unchanged
     {"COLOR_AUTO_EXPOSURE", "0", "0|1", LIVE},
     {"COLOR_AUTO_EXPOSURE_SPEED", "50", "1..100", LIVE},
     {"COLOR_AUTO_EXPOSURE_COMP", "0", "-100..100", LIVE}, // hundredths of a stop
-    {"COLOR_GRADE_SLOT", "1", "1|2|3", LIVE},
-    {"COLOR_GRADE_SLOT1", "", NULL, LIVE},               // saved grade, comma list written by the menu
-    {"COLOR_GRADE_SLOT2", "", NULL, LIVE},
-    {"COLOR_GRADE_SLOT3", "", NULL, LIVE},
     // HDR output (vk_hdr.c): on at start (the tonemap shader is swapped as shaders load); the nits apply at once
     {"HDR", "0", "0|1", RESTART},
     {"HDR_PEAK_NITS", "1000", "400..10000", LIVE},
@@ -874,42 +808,17 @@ static const CfgMeta metas[] = {
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
     {"GRASS_RANGE", "100", "50..400", RESTART},
-    {"GRASS_BLADE_RANGE", "auto", "auto|50|100|150|200|300|400", RESTART},
-    {"GRASS_FAR", "carpet", "off|carpet|deep", LIVE},   // vk_grass_far.c: far-grass carpet chained to the blade reach
-    {"SHADOW_FAR", "soft", "off|soft|strong", LIVE},   // vk_shadow_far.c: screen-space far sun shadows
-    {"FAR_DETAIL", "soft", "off|soft|strong", LIVE},   // vk_far_detail.c: far-field contrast, cavity and relief
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
-    {"GLOBAL_ILLUMINATION", "off", "off|light|strong", LIVE},   // vk_gi.c, experimental probe-grid GI
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
-    {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
-    {"AMBIENT_PARTICLES", "light", "off|light|strong", LIVE},   // vk_particles.c
-    {"AMBIENT_DENSITY", "100", "0..200", LIVE},
-    {"AMBIENT_WEATHER", "auto", "auto|rain|snow|ash|off", LIVE},
-    // depth of field with bokeh (vk_dof.c): by default it only stands in where the game itself
-    // blurs (dialogue, the Purah camera, a cutscene); photo forces it in play. auto/manual are
-    // the old photo spellings, kept so an ini from before still loads as photo.
-    {"DOF", "game", "off|game|photo|auto|manual", LIVE},
-    {"DOF_FOCUS_MODE", "auto", "auto|manual", LIVE},   // photo focus: centre autofocus or DOF_FOCUS
-    {"DOF_FOCUS", "8", "1..100", LIVE},              // metres, manual focus
-    {"DOF_STRENGTH", "100", "0..300", LIVE},         // aperture, percent
-    {"DOF_SHAPE", "circle", "circle|hexagon", LIVE},
-    {"DOF_FOREGROUND", "100", "0..300", LIVE},       // near blur, percent
-    {"DOF_BACKGROUND", "100", "0..300", LIVE},       // far blur, percent
-    {"DOF_ANAMORPH", "100", "50..200", LIVE},        // bokeh squeeze, percent (100 round, lower anamorphic)
-    {"DOF_HIGHLIGHT", "100", "0..300", LIVE},        // highlight boost in the bokeh, percent
     {"SURFACE_REFLECTIONS", "sharp", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
-    {"CLARITY", "off", "off|subtle|balanced|crystal", RESTART},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
-    {"WATER_PHYSICS", "0", "0|1", LIVE},
-    {"WATER_SURFACE", "realistic", "off|natural|realistic", LIVE},   // vk_water.c; the shader level is TOTK_WATER_SHADER=1 only
-    {"WET_SURFACES", "natural", "off|natural|strong", LIVE},   // vk_wet.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE},

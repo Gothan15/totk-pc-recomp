@@ -1432,19 +1432,9 @@ void gfx_window_release_vk(void) {
         vk_color_release();
         vk_hdr_release();
         vk_reshade_release();
-        vk_water_release();
         vk_contact_release();
         vk_ssr_release();
         vk_godrays_release();
-        vk_fog_release();
-        vk_gi_release();
-        vk_wet_release();
-        vk_grass_far_release();
-        vk_shadow_far_release();
-        vk_far_detail_release();
-        vk_particles_release();
-        vk_dof_release();
-        vk_clima_release();
         vk_fx_times_release();   // the device is idle above: its last summary, then the query pool goes
         if (g_reflex_sem) {
             vkDestroySemaphore(c->device, g_reflex_sem, NULL);

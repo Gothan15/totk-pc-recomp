@@ -24,7 +24,7 @@ static uint32_t f32_bits(float f) {
     return bits;
 }
 
-// A BYML v7 table shaped like a night palette: a background colour with its intensity, a cloud block with a
+// A BYML table shaped like a night palette: a background colour with its intensity, a cloud block with a
 // colour and an intensity, and a fog distance that is no brightness. Returns its size.
 static size_t build_table(uint8_t *p) {
     static const char *const keys[] = {"BgDifColor", "R", "G", "B", "A", "BgDifIntensity",
@@ -70,7 +70,7 @@ static size_t build_table(uint8_t *p) {
 
 static float field(uint8_t *p, size_t n, const char *path) {
     float v = -1.0f;
-    clarity_get_f32(p, n, path, &v);
+    dark_nights_get_f32(p, n, path, &v);
     return v;
 }
 
@@ -92,7 +92,20 @@ int probe_dark_nights(void) {
     n = build_table(p);
     CHECK(dark_nights_patch_table(p, n, 1) == 8, "night table, light: eight values");
     CHECK(NEAR(field(p, n, "/BgDifColor/R"), 0.28f), "background red 0.7x");
-    // Off writes nothing, and what is not a BYML v7 table is refused.
+    // The pack's ground night palettes are BYML v2, not v7: the same table at version 2 patches the same.
+    n = build_table(p);
+    p[2] = 2;
+    CHECK(dark_nights_patch_table(p, n, 2) == 8, "night table v2: eight values");
+    CHECK(NEAR(field(p, n, "/BgDifColor/R"), 0.18f), "v2 background red 0.45x");
+    // A subtree the walk cannot read is skipped, not fatal: point Cloud0 at bytes that are no dict and the
+    // background colour and its intensity still darken (the cloud's four values are the ones lost).
+    n = build_table(p);
+    uint32_t root;
+    memcpy(&root, p + 12, 4);
+    uint32_t nowhere = 8;   // inside the header: no dict node there
+    memcpy(p + root + 4 + 16 + 4, &nowhere, 4);   // root's third entry is Cloud0
+    CHECK(dark_nights_patch_table(p, n, 2) == 4, "broken subtree skipped, rest patched");
+    // Off writes nothing, and what is not a BYML table is refused.
     n = build_table(p);
     CHECK(dark_nights_patch_table(p, n, 0) == 0, "off writes nothing");
     p[0] = 'X';

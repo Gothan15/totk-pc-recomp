@@ -2,7 +2,7 @@
 //
 // Every other grass site multiplies the factor it loads by page +168 in place. This one, main+0xe77284
 // (ldr s3, [x9, #0x4c]), is a host call instead, so the first factor the game actually uses can be logged once:
-// grass_blade_range is linear, but the game clamps view factor times page factor to at least 0.2454, and the view
+// the blade reach follows grass_range, but the game clamps view factor times page factor to at least 0.2454, and the view
 // factor at 16:9 was unmeasured (about 0.6 at 21:9), so the log says where the clamp starts eating the requested
 // reach. The callback performs the displaced load and the same multiplication, and writes no register but s3; the
 // enclosing function saves x30 in its prologue, so the bl's link write is harmless. It runs once per far ring per

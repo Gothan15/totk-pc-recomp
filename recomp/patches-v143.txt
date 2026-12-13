@@ -1194,9 +1194,8 @@ site grass  main 2063460 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr
 # (main+0x1f08c58 and main+0xe797xx; the vertex shader fades by clamp(x - y/d)) all divide their distances by the
 # view's LOD factor f = [view+0x4c], clamped to at least 0.2454. Each site multiplies f by page +168 where the grass
 # code loads it (push x10 or x11 and q16; the original ldr; ldr s16, [page+168]; fmul; pop), so every grass distance
-# grows by 1 / [page+168]. runtime/resolution.c res_grass_range writes 100 / grass_blade_range there, linearly:
-# blades 200 % reach twice as far (about 125 m), 400 % four times before the clamp. grass_blade_range=auto instead
-# derives the old sqrt(grass_range / 100) reach, so an untouched configuration behaves as before. At 21:9 f is about
+# grows by 1 / [page+168]. runtime/resolution.c res_grass_range writes 100 / blade there, the blade percentage
+# grass_range gives (sqrt(grass_range / 100) times: map 400 % is blades 200 %, about 125 m). At 21:9 f is about
 # 0.6, so a page factor of 0.5 stays above the clamp; the far ring builder's load below is a host call
 # (runtime/grass_lod.c, page +0xf40) that performs the same load and multiplication and logs the first observed f,
 # to measure the 16:9 ceiling. Its enclosing function saves x30 in its prologue.
@@ -1227,10 +1226,8 @@ site grass  main 1f08cb0 bd404d05 f81f0fea 3c9f0ff0 bd404d05 @page:x10 bd40a950 
 # ring's fade values from a table at main+0x3a20b70 (0x40 per ring, x22 the ring): fade-in at +0x2c, fade-out at
 # +0x34 (ring 0: 30.8 and 50.8, ring 1: 96 and 120); the uniform's distances grow as these shrink. The site multiplies
 # the fade-out pair by the float at page +172 + 4 * ring; res_grass_range puts the ring 0 extra factor there and 1
-# for the rest. In auto the extra factor is the old sqrt(100 / grass_range), so ring 0 still moves out linearly
-# with the map (4x at map 400 %), inside the far grass map. A manual blade range takes
-# sqrt(100 / max(map, blades)), capped so the fade-out multiplier never passes 4x: past the map the fade-out grows
-# as (blades / 100)^1.5 against the fade-in's linear move, widening the band. The fade-in pair at +0x2c is not
+# for the rest. The extra factor is sqrt(100 / grass_range), so ring 0 moves out linearly
+# with the map (4x at map 400 %), inside the far grass map. The fade-in pair at +0x2c is not
 # separately patched: moving it earlier would start ring 0 under the blades sooner and cost far grass there, so the
 # widening is taken at the fade-out end and no gap opens between the blades and ring 0. Ring 1 keeps its extra
 # factor at 1; moving it linearly is a later step.
@@ -1436,15 +1433,3 @@ site sprintcost main 23f62f0 52a872c8 52800008
 site sprintcost main 23f6350 1e269000 1e2703e0
 site sprintcost main 23f6374 52a84908 52800008
 site sprintcost main cdc858 943bd212 d503201f
-
-# Report contacts in ordinary water, using the native swim plane for the character controller.
-set waterphysics TOTK_WATER_PHYSICS 0
-site waterphysics main 8de400 b9409b08 b9409b08 @call:main+3adfc20 d503201f   # capture the source of the selected fluid contact
-site waterphysics main 29ab2cc b9408aa1 b9408aa1 @call:main+3adfc40 d503201f   # report the displaced volume computed by that clip
-site waterphysics main 298feac 295322e9 295322e9 @call:main+3adfc50 d503201f   # sample the character controller from its copied water contact
-site waterphysics main 8dde78 b9009ae8 b9009ae8 @call:main+3adfc60 d503201f   # bind a character-only contact to its real water body
-site waterphysics main 8ddfa4 b9009ae8 b9009ae8 @call:main+3adfc60 d503201f   # bind a character-only contact to its real water body
-site waterphysics main 29bb490 bd010a71 bd010a71 @call:main+3adfc70 d503201f   # share native local shape bounds for rotating and translating bodies
-site waterphysics main 8ddd0c b90099a8 b90099a8 @call:main+3adfc80 d503201f   # world contact before a short-lived collider or projectile can disappear
-site waterphysics main 1d286a0 9a8e01e3 9a8e01e3 @call:main+3adfb60 d503201f   # ordinary-water contact from the shared arrow collision list
-site waterphysics main 1d295b0 b950bbe8 b950bbe8 @call:main+3adfb70 d503201f   # ordinary-water hit from the projectile sweep even when its body does not float
