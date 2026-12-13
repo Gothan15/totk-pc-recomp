@@ -396,6 +396,11 @@ static const char *const known[] = {
     "SHADOW",
     "SHADOW_CENSUS",
     "SHADOW_DEFER",
+    "SHADOW_FAR",
+    "SHADOW_FAR_BIAS",
+    "SHADOW_FAR_DEBUG",
+    "SHADOW_FAR_PATCH",
+    "SHADOW_FAR_STRENGTH",
     "SHADOW_RANGE",
     "SHADOW_RES",
     "SHADOW_SCALE",
@@ -565,6 +570,11 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
+    {"SHADOW_FAR", "display"},
+    {"SHADOW_FAR_BIAS", "diagnostics"},
+    {"SHADOW_FAR_DEBUG", "diagnostics"},
+    {"SHADOW_FAR_PATCH", "diagnostics"},
+    {"SHADOW_FAR_STRENGTH", "diagnostics"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
@@ -813,6 +823,11 @@ static const CfgMeta metas[] = {
     {"SHADOW_RES", "game", "game|256|512|768|1024|1536|2048", RESTART},
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
+    {"SHADOW_FAR", "off", "off|own|own_plus", LIVE},   // vk_shadow_own.c: own far shadow map past the game's cascades
+    {"SHADOW_FAR_BIAS", "100", "0..400", LIVE},   // vk_shadow_own.c: normal bias, percent of a map texel
+    {"SHADOW_FAR_DEBUG", "0", "0|1|2|3", LIVE},   // vk_shadow_own.c: 1 factor, 2 the maps, 3 coverage
+    {"SHADOW_FAR_PATCH", "", NULL, LIVE},   // vk_shadow_own.c: v<slot>:<offset>[:48|64][:t]; empty: no map recorded
+    {"SHADOW_FAR_STRENGTH", "70", "0..100", LIVE},   // vk_shadow_own.c: composite darkening at full shadow
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp

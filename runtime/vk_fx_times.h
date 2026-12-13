@@ -1,4 +1,5 @@
-// GPU timestamps for the host effects (TOTK_FX_TIMES=1, default off): contact shadows/AO, SSR, god rays,
+// GPU timestamps for the host effects (TOTK_FX_TIMES=1, default off): contact shadows/AO, the own far
+// shadows (vk_shadow_far.c), SSR, god rays,
 // SMAA, the AA temporal resolve/debug split (vk_smaa.c) and the present colour pass (the game's picture and
 // frame generation's generated picture separately).
 // A begin/end pair brackets the commands an effect records; the results are read back later, without waiting,
@@ -10,6 +11,7 @@
 
 enum {
     VK_FX_CONTACT,
+    VK_FX_SHADOW_FAR,   // the own far shadow map and its composite (vk_shadow_far.c)
     VK_FX_SSR,
     VK_FX_GODRAYS,
     VK_FX_SMAA,
