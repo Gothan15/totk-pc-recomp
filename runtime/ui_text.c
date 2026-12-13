@@ -42,62 +42,6 @@ typedef struct { const char *lang; const char *const *text; } Row;
 static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Sprint without stamina cost",
     [UI_MENU_FREE_SPRINT_DESC] = "Sprinting and dash jumps use no stamina. Climbing, swimming and gliding keep their normal costs.\nPerformance: no impact.",
-    [UI_MENU_WATER_PHYSICS] = "Interactive water",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Characters, objects and projectiles make waves on ordinary water. The waves displace the surface and change the buoyancy of floating objects. Experimental on 1.4.3.\nStability: experimental on 1.4.3.\nPerformance: the water pass measured about 0.49 ms of GPU time per frame.",
-    [UI_MENU_WATER_SURFACE] = "Water surface",
-    [UI_MENU_WATER_SURFACE_DESC] = "A physical water surface over the native colour: detail waves, Fresnel sky reflection, refraction, sun glitter and shore foam. Realistic (the default) adds detail and stronger glitter, Natural keeps it restrained. Off restores the native look. The interactive-water waves feed into it.\nPerformance: adds GPU cost on water scenes; Realistic costs more than Natural, Off is free.",
-    [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
-    [UI_MENU_WATER_SURFACE_REALISTIC] = "Realistic",
-    [UI_MENU_WATER_SURFACE_SHADER] = "Shader",
-    [UI_MENU_WET_SURFACES] = "Wet surfaces",
-    [UI_MENU_WET_SURFACES_DESC] = "Rain-soaked ground: upward faces darken and take a sky sheen, droplets bead on rock and stone, and flat patches become puddles with a rippled reflection. The rain is inferred from the grey sky and the sun's dimming, surfaces soak over about twenty seconds and dry over about a minute, and caves and interiors stay dry. Strong deepens the darkening, the sheen and the puddles.\nPerformance: about 0.3-0.8 ms of GPU while it rains, less when dry; Off is free.",
-    [UI_MENU_WET_SURFACES_NATURAL] = "Natural",
-    [UI_MENU_WET_SURFACES_STRONG] = "Strong",
-    [UI_MENU_SHADOW_FAR] = "Far shadows",
-    [UI_MENU_SHADOW_FAR_DESC] = "Sun shadows far away without stretching the game's cascades: a half-resolution march toward the sun over the depth already on screen, joining where the game's own shadow turns coarse and only where it says sunlit, so trees and rocks shade the ground hundreds of metres out. Casters off screen cast nothing until they enter the frame. Soft is the gentle level, Strong the fuller one. Applies at once.\nPerformance: an estimated 0.2-0.5 ms of GPU at half resolution; far cheaper than raising the cascade range, which costs drawn frames.",
-    [UI_MENU_SHADOW_FAR_SOFT] = "Soft",
-    [UI_MENU_SHADOW_FAR_STRONG] = "Strong",
-    [UI_MENU_GRASS_FAR] = "Far grass",
-    [UI_MENU_GRASS_FAR_DESC] = "Grass past the blades, chained to them: where the real blades thin out and end, a procedural tuft carpet over the green ground fades in across the same ground and holds to the horizon, so grassland reads continuous instead of stopping in a ring. Deep holds the carpet further. It shades the ground the picture already paints green; it cannot raise silhouettes against the sky. Applies at once.\nPerformance: an estimated 0.1-0.3 ms of GPU at full resolution; Off is free.",
-    [UI_MENU_GRASS_FAR_CARPET] = "Carpet",
-    [UI_MENU_GRASS_FAR_DEEP] = "Deep",
-    [UI_MENU_FAR_DETAIL] = "Far detail",
-    [UI_MENU_FAR_DETAIL_DESC] = "The far field kept readable, chained where the game's own detail gives out: past the near ground, local contrast and colour the haze washes away are restored, hollows and ridges get their modelling back, and slopes are re-lit against the sun from the depth itself, the way a PC terrain detail normal would. It composes after the fog, so it holds with any fog level. It cannot invent geometry the game culled. Soft is the gentle level, Strong the fuller one. Applies at once.\nPerformance: an estimated 0.3-0.6 ms of GPU at full resolution; Off is free.",
-    [UI_MENU_AMBIENT_GROUP] = "Ambience",
-    [UI_MENU_AMBIENT_PARTICLES] = "Ambient particles",
-    [UI_MENU_AMBIENT_PARTICLES_DESC] = "Life in the air around you: fireflies at night, butterflies and drifting leaves by day, hidden behind walls and ground and faded under rock overhead. The kind follows the sun, so dawn and dusk hand over on their own. Light is a sparse field, Strong a fuller one. Applies at once.\nPerformance: an estimated 0.1-0.4 ms of GPU at half resolution; cheap.",
-    [UI_MENU_AMBIENT_WEATHER] = "Weather particles",
-    [UI_MENU_AMBIENT_WEATHER_DESC] = "Reinforced weather in the same field: rain streaks, falling snow, or ash and embers rising. The game gives no weather signal to read, so Rain and Ash are your word; Auto adds snow only high up, where the cold is, and Off keeps the field to fireflies, butterflies and leaves. Applies at once.\nPerformance: included in the ambient particles' cost; no extra pass.",
-    [UI_MENU_AMBIENT_WEATHER_AUTO] = "Auto",
-    [UI_MENU_AMBIENT_WEATHER_RAIN] = "Rain",
-    [UI_MENU_AMBIENT_WEATHER_SNOW] = "Snow",
-    [UI_MENU_AMBIENT_WEATHER_ASH] = "Ash",
-    [UI_MENU_AMBIENT_DENSITY] = "Particle density",
-    [UI_MENU_AMBIENT_DENSITY_DESC] = "How much of the field is kept, from none to double strength. The thinning is stable, so particles do not pop as it moves. Applies at once.\nPerformance: scales the ambient particles' cost with the amount kept.",
-    [UI_MENU_DOF] = "Depth of field",
-    [UI_MENU_DOF_DESC] = "A lens blur with bokeh standing in for the game's own: Like the game applies it only where the game itself blurs (dialogue, the Purah Pad camera, cutscenes) and normal play stays sharp; Photo forces it in play for captures. Focus follows the centre of the picture. The HUD stays sharp. Applies at once.\nPerformance: about 2.6 ms of GPU measured at 1080p while it runs; in Like the game it runs only in those moments, and Off is free.",
-    [UI_MENU_DOF_GAME] = "Like the game",
-    [UI_MENU_DOF_PHOTO] = "Photo",
-    [UI_MENU_DOF_FOCUS_MODE] = "Photo focus",
-    [UI_MENU_DOF_FOCUS_MODE_DESC] = "Where Photo mode focuses: Auto follows the centre of the picture and glides as it changes; Manual holds the focus distance below. Like the game always follows the centre, as the game frames its subject. Applies at once.\nPerformance: none; it only moves the focus plane.",
-    [UI_MENU_DOF_AUTO] = "Auto focus",
-    [UI_MENU_DOF_MANUAL] = "Manual focus",
-    [UI_MENU_DOF_FOCUS] = "Focus distance",
-    [UI_MENU_DOF_FOCUS_DESC] = "Where the lens is focused, in metres, for Photo with Manual focus. Short for portraits, long for landscapes. Applies at once.\nPerformance: none; it only moves the focus plane.",
-    [UI_MENU_DOF_STRENGTH] = "Aperture",
-    [UI_MENU_DOF_STRENGTH_DESC] = "How wide the lens opens: higher blurs more and makes the bokeh discs bigger. Applies at once.\nPerformance: included in the depth of field cost; the pass cost does not grow with it.",
-    [UI_MENU_DOF_SHAPE] = "Bokeh shape",
-    [UI_MENU_DOF_SHAPE_DESC] = "The shape bright points take out of focus: round discs or hexagons, as an aperture blade makes. Applies at once.\nPerformance: none; both shapes cost the same.",
-    [UI_MENU_DOF_SHAPE_CIRCLE] = "Circle",
-    [UI_MENU_DOF_SHAPE_HEXAGON] = "Hexagon",
-    [UI_MENU_DOF_FOREGROUND] = "Foreground blur",
-    [UI_MENU_DOF_FOREGROUND_DESC] = "How much what is nearer than the focus plane blurs and spreads over what is behind it. Zero keeps the near field sharp. Applies at once.\nPerformance: included in the depth of field cost.",
-    [UI_MENU_DOF_BACKGROUND] = "Background blur",
-    [UI_MENU_DOF_BACKGROUND_DESC] = "How much what is farther than the focus plane blurs into bokeh. Zero keeps the far field sharp. Applies at once.\nPerformance: included in the depth of field cost.",
-    [UI_MENU_DOF_ANAMORPH] = "Anamorphic squeeze",
-    [UI_MENU_DOF_ANAMORPH_DESC] = "Squeezes the bokeh discs horizontally, as an anamorphic cinema lens does. 100 % is round; lower is more oval. Applies at once.\nPerformance: none; it only reshapes the discs.",
-    [UI_MENU_DOF_HIGHLIGHT] = "Highlight boost",
-    [UI_MENU_DOF_HIGHLIGHT_DESC] = "How strongly bright points form crisp bokeh discs instead of washing into the blur. Applies at once.\nPerformance: included in the depth of field cost.",
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
     // The SDL text entry draws with SDL's ASCII debug font, so these three exist in English only (the other rows fall
     // back to it).
@@ -204,7 +148,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "this menu does not.\nPerformance: the colour pass measured about 0.92 ms of GPU time per real frame; the sliders below add no cost.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
-    [UI_MENU_COLOR_AWAKENED] = "Awakened",
     [UI_MENU_COLOR_NATURALFRIO] = "Natural Cold",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every colour; 0 leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_CONTRAST] = "Contrast",
@@ -213,28 +156,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_SATURATION_DESC] = "Colour strength against grey; 100 % leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.\nPerformance: negligible impact.",
-    [UI_MENU_COLOR_CAS] = "CAS sharpening",
-    [UI_MENU_COLOR_CAS_DESC] = "Contrast-adaptive sharpening after the grade: crisp edges without halos on flat areas; 0 turns it off. It also applies in the game menus, where the grade stays off, so the inventory character keeps the world sharpness; the title menu keeps the game's own picture, without it.\nPerformance: about 0.1 ms of GPU time; turning it off frees a little.",
-    [UI_MENU_COLOR_EXPOSURE] = "Exposure",
-    [UI_MENU_COLOR_EXPOSURE_DESC] = "Overall light in hundredths of a stop; +100 doubles it, -100 halves it, 0 leaves it.\nPerformance: negligible impact.",
-    [UI_MENU_COLOR_HIGHLIGHTS] = "Highlights",
-    [UI_MENU_COLOR_HIGHLIGHTS_DESC] = "Bright tones only: below 0 recovers blown skies, above 0 pushes them brighter; 0 leaves them.\nPerformance: negligible impact.",
-    [UI_MENU_COLOR_SHADOWS] = "Shadows",
-    [UI_MENU_COLOR_SHADOWS_DESC] = "Dark tones only: above 0 opens the shadows, below 0 crushes them; 0 leaves them.\nPerformance: negligible impact.",
-    [UI_MENU_COLOR_HUE] = "Hue",
-    [UI_MENU_COLOR_HUE_DESC] = "Rotates every colour by this many degrees; 0 leaves them.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_AUTO_EXP] = "Auto exposure",
     [UI_MENU_COLOR_AUTO_EXP_DESC] = "A GPU histogram of each frame steers the exposure towards a steady average brightness, so caves and bright fields even out.\nPerformance: about 0.1-0.3 ms of GPU time with the grade; turning it off frees a little.",
     [UI_MENU_COLOR_AUTO_SPEED] = "Auto exposure speed",
     [UI_MENU_COLOR_AUTO_SPEED_DESC] = "How fast the auto exposure adapts when the scene brightness changes.\nPerformance: no impact.",
     [UI_MENU_COLOR_AUTO_COMP] = "Auto exposure compensation",
     [UI_MENU_COLOR_AUTO_COMP_DESC] = "Biases the auto exposure target brighter or darker, in hundredths of a stop.\nPerformance: no impact.",
-    [UI_MENU_COLOR_SLOT] = "Grade slot",
-    [UI_MENU_COLOR_SLOT_DESC] = "Which of the three saved grades the buttons below write and read. Slots live in totk.ini.\nPerformance: no impact.",
-    [UI_MENU_COLOR_SLOT_SAVE] = "Save grade to slot",
-    [UI_MENU_COLOR_SLOT_SAVE_DESC] = "Stores the profile and every colour value above in the chosen slot.\nPerformance: no impact.",
-    [UI_MENU_COLOR_SLOT_LOAD] = "Load grade from slot",
-    [UI_MENU_COLOR_SLOT_LOAD_DESC] = "Applies the grade stored in the chosen slot; an empty slot changes nothing.\nPerformance: no impact.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
@@ -291,16 +218,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                               "silhouettes and by the game's own sun visibility, added over the lit scene. Not "
                               "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.\nPerformance: measured about 0.32 ms of GPU time per frame; cheap.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Light", [UI_MENU_GOD_RAYS_STRONG] = "Strong",
-    [UI_MENU_VOL_FOG] = "Volumetric fog",
-    [UI_MENU_VOL_FOG_DESC] = "Our own volumetric fog replacing the game's: the native distance fog, height fog, volume mask and aerial haze are turned off in the open-world palettes and this fog takes their place, pooling in low ground, drifting with soft noise, tinted by the blurred scene and lit toward the sun, and covering the horizon where geometry stops. Caves keep their authored fog. Light is restrained, Strong banks thicker. With light shafts also on, the fog's sun glow eases off so the light is not doubled. Changing it needs a restart of the game, because the palettes load once at start.\nPerformance: about 0.2 to 0.5 ms of GPU at half resolution in Light; Strong costs a little more. Vanilla is free.",
-    [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Light", [UI_MENU_VOL_FOG_STRONG] = "Strong",
-    [UI_MENU_GI] = "Global illumination",
-    [UI_MENU_GI_DESC] = "Experimental. Colour bounce from a grid of probes around the camera, fed by the lit "
-                        "scene: grass tints nearby stone, warm sand lifts shaded walls. Not ray tracing; only "
-                        "what the camera has seen can bounce, and light can leak around thin walls. Applies at "
-                        "once.\nPerformance and stability: experimental; budgeted under about 1 ms of GPU time "
-                        "at 1080p, Strong costs more than Light. Measure it with fx_times.",
-    [UI_MENU_GI_LIGHT] = "Light", [UI_MENU_GI_STRONG] = "Strong",
+
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -310,17 +228,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "map's detail further out; its textures and heap grow with the area, so it costs "
                                  "memory and GPU time. How far the blades themselves reach is the next row. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); raising it a lot costs CPU, GPU and heap memory.",
-    [UI_MENU_GRASS_BLADE_RANGE] = "Grass blade range",
-    [UI_MENU_GRASS_BLADE_RANGE_DESC] =
-        "How far the grass blades themselves reach, linearly: 200 % is about 125 m, 300 % about 188 m. Automatic "
-        "keeps the reach the map range alone used to give (map 400 %: blades about 125 m). Higher draws more blades "
-        "and far grass, which costs CPU and GPU time, and the game's own LOD clamp can cap the furthest values. "
-        "Game versions 1.4.3 and 1.1.0; on 1.2.1 only the map moves. Takes effect at the next start.\nPerformance: more blades cost GPU time in proportion to the distance; lowering it frees frames in grasslands.",
-    [UI_MENU_CLARITY] = "Fog and bloom",
-    [UI_MENU_CLARITY_DESC] = "Reduces distance fog, thins out volumetric fog, and softens bloom in the open world and caves. Takes effect on next start.\nPerformance: costs some GPU time in the colour pass; turning it off frees a little.",
-    [UI_MENU_CLARITY_SUBTLE] = "Subtle (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Balanced (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Crystal (5x)",
     [UI_MENU_DARK_NIGHTS] = "Darker nights",
     [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
@@ -356,9 +263,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
     [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_AA] = "Anti-aliasing",
-    [UI_MENU_AA_DESC] = "Edge smoothing at the end of the frame: off, the game's own FXAA, or SMAA 1x, which keeps fine "
-                        "detail sharper than FXAA. With an upscaler on, the game's FXAA stands.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
+    [UI_MENU_AA_DESC] = "Edge smoothing at the end of the frame: off, the game's own FXAA, SMAA, which keeps fine detail "
+                        "sharper than FXAA, or SMAA T2x, which also blends two jittered frames for smoother edges and "
+                        "less shimmer. With an upscaler on, the game's FXAA stands; with frame generation, T2x runs as "
+                        "SMAA. Applies at once.\nPerformance: SMAA costs a little GPU time, T2x a little more; lowering "
+                        "or turning it off frees frames.",
     [UI_MENU_SMAA] = "SMAA",
+    [UI_MENU_SMAA_T2X] = "SMAA T2x",
+    [UI_MENU_AA_DEBUG] = "AA debug split view",
+    [UI_MENU_AA_DEBUG_DESC] = "Splits the picture to compare anti-aliasing: the left half without it, the right half with "
+                              "it, and the pixels it changed tinted magenta. Only with SMAA or SMAA T2x. Applies at "
+                              "once.\nPerformance: negligible impact; it is a comparison view, not for playing.",
     [UI_MENU_REFLEX] = "Low Latency",
     [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.\nPerformance: gives no frames; lowers latency. Boost also raises GPU clocks and power draw.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
@@ -995,8 +910,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Спринт без расхода выносливости",
     [UI_MENU_FREE_SPRINT_DESC] = "Спринт и прыжки с разбега не тратят выносливость. Затраты при лазании, плавании и планировании обычные.",
-    [UI_MENU_WATER_PHYSICS] = "Интерактивная вода",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Персонажи, предметы и снаряды создают волны на обычной воде. Они изменяют её поверхность и качают плавающие предметы. Экспериментально в 1.4.3.",
     SWKBD("Ввод текста", "Введите имя", "Лошадь", "ОК", "Отмена", "Контроллер: A — ОК, B — отмена"),
 
     [UI_MENU_TITLE] = "Настройки",
@@ -1160,11 +1073,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                  "настройка также отодвигает место, где появляются травинки: они видны на корень из "
                                  "значения дальше (вдвое дальше при 400 %), а высокие значения рисуют больше дальней "
                                  "травы и нагружают процессор и видеокарту. Действует после перезапуска.",
-    [UI_MENU_CLARITY] = "Туман и свечение",
-    [UI_MENU_CLARITY_DESC] = "Уменьшает дистанционный туман, делает объёмную дымку тоньше и смягчает свечение в открытом мире и пещерах. Применяется при следующем запуске.",
-    [UI_MENU_CLARITY_SUBTLE] = "Сдержанный (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Сбалансированный (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Прозрачный (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Дальность отрисовки",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Как далеко игра сохраняет статичную сцену (объекты ландшафта, деревья, камни, руины, пещеры). "
                                    "Выше: масштабирует радиусы отображения и загрузки (1,20x, 1,35x, 1,50x) и расширяет "
@@ -1756,8 +1664,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Correr sem gastar vigor",
     [UI_MENU_FREE_SPRINT_DESC] = "Correr e saltar em corrida não gastam vigor. Escalar, nadar e planar mantêm o custo normal.",
-    [UI_MENU_WATER_PHYSICS] = "Água interativa",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Personagens, objetos e projéteis geram ondas na água comum. As ondas deslocam a superfície e movem objetos flutuantes. Experimental na versão 1.4.3.",
     SWKBD("Inserir texto", "Insira um nome", "Cavalo", "OK", "Cancelar", "Controle: A = OK, B = Cancelar"),
 
     [UI_MENU_TITLE] = "Configurações",
@@ -2389,11 +2295,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_AO_STRENGTH_DESC] = "Controla o escurecimento da cena. Zero desativa o efeito.",
     [UI_MENU_AO_RADIUS] = "Raio da oclusão",
     [UI_MENU_AO_RADIUS_DESC] = "Ajusta a distância em que a geometria produz oclusão de ambiente.",
-    [UI_MENU_CLARITY] = "Neblina e brilho",
-    [UI_MENU_CLARITY_DESC] = "Reduz a névoa atmosférica, afina a neblina volumétrica e suaviza o brilho (bloom) no mundo aberto e nas cavernas. Vale no próximo início.",
-    [UI_MENU_CLARITY_SUBTLE] = "Sutil (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Alcance de renderização",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Até onde objetos estáticos do cenário (árvores, rochas, ruínas e cavernas) "
                                    "permanecem visíveis. Níveis mais altos aumentam a distância de exibição e "
@@ -2558,8 +2459,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
 static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "冲刺不消耗精力",
     [UI_MENU_FREE_SPRINT_DESC] = "冲刺和冲刺跳跃不消耗精力。攀爬、游泳和滑翔的精力消耗保持正常。",
-    [UI_MENU_WATER_PHYSICS] = "水面互动",
-    [UI_MENU_WATER_PHYSICS_DESC] = "角色、物体和弹丸会在普通水面上激起波浪。波浪使水面起伏并带动漂浮物。此功能在 1.4.3 中为实验性功能。",
     SWKBD("文字输入", "请输入名字", "马儿", "确定", "取消", "手柄：A 确定，B 取消"),
 
     [UI_MENU_TITLE] = "设置",
@@ -3260,11 +3159,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_AO_STRENGTH_DESC] = "控制场景的变暗程度。设为零可关闭效果。",
     [UI_MENU_AO_RADIUS] = "遮蔽半径",
     [UI_MENU_AO_RADIUS_DESC] = "调整周围几何产生环境光遮蔽的距离。",
-    [UI_MENU_CLARITY] = "雾与泛光",
-    [UI_MENU_CLARITY_DESC] = "减弱远景雾，减薄体积雾，并柔化开放世界与洞穴中的泛光。下次启动时生效。",
-    [UI_MENU_CLARITY_SUBTLE] = "轻微 (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "均衡 (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "清澈 (5x)",
     [UI_MENU_DRAW_DISTANCE] = "绘制距离",
     [UI_MENU_DRAW_DISTANCE_DESC] = "游戏保留静态场景（地形道具、树木、岩石、废墟、洞穴）的距离。调高后缩放显示与加载半径（1.20x、1.35x、1.50x）并扩展中间 LOD 带（50 -> 60、70、80 米）。显示半径上限 1000 米；加载半径至少比显示半径多 20 米且上限 1050 米。下次启动时生效。",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "微弱 (1.20x)",
@@ -3391,8 +3285,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
 static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Sprint ohne Ausdauerverbrauch",
     [UI_MENU_FREE_SPRINT_DESC] = "Sprinten und Sprünge aus dem Sprint verbrauchen keine Ausdauer. Klettern, Schwimmen und Gleiten kosten wie gewohnt Ausdauer.",
-    [UI_MENU_WATER_PHYSICS] = "Interaktives Wasser",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Figuren, Gegenstände und Geschosse erzeugen Wellen auf gewöhnlichem Wasser. Die Wellen heben und senken die Oberfläche und bewegen schwimmende Objekte. Experimentell in 1.4.3.",
     SWKBD("Texteingabe", "Gib einen Namen ein", "Pferd", "OK", "Abbrechen", "Controller: A = OK, B = Abbrechen"),
 
     [UI_MENU_TITLE] = "Einstellungen",
@@ -3582,11 +3474,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "Grashalme auftauchen: Sie reichen um die Wurzel des Werts weiter (bei 400 % doppelt "
                                  "so weit), und hohe Werte zeichnen mehr fernes Gras, was CPU- und GPU-Zeit kostet. "
                                  "Wirkt beim nächsten Start.",
-    [UI_MENU_CLARITY] = "Nebel und Bloom",
-    [UI_MENU_CLARITY_DESC] = "Reduziert den Distanznebel, verdünnt den volumetrischen Dunst und mildert das Bloom in der offenen Welt und in Höhlen. Wirkt beim nächsten Start.",
-    [UI_MENU_CLARITY_SUBTLE] = "Dezent (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Ausgewogen (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Kristallklar (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Zeichendistanz",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Wie weit das Spiel statische Szenerie (Geländeobjekte, Bäume, Felsen, Ruinen, Höhlen) "
                                    "lädt. Höher skaliert Anzeige- und Laderadius (1,20x, 1,35x, 1,50x) und verbreitert "
@@ -4385,8 +4272,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
 static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Sprinter sans dépenser d’endurance",
     [UI_MENU_FREE_SPRINT_DESC] = "Le sprint et les sauts en sprint ne consomment pas d’endurance. L’escalade, la nage et le vol plané gardent leur coût habituel.",
-    [UI_MENU_WATER_PHYSICS] = "Eau interactive",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Les personnages, objets et projectiles créent des vagues sur l’eau ordinaire. Elles déforment la surface et font bouger les objets flottants. Expérimental en 1.4.3.",
     SWKBD("Saisie de texte", "Entrez un nom", "Cheval", "OK", "Annuler", "Manette : A = OK, B = Annuler"),
 
     [UI_MENU_TITLE] = "Paramètres",
@@ -4579,11 +4464,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "brins d'herbe apparaissent : ils portent la racine carrée du réglage plus loin (deux "
                                  "fois plus loin à 400 %), et les valeurs élevées dessinent plus d'herbe lointaine, ce "
                                  "qui coûte du temps CPU et GPU. Prend effet au prochain démarrage.",
-    [UI_MENU_CLARITY] = "Brouillard et halo",
-    [UI_MENU_CLARITY_DESC] = "Réduit le brouillard de distance, allège la brume volumétrique et adoucit le halo dans le monde ouvert et les cavernes. Prend effet au prochain démarrage.",
-    [UI_MENU_CLARITY_SUBTLE] = "Léger (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Équilibré (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Cristallin (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Distance de rendu",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Jusqu'où le jeu garde le décor statique (objets de terrain, arbres, rochers, ruines, grottes). "
                                    "Plus haut met à l'échelle les rayons d'affichage et de chargement (1,20x, 1,35x, 1,50x) et "
@@ -5402,62 +5282,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
 static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Correr sin gastar aguante",
     [UI_MENU_FREE_SPRINT_DESC] = "Esprintar y saltar en carrera no gasta aguante. Trepar, nadar y planear mantienen su coste.\nRendimiento: sin impacto.",
-    [UI_MENU_WATER_PHYSICS] = "Agua física",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Los personajes, los objetos y los proyectiles generan olas en el agua normal. Las olas deforman la superficie y hacen subir y bajar los objetos que flotan. Experimental en 1.4.3.\nEstabilidad: experimental en 1.4.3.\nRendimiento: el pase de agua midió unos 0,49 ms de GPU por fotograma.",
-    [UI_MENU_WATER_SURFACE] = "Superficie del agua",
-    [UI_MENU_WATER_SURFACE_DESC] = "Una superficie de agua física sobre el color nativo: olas de detalle, reflejo del cielo por Fresnel, refracción, brillo del sol y espuma en las orillas. Realista (el defecto) añade detalle y más brillo, Natural lo mantiene contenido. Apagado restaura el aspecto nativo. Las olas del agua física se integran en ella.\nRendimiento: añade coste de GPU en escenas con agua; Realista cuesta más que Natural, y Apagado no cuesta nada.",
-    [UI_MENU_WATER_SURFACE_NATURAL] = "Natural",
-    [UI_MENU_WATER_SURFACE_REALISTIC] = "Realista",
-    [UI_MENU_WATER_SURFACE_SHADER] = "Shader",
-    [UI_MENU_WET_SURFACES] = "Superficies mojadas",
-    [UI_MENU_WET_SURFACES_DESC] = "Suelo empapado por la lluvia: las caras hacia arriba se oscurecen y toman brillo de cielo, las gotitas se forman en roca y piedra, y las zonas planas se vuelven charcos con reflejo ondulado. La lluvia se infiere del cielo gris y del sol tapado, las superficies se empapan en unos veinte segundos y se secan en un minuto, y cuevas e interiores quedan secos. Fuerte profundiza el oscurecimiento, el brillo y los charcos.\nRendimiento: unos 0,3-0,8 ms de GPU mientras llueve, menos en seco; Apagado no cuesta nada.",
-    [UI_MENU_WET_SURFACES_NATURAL] = "Natural",
-    [UI_MENU_WET_SURFACES_STRONG] = "Fuerte",
-    [UI_MENU_SHADOW_FAR] = "Sombras lejanas",
-    [UI_MENU_SHADOW_FAR_DESC] = "Sombras del sol a lo lejos sin estirar las cascadas del juego: una marcha a media resolución hacia el sol sobre la profundidad que ya se ve, que se suma donde la sombra del juego se vuelve gruesa y solo donde él dice que hay sol, para que árboles y rocas sombreen el suelo a cientos de metros. Lo que está fuera de pantalla no proyecta hasta entrar en cuadro. Suave es el nivel ligero y Fuerte el completo. Se aplica al momento.\nRendimiento: unos 0,2-0,5 ms de GPU estimados a media resolución; mucho más barato que subir el rango de cascadas, que cuesta fotogramas dibujados.",
-    [UI_MENU_SHADOW_FAR_SOFT] = "Suave",
-    [UI_MENU_SHADOW_FAR_STRONG] = "Fuerte",
-    [UI_MENU_GRASS_FAR] = "Hierba lejana",
-    [UI_MENU_GRASS_FAR_DESC] = "Hierba más allá de las briznas, encadenada a ellas: donde las briznas reales se aclaran y terminan, un tapiz procedural de mechones sobre el suelo verde entra fundiéndose sobre ese mismo terreno y aguanta hasta el horizonte, para que la pradera se lea continua en vez de parar en un anillo. Profundo aguanta el tapiz más lejos. Sombrea el suelo que la imagen ya pinta verde; no puede levantar siluetas contra el cielo. Se aplica al momento.\nRendimiento: unos 0,1-0,3 ms de GPU estimados a resolución completa; Apagado no cuesta nada.",
-    [UI_MENU_GRASS_FAR_CARPET] = "Tapiz",
-    [UI_MENU_GRASS_FAR_DEEP] = "Profundo",
-    [UI_MENU_FAR_DETAIL] = "Detalle lejano",
-    [UI_MENU_FAR_DETAIL_DESC] = "El campo lejano legible, encadenado donde el detalle del juego se agota: pasado el terreno cercano, se restauran el contraste local y el color que la niebla lava, los huecos y las crestas recuperan su modelado y las laderas se reiluminan contra el sol desde la propia profundidad, como haría el normal de detalle de un terreno de PC. Se compone después de la niebla, así que aguanta con cualquier nivel de niebla. No puede inventar la geometría que el juego descartó. Suave es el nivel ligero y Fuerte el completo. Se aplica al momento.\nRendimiento: unos 0,3-0,6 ms de GPU estimados a resolución completa; Apagado no cuesta nada.",
-    [UI_MENU_AMBIENT_GROUP] = "Ambiente",
-    [UI_MENU_AMBIENT_PARTICLES] = "Partículas ambientales",
-    [UI_MENU_AMBIENT_PARTICLES_DESC] = "Vida en el aire a tu alrededor: luciérnagas de noche, mariposas y hojas a la deriva de día, ocultas tras muros y suelo y apagadas bajo roca. El tipo sigue al sol, así que el amanecer y el atardecer hacen el relevo solos. Suave es un campo escaso y Fuerte uno más lleno. Se aplica al momento.\nRendimiento: unos 0,1-0,4 ms de GPU estimados a media resolución; barato.",
-    [UI_MENU_AMBIENT_WEATHER] = "Partículas de clima",
-    [UI_MENU_AMBIENT_WEATHER_DESC] = "Clima reforzado en el mismo campo: rachas de lluvia, nieve cayendo o ceniza y brasas subiendo. El juego no da ninguna señal de clima que leer, así que Lluvia y Ceniza van por tu palabra; Automático solo añade nieve en alto, donde está el frío, y Apagado deja el campo en luciérnagas, mariposas y hojas. Se aplica al momento.\nRendimiento: incluido en el coste de las partículas ambientales; sin pase extra.",
-    [UI_MENU_AMBIENT_WEATHER_AUTO] = "Automático",
-    [UI_MENU_AMBIENT_WEATHER_RAIN] = "Lluvia",
-    [UI_MENU_AMBIENT_WEATHER_SNOW] = "Nieve",
-    [UI_MENU_AMBIENT_WEATHER_ASH] = "Ceniza",
-    [UI_MENU_AMBIENT_DENSITY] = "Densidad de partículas",
-    [UI_MENU_AMBIENT_DENSITY_DESC] = "Cuánto del campo se conserva, de nada al doble de fuerza. El clareo es estable, así que las partículas no aparecen de golpe al moverlo. Se aplica al momento.\nRendimiento: escala el coste de las partículas ambientales con la cantidad conservada.",
-    [UI_MENU_DOF] = "Profundidad de campo",
-    [UI_MENU_DOF_DESC] = "Desenfoque de lente con bokeh en lugar del del juego: Como el juego lo aplica solo donde el propio juego desenfoca (diálogos, cámara de la tableta Purah, cinemáticas) y la partida normal queda nítida; Foto lo fuerza en partida para capturas. El foco sigue el centro de la imagen. El HUD queda nítido. Se aplica al momento.\nRendimiento: unos 2,6 ms de GPU medidos a 1080p mientras corre; en Como el juego solo corre en esos momentos, y Apagado es gratis.",
-    [UI_MENU_DOF_GAME] = "Como el juego",
-    [UI_MENU_DOF_PHOTO] = "Foto",
-    [UI_MENU_DOF_FOCUS_MODE] = "Foco de Foto",
-    [UI_MENU_DOF_FOCUS_MODE_DESC] = "Dónde enfoca el modo Foto: Automático sigue el centro de la imagen y se desliza al cambiar; Manual mantiene la distancia de foco de abajo. Como el juego siempre sigue el centro, como el juego encuadra a su sujeto. Se aplica al momento.\nRendimiento: ninguno; solo mueve el plano de foco.",
-    [UI_MENU_DOF_AUTO] = "Enfoque automático",
-    [UI_MENU_DOF_MANUAL] = "Enfoque manual",
-    [UI_MENU_DOF_FOCUS] = "Distancia de foco",
-    [UI_MENU_DOF_FOCUS_DESC] = "Dónde enfoca la lente, en metros, para Foto con enfoque manual. Corta para retratos, larga para paisajes. Se aplica al momento.\nRendimiento: ninguno; solo mueve el plano de foco.",
-    [UI_MENU_DOF_STRENGTH] = "Apertura",
-    [UI_MENU_DOF_STRENGTH_DESC] = "Cuánto abre la lente: más desenfoca más y hace los discos de bokeh más grandes. Se aplica al momento.\nRendimiento: incluido en el coste de la profundidad de campo; el pase no cuesta más por subirla.",
-    [UI_MENU_DOF_SHAPE] = "Forma del bokeh",
-    [UI_MENU_DOF_SHAPE_DESC] = "La forma que toman los puntos brillantes fuera de foco: discos redondos o hexágonos, como las láminas de un diafragma. Se aplica al momento.\nRendimiento: ninguno; ambas formas cuestan lo mismo.",
-    [UI_MENU_DOF_SHAPE_CIRCLE] = "Círculo",
-    [UI_MENU_DOF_SHAPE_HEXAGON] = "Hexágono",
-    [UI_MENU_DOF_FOREGROUND] = "Desenfoque cercano",
-    [UI_MENU_DOF_FOREGROUND_DESC] = "Cuánto se desenfoca lo más cercano que el plano de foco y se extiende sobre lo que hay detrás. Cero mantiene nítido el primer plano. Se aplica al momento.\nRendimiento: incluido en el coste de la profundidad de campo.",
-    [UI_MENU_DOF_BACKGROUND] = "Desenfoque lejano",
-    [UI_MENU_DOF_BACKGROUND_DESC] = "Cuánto se desenfoca en bokeh lo más lejano que el plano de foco. Cero mantiene nítido el fondo. Se aplica al momento.\nRendimiento: incluido en el coste de la profundidad de campo.",
-    [UI_MENU_DOF_ANAMORPH] = "Compresión anamórfica",
-    [UI_MENU_DOF_ANAMORPH_DESC] = "Comprime los discos de bokeh en horizontal, como una lente anamórfica de cine. 100 % es redondo; menos, más ovalado. Se aplica al momento.\nRendimiento: ninguno; solo cambia la forma de los discos.",
-    [UI_MENU_DOF_HIGHLIGHT] = "Realce de brillos",
-    [UI_MENU_DOF_HIGHLIGHT_DESC] = "Con qué fuerza los puntos brillantes forman discos de bokeh definidos en vez de diluirse en el desenfoque. Se aplica al momento.\nRendimiento: incluido en el coste de la profundidad de campo.",
     SWKBD("Introducir texto", "Introduce un nombre", "Caballo", "Aceptar", "Cancelar", "Mando: A = Aceptar, B = Cancelar"),
 
     [UI_MENU_TITLE] = "Ajustes",
@@ -5592,7 +5416,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_VIVID] = "Vivo (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Claridad",
     [UI_MENU_COLOR_CUSTOM] = "Personalizado",
-    [UI_MENU_COLOR_AWAKENED] = "Awakened",
     [UI_MENU_COLOR_NATURALFRIO] = "Natural Frío",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brillo",
     [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Se suma a cada color; 0 lo deja igual.\nRendimiento: impacto despreciable.",
@@ -5604,28 +5427,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Por debajo de 1 aclara los tonos oscuros y medios, por encima de 1 los oscurece; 1 "
                                  "los deja igual.\nRendimiento: impacto despreciable.",
-    [UI_MENU_COLOR_CAS] = "Nitidez CAS",
-    [UI_MENU_COLOR_CAS_DESC] = "Enfoque adaptativo al contraste tras el grade: bordes nítidos sin halos en zonas planas; 0 lo apaga. También se aplica en los menús del juego, donde el grade sigue apagado, para que el personaje del inventario conserve la nitidez del mundo; el menú principal conserva la imagen del juego, sin él.\nRendimiento: unos 0,1 ms de GPU; apagarlo libera un poco.",
-    [UI_MENU_COLOR_EXPOSURE] = "Exposición",
-    [UI_MENU_COLOR_EXPOSURE_DESC] = "Luz general en centésimas de paso; +100 la duplica, -100 la parte por la mitad, 0 la deja igual.\nRendimiento: impacto despreciable.",
-    [UI_MENU_COLOR_HIGHLIGHTS] = "Luces",
-    [UI_MENU_COLOR_HIGHLIGHTS_DESC] = "Solo los tonos brillantes: por debajo de 0 recupera cielos quemados, por encima los empuja; 0 los deja igual.\nRendimiento: impacto despreciable.",
-    [UI_MENU_COLOR_SHADOWS] = "Sombras",
-    [UI_MENU_COLOR_SHADOWS_DESC] = "Solo los tonos oscuros: por encima de 0 abre las sombras, por debajo las aplasta; 0 las deja igual.\nRendimiento: impacto despreciable.",
-    [UI_MENU_COLOR_HUE] = "Tono",
-    [UI_MENU_COLOR_HUE_DESC] = "Rota todos los colores estos grados; 0 los deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_AUTO_EXP] = "Exposición automática",
     [UI_MENU_COLOR_AUTO_EXP_DESC] = "Un histograma GPU de cada fotograma lleva la exposición a un brillo medio estable, para igualar cuevas y campos luminosos.\nRendimiento: unos 0,1-0,3 ms de GPU con el grade; apagarla libera un poco.",
     [UI_MENU_COLOR_AUTO_SPEED] = "Velocidad de exposición automática",
     [UI_MENU_COLOR_AUTO_SPEED_DESC] = "Lo rápido que se adapta la exposición automática al cambiar el brillo de la escena.\nRendimiento: sin impacto.",
     [UI_MENU_COLOR_AUTO_COMP] = "Compensación de exposición automática",
     [UI_MENU_COLOR_AUTO_COMP_DESC] = "Desplaza el objetivo de la exposición automática a más claro o más oscuro, en centésimas de paso.\nRendimiento: sin impacto.",
-    [UI_MENU_COLOR_SLOT] = "Ranura de grade",
-    [UI_MENU_COLOR_SLOT_DESC] = "Cuál de los tres grades guardados escriben y leen los botones de abajo. Las ranuras viven en totk.ini.\nRendimiento: sin impacto.",
-    [UI_MENU_COLOR_SLOT_SAVE] = "Guardar grade en la ranura",
-    [UI_MENU_COLOR_SLOT_SAVE_DESC] = "Guarda el perfil y todos los valores de color de arriba en la ranura elegida.\nRendimiento: sin impacto.",
-    [UI_MENU_COLOR_SLOT_LOAD] = "Cargar grade de la ranura",
-    [UI_MENU_COLOR_SLOT_LOAD_DESC] = "Aplica el grade guardado en la ranura elegida; una ranura vacía no cambia nada.\nRendimiento: sin impacto.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Salida HDR",
     [UI_MENU_HDR_DESC] = "Luces brillantes en una pantalla HDR. Requiere el HDR activado en Windows («Usar HDR») o un "
@@ -5677,13 +5484,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "Más mantiene el detalle del mapa más lejos; sus texturas y su memoria crecen con "
                                  "el área, así que cuesta memoria y tiempo de GPU. Hasta dónde llegan las briznas "
                                  "es la fila siguiente. Se aplica en el próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); subirlo mucho cuesta CPU, GPU y memoria del montón.",
-    [UI_MENU_GRASS_BLADE_RANGE] = "Alcance de las briznas",
-    [UI_MENU_GRASS_BLADE_RANGE_DESC] =
-        "Hasta dónde llegan las briznas en sí, de forma lineal: 200 % son unos 125 m y 300 % unos 188 m. Automático "
-        "mantiene el alcance que antes daba solo el mapa (mapa a 400 %: briznas a unos 125 m). Más dibuja más "
-        "briznas e hierba lejana, lo que cuesta tiempo de CPU y de GPU, y el límite LOD del propio juego puede "
-        "recortar los valores más altos. Versiones 1.4.3 y 1.1.0 del juego; en 1.2.1 solo se mueve el mapa. Se "
-        "aplica en el próximo inicio.\nRendimiento: más briznas cuestan GPU en proporción a la distancia; bajarlo libera fotogramas en praderas.",
     [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
     [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
                                        "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
@@ -5696,25 +5496,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                          "Se aplica al momento.\nRendimiento: cuesta GPU según la escena; apagarlo libera fotogramas en interiores pulidos.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Suave", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Nítido",
     [UI_MENU_REFLECTIONS_OFF] = "Apagado",
-    [UI_MENU_CLARITY] = "Niebla y resplandor",
-    [UI_MENU_CLARITY_DESC] = "Reduce la niebla de distancia, aclara la bruma volumétrica y suaviza el resplandor en el mundo abierto y las cuevas. Se aplica al siguiente inicio.\nRendimiento: cuesta algo de GPU en el pase de color; apagarlo libera un poco.",
-    [UI_MENU_CLARITY_SUBTLE] = "Suave (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Equilibrado (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Cristalino (5x)",
     [UI_MENU_GOD_RAYS] = "Haces de luz",
     [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.\nRendimiento: midió unos 0,32 ms de GPU por fotograma; barato.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
-    [UI_MENU_VOL_FOG] = "Niebla volumétrica",
-    [UI_MENU_VOL_FOG_DESC] = "Niebla volumétrica propia en lugar de la del juego: la niebla de distancia, la de altura, la máscara de volumen y la bruma aérea nativas se apagan en las paletas del mundo abierto y esta niebla ocupa su sitio, acumulándose en las zonas bajas, a la deriva con ruido suave, teñida por la escena desenfocada e iluminada hacia el sol, y cubriendo el horizonte donde la geometría se acaba. Las cuevas conservan su niebla de autor. Ligera es contenida, Fuerte forma bancos más espesos. Con los haces de luz también encendidos, el resplandor solar de la niebla se suaviza para no duplicar la luz. Cambiarla exige reiniciar el juego, porque las paletas se cargan una vez al arrancar.\nRendimiento: unos 0,2 a 0,5 ms de GPU a media resolución en Ligera; Fuerte cuesta un poco más. Vanilla no cuesta nada.",
-    [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
-    [UI_MENU_GI] = "Iluminación global",
-    [UI_MENU_GI_DESC] = "Experimental. Rebote de color desde una rejilla de sondas alrededor de la cámara, "
-                        "alimentada por la escena iluminada: la hierba tiñe la piedra cercana y la arena cálida "
-                        "levanta las paredes en sombra. No es ray tracing; solo rebota lo que la cámara ha visto "
-                        "y la luz puede filtrarse tras muros finos. Se aplica al momento.\nRendimiento y "
-                        "estabilidad: experimental; presupuesto de menos de 1 ms de GPU a 1080p, Fuerte cuesta "
-                        "más que Suave. Mídelo con fx_times.",
-    [UI_MENU_GI_LIGHT] = "Suave", [UI_MENU_GI_STRONG] = "Fuerte",
+
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
     [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
@@ -5758,9 +5543,17 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
                           "DLAA no hace falta.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_AA] = "Antialiasing",
-    [UI_MENU_AA_DESC] = "El suavizado de bordes al final del fotograma: desactivado, el FXAA del propio juego o SMAA 1x, "
-                        "que conserva los detalles finos más nítidos que el FXAA. Con un escalador activo queda el FXAA del juego.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
+    [UI_MENU_AA_DESC] = "El suavizado de bordes al final del fotograma: desactivado, el FXAA del propio juego, SMAA, que "
+                        "conserva los detalles finos más nítidos que el FXAA, o SMAA T2x, que además mezcla dos "
+                        "fotogramas con jitter para bordes más suaves y menos centelleo. Con un escalador activo queda "
+                        "el FXAA del juego; con generación de fotogramas, T2x funciona como SMAA. Se aplica al "
+                        "momento.\nRendimiento: SMAA cuesta un poco de GPU, T2x un poco más; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_SMAA] = "SMAA",
+    [UI_MENU_SMAA_T2X] = "SMAA T2x",
+    [UI_MENU_AA_DEBUG] = "Vista dividida de depuración AA",
+    [UI_MENU_AA_DEBUG_DESC] = "Divide la imagen para comparar el antialiasing: la mitad izquierda sin él, la derecha con "
+                              "él, y los píxeles que cambió teñidos de magenta. Solo con SMAA o SMAA T2x. Se aplica al "
+                              "momento.\nRendimiento: impacto despreciable; es una vista de comparación, no para jugar.",
     [UI_MENU_REFLEX] = "Baja latencia",
     [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.\nRendimiento: no da fotogramas; baja la latencia. Con Boost sube los relojes de la GPU y el consumo.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
@@ -6626,8 +6419,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
 static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Scatto senza consumo di vigore",
     [UI_MENU_FREE_SPRINT_DESC] = "Scatti e salti in corsa non consumano vigore. Arrampicata, nuoto e planata mantengono il costo normale.",
-    [UI_MENU_WATER_PHYSICS] = "Acqua interattiva",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Personaggi, oggetti e proiettili creano onde sull’acqua normale. Le onde muovono la superficie e gli oggetti galleggianti. Sperimentale nella versione 1.4.3.",
     SWKBD("Inserimento testo", "Inserisci un nome", "Cavallo", "OK", "Annulla", "Controller: A = OK, B = Annulla"),
 
     [UI_MENU_TITLE] = "Impostazioni",
@@ -6816,11 +6607,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "il punto in cui compaiono i fili d'erba: arrivano la radice quadrata del valore più "
                                  "lontano (il doppio a 400 %), e valori alti disegnano più erba lontana, che costa "
                                  "tempo di CPU e GPU. Ha effetto al prossimo avvio.",
-    [UI_MENU_CLARITY] = "Nebbia e bagliore",
-    [UI_MENU_CLARITY_DESC] = "Riduce la nebbia in lontananza, dirada la foschia volumetrica e ammorbidisce il bagliore nel mondo aperto e nelle caverne. Ha effetto al prossimo avvio.",
-    [UI_MENU_CLARITY_SUBTLE] = "Leggero (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Bilanciato (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Cristallino (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Distanza di disegno",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Fino a dove il gioco mantiene lo scenario statico (oggetti del terreno, alberi, rocce, rovine, grotte). "
                                    "Più alto scala i raggi di visualizzazione e caricamento (1,20x, 1,35x, 1,50x) e allarga la "
@@ -7628,8 +7414,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
 static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Sprinten zonder uithoudingsvermogen te verbruiken",
     [UI_MENU_FREE_SPRINT_DESC] = "Sprinten en springen tijdens het sprinten kosten geen uithoudingsvermogen. Klimmen, zwemmen en zweven kosten evenveel als normaal.",
-    [UI_MENU_WATER_PHYSICS] = "Interactief water",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Personages, voorwerpen en projectielen maken golven in gewoon water. De golven vervormen het oppervlak en bewegen drijvende voorwerpen. Experimenteel in 1.4.3.",
     SWKBD("Tekstinvoer", "Voer een naam in", "Paard", "OK", "Annuleren", "Controller: A = OK, B = Annuleren"),
 
     [UI_MENU_TITLE] = "Instellingen",
@@ -7820,11 +7604,6 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "grassprieten verschijnen: ze reiken de wortel van de waarde verder (twee keer zo ver "
                                  "bij 400 %), en hoge waarden tekenen meer ver gras, wat CPU- en GPU-tijd kost. Werkt "
                                  "bij de volgende start.",
-    [UI_MENU_CLARITY] = "Mist en gloed",
-    [UI_MENU_CLARITY_DESC] = "Vermindert de afstandsmist, maakt de volumetrische nevel dunner en verzacht de gloed in de open wereld en grotten. Geldt bij de volgende start.",
-    [UI_MENU_CLARITY_SUBTLE] = "Subtiel (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Gebalanceerd (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Kristalhelder (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Tekenafstand",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hoe ver het spel statische decor (terreinobjecten, bomen, rotsen, ruïnes, grotten) laadt. "
                                    "Hoger schaalt de weergave- en laadradius (1,20x, 1,35x, 1,50x) en verbreeft de "
@@ -8612,8 +8391,6 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
 static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "ダッシュでがんばりゲージを消費しない",
     [UI_MENU_FREE_SPRINT_DESC] = "ダッシュとダッシュジャンプではがんばりゲージを消費しません。登る・泳ぐ・滑空する際の消費量は通常どおりです。",
-    [UI_MENU_WATER_PHYSICS] = "水面の物理演算",
-    [UI_MENU_WATER_PHYSICS_DESC] = "キャラクターや物体、飛び道具が通常の水面に波を起こします。波で水面が上下し、浮いている物体も揺れます。1.4.3の実験的機能です。",
     SWKBD("文字入力", "名前を入力してください", "ウマ", "OK", "キャンセル", "コントローラー: A = OK、B = キャンセル"),
 
     [UI_MENU_TITLE] = "設定",
@@ -8770,11 +8547,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "カメラの周りのどこまで草が生えるかです (ゲームでは 62.5 m)。高くすると草原の草がより遠くまで残り、目の前で生えてく"
                                  "ることがなくなります。低くすると描かれる草が減ります。ゲームのバージョン 1.4.3 では、草の葉が現れる位置も遠ざけます: "
                                  "葉が見える距離は設定値の平方根倍になり (400% で 2 倍)、高い値では遠くの草が多く描かれ、CPU と GPU の負荷が増えます。次回の起動時に反映されます。",
-    [UI_MENU_CLARITY] = "霧とブルーム",
-    [UI_MENU_CLARITY_DESC] = "距離フォグを弱め、ボリュームフォグを薄くし、オープンワールドと洞窟のブルームを柔らかくします。次回の起動時に適用されます。",
-    [UI_MENU_CLARITY_SUBTLE] = "弱め (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "標準 (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "クリア (5x)",
     [UI_MENU_DRAW_DISTANCE] = "描画距離",
     [UI_MENU_DRAW_DISTANCE_DESC] = "ゲームが静的な風景 (地形オブジェクト、木、岩、遺跡、洞窟) をどこまで保持するかです。高くすると表示半径と読み込み半径をスケール (1.20x、1.35x、1.50x) し、中間 LOD バンドを拡張 (50 -> 60、70、80 m) します。表示半径は最大 1000 m。読み込み半径は表示半径より最低 20 m 必要で、最大 1050 m です。次回の起動時に反映されます。",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "控えめ (1.20x)",
@@ -9445,8 +9217,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
 static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "스태미나 소모 없이 대시",
     [UI_MENU_FREE_SPRINT_DESC] = "대시와 대시 점프 시 스태미나가 소모되지 않습니다. 등반, 수영, 활강의 소모량은 평소와 같습니다.",
-    [UI_MENU_WATER_PHYSICS] = "물 표면 상호작용",
-    [UI_MENU_WATER_PHYSICS_DESC] = "캐릭터, 물체, 투사체가 일반 물에 파도를 일으킵니다. 파도가 수면을 움직이고 떠 있는 물체를 흔듭니다. 1.4.3의 실험 기능입니다.",
     SWKBD("문자 입력", "이름을 입력하세요", "말", "확인", "취소", "컨트롤러: A 확인, B 취소"),
 
     [UI_MENU_TITLE] = "설정",
@@ -9606,11 +9376,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "카메라 주변 어디까지 풀이 자라는지입니다(게임: 62.5 m). 높이면 초원의 풀이 바로 앞에서 자라나지 않고 더 멀리까지 보이며, 낮추면 풀을 덜 "
                                  "그립니다. 게임 버전 1.4.3에서는 풀잎이 갑자기 나타나는 지점도 멀어집니다: 풀잎은 설정값의 제곱근 배만큼 멀리 보이며(400%에서 2배), "
                                  "값이 높으면 먼 풀을 더 많이 그려 CPU와 GPU 시간이 더 듭니다. 다음 실행 시 적용됩니다.",
-    [UI_MENU_CLARITY] = "안개와 블룸",
-    [UI_MENU_CLARITY_DESC] = "거리 안개를 줄이고 볼류메트릭 안개를 옅게 하며, 오픈 월드와 동굴의 블룸을 부드럽게 합니다. 다음 실행 때 적용됩니다.",
-    [UI_MENU_CLARITY_SUBTLE] = "약하게 (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "균형 (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "맑게 (5x)",
     [UI_MENU_DRAW_DISTANCE] = "그리기 거리",
     [UI_MENU_DRAW_DISTANCE_DESC] = "게임이 정적 배경(지형 오브젝트, 나무, 바위, 유적, 동굴)을 어디까지 유지하는지입니다. 높이면 표시/로드 반경을 스케일(1.20x, 1.35x, 1.50x)하고 중간 LOD 대역을 확장(50 -> 60, 70, 80 m)합니다. 표시 반경 최대 1000 m; 로드 반경은 표시 반경보다 최소 20 m 더, 최대 1050 m. 다음 실행 시 적용됩니다.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "은은함 (1.20x)",
@@ -10282,8 +10047,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
 static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_FREE_SPRINT] = "Chạy nước rút không tốn thể lực",
     [UI_MENU_FREE_SPRINT_DESC] = "Chạy nước rút và nhảy khi chạy nước rút không tốn thể lực. Leo trèo, bơi và lượn vẫn tiêu hao như thường.",
-    [UI_MENU_WATER_PHYSICS] = "Mặt nước tương tác",
-    [UI_MENU_WATER_PHYSICS_DESC] = "Nhân vật, vật thể và vật phóng tạo sóng trên nước thường. Sóng làm mặt nước nhấp nhô và khiến vật nổi chuyển động. Tính năng thử nghiệm cho bản 1.4.3.",
     SWKBD("Nhập văn bản", "Nhập một cái tên", "Ngựa", "OK", "Hủy", "Tay cầm: A = OK, B = Hủy"),
 
     [UI_MENU_TITLE] = "Cài đặt",
@@ -10431,11 +10194,6 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                                  "1.4.3, nó còn đẩy xa chỗ các ngọn cỏ hiện ra: ngọn cỏ vươn xa gấp căn bậc hai của "
                                  "giá trị (gấp đôi ở 400 %), và giá trị cao vẽ nhiều cỏ ở xa hơn, tốn thêm thời gian "
                                  "CPU và GPU. Có hiệu lực từ lần khởi động kế tiếp.",
-    [UI_MENU_CLARITY] = "Sương mù và ánh sáng",
-    [UI_MENU_CLARITY_DESC] = "Giảm sương mù khoảng cách, làm mỏng sương thể tích và dịu ánh sáng ở thế giới mở và hang động. Có hiệu lực ở lần khởi động sau.",
-    [UI_MENU_CLARITY_SUBTLE] = "Nhẹ (1.75x)",
-    [UI_MENU_CLARITY_BALANCED] = "Cân bằng (2.4x)",
-    [UI_MENU_CLARITY_CRYSTAL] = "Trong veo (5x)",
     [UI_MENU_DRAW_DISTANCE] = "Khoảng cách vẽ",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Game giữ cảnh vật tĩnh (đối tượng địa hình, cây, đá, tàn tích, hang động) đến đâu. Cao hơn thì tỷ lệ bán kính hiển thị và tải (1,20x, 1,35x, 1,50x) và mở rộng dải LOD giữa (50 -> 60, 70, 80 m). Bán kính hiển thị tối đa 1000 m; bán kính tải ít nhất 20 m hơn hiển thị và tối đa 1050 m. Có hiệu lực từ lần khởi động kế tiếp.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "Nhẹ (1,20x)",
