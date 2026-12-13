@@ -235,5 +235,7 @@
  "lang.ru": "Ruso",
  "lang.ko": "Coreano",
  "lang.zh-Hans": "Chino (simplificado)",
- "lang.zh-Hant": "Chino (tradicional)"
+ "lang.zh-Hant": "Chino (tradicional)",
+ "ui.pre_release": "Buscar actualizaciones pre-release",
+ "ui.pre_release_help": "Las ramas rerun y dev publican como pre-release en GitHub y este interruptor viene encendido en ellas; en la estable viene apagado. Apagado, el instalador solo se actualiza a versiones completas. Encendido en la estable, también ofrece la pre-release más nueva. El cambio se aplica en la próxima apertura."
 }

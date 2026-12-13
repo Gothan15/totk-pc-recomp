@@ -34,6 +34,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import recent
 from .guilogic import Catalog, amount
 
 API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases?per_page=100'
@@ -64,20 +65,43 @@ def _canal(texto):
     return canal if canal in CANALES else None
 
 
-def _elegir_release(releases, canal):
-    """The newest release of this setup's own branch, or None. The tag prefix is the channel
-    (rerun-/dev-/main-YYYY-MM-DD-HHMM): main must be a full stable release, rerun/dev are
-    prereleases by policy (legacy full-flagged ones still count, the tag proves the branch),
-    and drafts, other branches and upstream-style tags never do."""
+def pre_release_default(canal):
+    """The switch's default by channel: rerun/dev publish as prereleases, so on; main is the
+    stable Latest, so off."""
+    return canal in ('rerun', 'dev')
+
+
+def canal_actual(layout):
+    """The branch this setup was built from, from its manifiesto, or None."""
+    try:
+        return _canal((Path(layout.root) / 'manifiesto.json').read_text(encoding='utf-8'))
+    except OSError:
+        return None
+
+
+def _elegir_release(releases, canal, pre_release=None):
+    """The newest candidate release, or None. The tag prefix is the channel
+    (rerun-/dev-/main-YYYY-MM-DD-HHMM). With the pre-release switch off only full releases of
+    this setup's own branch count (main stable; rerun/dev legacy full-flagged ones). With it on
+    (the rerun/dev default) the own branch's prereleases count too, and a main setup that opts
+    in also sees the rerun/dev prereleases, newest by date. Drafts and upstream-style tags
+    never count."""
     if canal not in CANALES:
         return None
+    if pre_release is None:
+        pre_release = pre_release_default(canal)
     mejor = None
     for release in releases:
         m = re.fullmatch(r'(rerun|dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})',
                          release.get('tag_name') or '')
-        if not m or m.group(1) != canal or release.get('draft'):
+        if not m or release.get('draft'):
             continue
-        if canal == 'main' and release.get('prerelease'):
+        rama = m.group(1)
+        if rama != canal and not (pre_release and canal == 'main' and rama in ('rerun', 'dev')):
+            continue
+        if release.get('prerelease') and not pre_release:
+            continue
+        if rama == 'main' and release.get('prerelease'):
             continue
         if not any(a.get('name') == 'manifiesto.json' for a in release.get('assets', [])):
             continue
@@ -220,7 +244,7 @@ class _SinVentana:
         pass
 
 
-def check_and_update(layout, lang='en', ventana=True):
+def check_and_update(layout, lang='en', ventana=True, pre_release=None):
     """Compare, download and apply. Returns RESTART when the python component waits staged for the
     launcher (the caller relaunches the setup and does not open the window), OK in every other case:
     up to date, updated, or not updatable from here."""
@@ -233,10 +257,14 @@ def check_and_update(layout, lang='en', ventana=True):
         return OK   # a folder from before the components: nothing to compare against
     local = _manifiesto(texto_local)
     canal = _canal(texto_local)
+    if pre_release is None:
+        pre_release = recent.read_pre_release()
+    if pre_release is None:
+        pre_release = pre_release_default(canal)
     if local is None or canal is None:
         return OK   # no known branch stamped: never guess one and cross to another channel
     try:
-        release = _elegir_release(_leer_json(API), canal)
+        release = _elegir_release(_leer_json(API), canal, pre_release)
         if release is None:
             return OK   # no release of this branch carries the components yet
         assets = {a['name']: a['browser_download_url'] for a in release.get('assets', [])}
@@ -244,8 +272,10 @@ def check_and_update(layout, lang='en', ventana=True):
         remoto = _manifiesto(texto_remoto)
     except Exception:
         return OK   # no network or no answer: the window opens as it is
-    if remoto is None or _canal(texto_remoto) != canal:
-        return OK   # the candidate's own manifiesto must agree on the branch
+    canal_remoto = _canal(texto_remoto)
+    if remoto is None or not (canal_remoto == canal
+                              or (pre_release and canal == 'main' and canal_remoto in ('rerun', 'dev'))):
+        return OK   # the candidate's manifiesto must agree, or be the opted-in prerelease branch
     cambiados = [remoto[n] for n in COMPONENTES if remoto[n]['contenido'] != local[n]['contenido']]
     if not cambiados:
         return OK

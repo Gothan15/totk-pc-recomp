@@ -228,5 +228,7 @@
  "lang.ru": "Russisch",
  "lang.ko": "Koreanisch",
  "lang.zh-Hans": "Chinesisch (vereinfacht)",
- "lang.zh-Hant": "Chinesisch (traditionell)"
+ "lang.zh-Hant": "Chinesisch (traditionell)",
+ "ui.pre_release": "Check for pre-release updates",
+ "ui.pre_release_help": "The rerun and dev branches publish as GitHub pre-releases and this switch starts on there; on the stable branch it starts off. Off, the installer only updates to full releases. On in the stable branch, it also offers the newest pre-release. The change applies on the next start."
 }
