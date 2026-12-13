@@ -62,7 +62,7 @@ void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 uint64_t gfx_presents_shown(void);   // gfx_present.c
 int gfx_frame_gen_live(void);        // vk_backend.c
-int vk_ao_needs_restart(void);       // vk_contact.c: a Vulkan AO mode chosen after a start with game SSAO
+int vk_ao_needs_restart(void);       // vk_contact.c: always 0, the AO mode applies live
 extern const int rt_game_version;
 extern const char rt_port_version[];
 void cheats_frame(uint64_t frame);   // cheats.c

@@ -245,16 +245,19 @@ int vk_contact_enabled(void) {
         int s = cfg_int("TOTK_CONTACT_SHADOWS");
         C.strength = s < 0 ? 0 : s > 100 ? 100 : s;
         C.replacement_supported = ao_replacement_supported();
-        // Only when a pass will write the scene colour: switching from game SSAO to a Vulkan mode in play needs a restart
-        // to give the images storage usage (vk_ao_needs_restart); between Vulkan modes and back to SSAO stays live.
-        C.storage = C.strength || (C.replacement_supported && ao_mode() != AO_SSAO);
+        // Whenever a Vulkan AO mode could be picked: the scene images get storage usage from the start, so
+        // switching from game SSAO to XeGTAO/HBAO+ in play is live, as the menu's pill says. The usage flag
+        // alone costs nothing while no pass writes them; gating it on the mode at start made the first switch
+        // wait for a restart the row never announced.
+        C.storage = C.strength || C.replacement_supported;
         C.read = vk_ctx() != NULL;
     }
     return C.storage;
 }
 
 // Whether the B10G11R11 scene colour images are made with storage usage, fixed at the first call: the contact
-// march and the Vulkan AO modes write them in place, and so do the reflections and the god rays when one of
+// march and the Vulkan AO modes write them in place (the AO modes may be picked live, so their storage is
+// always wanted where the device supports them), and so do the reflections and the god rays when one of
 // them is on at the start. Those two switch while the game runs; one switched on in play writes a work
 // image and blits it back until a restart gives the scene images storage usage.
 int vk_scene_storage_wanted(void) {
@@ -268,8 +271,9 @@ int vk_scene_storage_wanted(void) {
 }
 
 int vk_ao_needs_restart(void) {
-    vk_contact_enabled();
-    return C.read && C.replacement_supported && !C.storage && ao_mode() != AO_SSAO;
+    // No longer: the scene images carry storage usage from the start wherever a Vulkan AO mode is
+    // supported (vk_contact_enabled), so the mode row applies at once. Kept for the menu's note.
+    return 0;
 }
 
 static void request_pipeline(unsigned variant);

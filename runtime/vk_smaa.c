@@ -18,8 +18,10 @@
 // vk_exec.c run_job records it there (vk_smaa_exec). The scan cannot see fragment shaders, so the plan
 // counts the draws into the light target with the scene depth attached once the scene has ended
 // (vk_dlaa_scene_ended): the bloom composite is the first, the FXAA's pass the second. The scene
-// target must be the game's RGBA16F light target at its base level and layer; anything else leaves
-// the frame to the game's FXAA.
+// target is the game's light target at its base level and layer, RGBA16F or the B10G11R11 scene
+// colour the lighting composite leaves at the output size (the work images stay RGBA16F and the
+// result is blitted back over a B10G11R11 target, as a copy cannot change format); anything else
+// leaves the frame to the game's FXAA.
 //
 // SMAA T2x (smaa_t2x) adds the temporal half: the scene is drawn with an alternating sub-pixel jitter
 // (+1/4, -1/4) / (-1/4, +1/4) of a pixel (vk_dlaa.c, in the game's camera on 1.4.3 as for DLSS, by
@@ -117,8 +119,9 @@ static int aa_debug(void) {
 }
 
 int vk_smaa_fits(const VkExecTarget *t) {
-    return t->image && t->format == VK_FORMAT_R16G16B16A16_SFLOAT && !t->level && !t->base_layer &&
-           t->samples <= 1 && !t->is3d;
+    return t->image &&
+           (t->format == VK_FORMAT_R16G16B16A16_SFLOAT || t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) &&
+           !t->level && !t->base_layer && t->samples <= 1 && !t->is3d;
 }
 
 static VkDescriptorSetLayout make_dsl(VkCtx *c, const VkDescriptorType *types, uint32_t n) {
@@ -328,11 +331,20 @@ static void copy_to_scene(VkCommandBuffer cb, const VkExecTarget *t, int src) {
     image_barrier(cb, t->image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                   VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                   VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    VkImageCopy cp = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                      .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, t->base_layer, 1},
-                      .extent = {t->width, t->height, 1}};
-    vkCmdCopyImage(cb, S.img[src], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
-                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    if (t->format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+        VkImageCopy cp = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                          .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, t->base_layer, 1},
+                          .extent = {t->width, t->height, 1}};
+        vkCmdCopyImage(cb, S.img[src], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    } else {   // B10G11R11 scene: a copy cannot change format, a same-size blit can
+        VkImageBlit bl = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                          .srcOffsets = {{0, 0, 0}, {(int32_t)t->width, (int32_t)t->height, 1}},
+                          .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, t->base_layer, 1},
+                          .dstOffsets = {{0, 0, 0}, {(int32_t)t->width, (int32_t)t->height, 1}}};
+        vkCmdBlitImage(cb, S.img[src], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR);
+    }
     image_barrier(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
                   VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
