@@ -746,6 +746,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.\nPerformance: costs CPU time; lowering or turning it off frees frames when the CPU is the limit.",
     [UI_MENU_GPL] = "Graphics pipeline library",
     [UI_MENU_GPL_DESC] = "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.\nStability: meant to prevent visual glitches; turning it off can bring them back.",
+    [UI_MENU_PIPE_OPT_WORKERS] = "Background optimised builds at once",
+    [UI_MENU_PIPE_OPT_WORKERS_DESC] = "How many optimised pipeline builds run in the background at the same time behind fast-linked pipelines. 1 leaves the CPU to the game; more swaps the optimised pipelines in sooner.\nPerformance: fewer background builds free CPU for frames when the CPU is the limit; the optimised pipeline arrives later.",
+    [UI_MENU_PIPE_OPT_USES] = "Uses before optimising a pipeline",
+    [UI_MENU_PIPE_OPT_USES_DESC] = "A new pipeline first draws as a fast link; its optimised build is queued only after this many uses, so a pipeline drawn once never pays for it. 0 queues it at once, as before.\nPerformance: saves background CPU work on one-off pipelines; a pipeline used less than this stays on its fast link, which can render slower on some GPUs.",
     [UI_MENU_PIPE_FAST_ONLY] = "Fast pipelines only",
     [UI_MENU_PIPE_FAST_ONLY_DESC] = "Each graphics pipeline stays the fast link of its stage libraries; the optimised "
                                     "build never replaces it, and the pipeline cache file is neither read nor written. "
@@ -6302,6 +6306,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GPL] = "Biblioteca de pipelines gráficos",
     [UI_MENU_GPL_DESC] = "Usa la extensión de bibliotecas de pipelines de Vulkan; desactívala si tu controlador falla "
                          "con ella.\nEstabilidad: pensado para evitar fallos visuales; apagarlo puede traerlos de vuelta.",
+    [UI_MENU_PIPE_OPT_WORKERS] = "Compilaciones optimizadas de fondo a la vez",
+    [UI_MENU_PIPE_OPT_WORKERS_DESC] = "Cuántas compilaciones optimizadas de pipelines corren a la vez en segundo plano tras los pipelines de enlace rápido. 1 deja la CPU al juego; más sustituye antes los pipelines optimizados.\nRendimiento: menos compilaciones de fondo liberan CPU para los fotogramas si la CPU limita; el pipeline optimizado llega más tarde.",
+    [UI_MENU_PIPE_OPT_USES] = "Usos antes de optimizar un pipeline",
+    [UI_MENU_PIPE_OPT_USES_DESC] = "Un pipeline nuevo dibuja primero como enlace rápido; su compilación optimizada se encola solo tras este número de usos, así un pipeline dibujado una vez nunca la paga. 0 la encola al momento, como antes.\nRendimiento: ahorra trabajo de fondo de CPU en pipelines de un solo uso; un pipeline usado menos que esto se queda en su enlace rápido, que en algunas GPU puede rendir menos.",
     [UI_MENU_PIPE_FAST_ONLY] = "Solo pipelines rápidos",
     [UI_MENU_PIPE_FAST_ONLY_DESC] = "Cada pipeline gráfico se queda como el enlace rápido de sus bibliotecas de etapa; "
                                     "la compilación optimizada nunca lo sustituye, y el archivo de caché de pipelines no "

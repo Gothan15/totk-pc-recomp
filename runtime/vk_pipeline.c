@@ -80,7 +80,9 @@ static struct {
     int push_stage;                    // GFX_STAGE_* whose set is pushed with independent layouts
     int no_push;                       // TOTK_PUSH_STAGE=none (default on ANV): every set comes from the pools
     int gpl;                           // draws whose pipeline is building get a fast-linked one (vk_caps.gpl)
-    struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
+    struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4];
+             uint64_t opt_builds, opt_parked, opt_by_uses, opt_by_age, opt_never, draws_fast, draws_opt;
+             double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max, opt_ms, opt_max, swap_ms, swap_max; } g;
     int vs_outs_all;                   // TOTK_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
     int dyn_vi, dyn_clamp, dyn_poly, dyn_blend_en, dyn_blend_eq, dyn_wmask, dyn_a2c;
     uint32_t spv_mark;                 // nonzero: the value of the constant make_module adds (spirv_mark)
@@ -150,6 +152,7 @@ typedef struct Pipe {
     const struct Layout *lay;          // graphics: the layout it was entered with
     VkPipeline fast;                   // GPL: the fast-linked pipeline (kept until shutdown: recorded draws use it)
     uint8_t fast_tried;
+    uint32_t uses;                     // lookups that drew the fast pipeline while its optimised build was parked
     size_t key_size;
     uint8_t key[];
 } Pipe;
@@ -2073,9 +2076,18 @@ static VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const Layout *lc
 // cache_use). Compute pipelines stay synchronous: a skipped
 // dispatch can change what the game computes.
 //
-// Two queues: draws' misses (A.head) and the boot prebuild (A.low, see "pipeline keys" below). Workers take the low
-// queue only when the other is empty and run its jobs at PLAT_PRIO_BELOW_NORMAL, so guest threads win. A draw
-// that finds a prebuild job still queued moves it to the draw queue; one that finds it running raises its worker.
+// Two queues: draws' misses (A.head) and the low queue (A.low: the boot prebuild, see "pipeline keys" below, and
+// optimised builds behind a fast link). Workers take the low queue only when the other is empty and run its jobs at
+// PLAT_PRIO_BELOW_NORMAL, so guest threads win. A draw that finds a prebuild job still queued moves it to the draw
+// queue; one that finds it running raises its worker. Optimised builds join the low queue at its tail (FIFO: the
+// pipeline fast-linked first is optimised first) and at most TOTK_PIPE_OPT_WORKERS of them run at once (default 1:
+// on a CPU-bound machine three below-normal builds still take SMT siblings and driver locks from the replay), and
+// only after the pipeline proved it is used: a fast-linked pipeline's job is parked (A.parked, no worker, not in
+// A.inflight) until TOTK_PIPE_OPT_USES lookups drew it (default 4; 0 builds at once, as before) or it was drawn at
+// least twice and 15 s passed (opt_age_scan, for pipelines the draw memo mostly serves). A pipeline drawn once
+// keeps its fast link for the session and never pays the monolithic build. Prebuild jobs are exempt from both the
+// parking and the cap: a recorded pipeline already proved its use in an earlier session, and the boot prewarm
+// waits for them. The `opt:` log line (opt_report) counts what this saves and what it costs.
 typedef struct Job {
     struct Job *next, *prev;           // prev: low queue only
     Pipe *p;
@@ -2083,6 +2095,8 @@ typedef struct Job {
     uint32_t fs_off;
     uint8_t low;                       // in the low queue, or running at below-normal priority
     uint8_t prebuild, demanded;        // from the key file; a draw asked for it before it was ready
+    uint8_t parked, counted;           // parked: waiting for uses (A.parked); counted: stats and keys noted at parking
+    double fast_ms, low_ms;            // now_ms() of the fast link and of joining the low queue (the opt: line)
     int worker;                        // running on A.thread[worker]; -1 queued
     VkPipeState s;
     GKey k;
@@ -2096,8 +2110,10 @@ static struct {
     PlatThread *thread[MAX_WORKERS];
     uint8_t prio_low[MAX_WORKERS];     // worker runs below normal (under P.lock)
     Job *head, *tail;                  // draws' misses
-    Job *low, *low_tail;               // prebuild
-    uint32_t inflight;                 // queued or running, both queues
+    Job *low, *low_tail;               // prebuild and optimised builds, FIFO
+    Job *parked;                       // optimised builds waiting for their pipeline to prove its use
+    int draining;                      // workers_drain: no parked job is promoted any more
+    uint32_t inflight;                 // queued or running, both queues (parked jobs are not counted)
     int low_running;                   // pool workers running a job taken from the low queue
     PlatCond idle;           // with P.lock: no job queued or running
 } A = {.idle = PLAT_COND_INIT};
@@ -2267,6 +2283,77 @@ static int fast_only(void) {
     return v;
 }
 
+// TOTK_PIPE_OPT_WORKERS (default 1, 1..3): optimised builds running at once from the low queue. The old rule let
+// every worker but one take low work (3 of 4); the reserved worker for a waiting draw's libraries stays.
+static int opt_workers(void) {
+    static int v = -1;
+    if (v < 0) { int n = cfg_int("TOTK_PIPE_OPT_WORKERS"); v = n < 1 ? 1 : n > 3 ? 3 : n; }
+    return v;
+}
+
+// TOTK_PIPE_OPT_USES (default 4, 0..1000): lookups drawing the fast pipeline before its optimised build is queued;
+// 0 queues it at once, as before the parking existed.
+static int opt_uses(void) {
+    static int v = -1;
+    if (v < 0) { int n = cfg_int("TOTK_PIPE_OPT_USES"); v = n < 0 ? 0 : n > 1000 ? 1000 : n; }
+    return v;
+}
+
+// Caller holds P.lock. 1 when a worker may take the low queue's head: prebuild heads keep the old rule (the boot
+// prewarm's own threads do most of that work anyway), an optimised head is capped by TOTK_PIPE_OPT_WORKERS.
+static int low_may_run(void) {
+    if (!A.low) return 0;
+    int cap = A.low->prebuild ? MAX_WORKERS : opt_workers();
+    if (A.low_running >= cap) return 0;
+    // With 3 or more workers one never takes low-queue work, so a waiting draw's library starts at once
+    // (not with TOTK_PIPE_WAIT=draw).
+    return A.threads < 3 || !U.on || A.low_running < A.threads - 1;
+}
+
+// Caller holds P.lock; j is in no queue. The optimised build joins the low queue at its tail.
+static void low_push(Job *j) {
+    j->low = 1, j->worker = -1, j->low_ms = now_ms(), P.g.requeued++;
+    j->prev = A.low_tail, j->next = NULL;
+    if (A.low_tail) A.low_tail->next = j;
+    else A.low = j;
+    A.low_tail = j;
+    plat_cond_signal(&work_cv);
+}
+
+// Caller holds P.lock; j is in no queue and A.inflight counts it. Parks j until its pipeline proves its use, or
+// queues it low at once when the proof is already there (or parking is off, or j is a prebuild job). Parking notes
+// the pipeline in the stats and the key file now: the fast pipeline is built and drawn, and a parked job that
+// never runs must still carry over to the next boot's prewarm.
+static void opt_queue(Job *j) {
+    if (j->prebuild || fast_only() || !opt_uses() || (int)j->p->uses >= opt_uses()) {
+        low_push(j);
+        return;
+    }
+    j->low = 1, j->worker = -1, j->parked = 1;
+    if (!j->fast_ms) j->fast_ms = now_ms();
+    j->prev = NULL, j->next = A.parked;
+    A.parked = j;
+    P.g.opt_parked++;
+    if (!j->counted) {
+        j->counted = 1;
+        P.stats.graphics++, P.stats.async_built++;
+        keys_note(&j->s);
+    }
+    if (!--A.inflight) plat_cond_broadcast(&A.idle);
+}
+
+// Caller holds P.lock; j is parked. Queues its optimised build low (FIFO) and counts it in A.inflight again.
+static void opt_promote(Job *j, int by_age) {
+    Job **at = &A.parked;
+    while (*at && *at != j) at = &(*at)->next;
+    if (*at) *at = j->next;
+    j->next = j->prev = NULL, j->parked = 0;
+    if (by_age) P.g.opt_by_age++;
+    else P.g.opt_by_uses++;
+    A.inflight++;
+    low_push(j);
+}
+
 // Caller holds P.lock.
 static void prebuild_report(void) {
     rt_log("vk_pipeline: prebuild done: %u built, %u failed, %u asked for by a draw first; %.0f ms after the device was "
@@ -2277,9 +2364,7 @@ static void pipe_worker(void *arg) {
     int me = (int)(intptr_t)arg;
     plat_mutex_lock(&P.lock);
     for (;;) {
-        // With 3 or more workers one never takes low-queue work, so a waiting draw's library starts at once
-        // (not with TOTK_PIPE_WAIT=draw).
-        while (!U.head && !A.head && !(A.low && (A.threads < 3 || !U.on || A.low_running < A.threads - 1))) {
+        while (!U.head && !A.head && !low_may_run()) {
             U.idle++;
             plat_cond_wait(&work_cv, &P.lock);
             U.idle--;
@@ -2311,8 +2396,17 @@ static void pipe_worker(void *arg) {
             A.prio_low[me] = j->low;
             plat_thread_priority(j->low ? PLAT_PRIO_BELOW_NORMAL : PLAT_PRIO_NORMAL);
         }
-        // Step 1 for a job a draw waits for: its stage libraries and the fast link. Step 2, the optimised build, goes to
-        // the head of the low queue, so a burst of new pipelines gets every fast link before any optimised build.
+        // A low job whose pipeline a draw fast-linked while it queued still has to prove its use before the
+        // optimised build runs (job_lower parks most of these; this catches the rest).
+        if (lowrun && j->p->fast && !j->prebuild && !fast_only() && opt_uses() && (int)j->p->uses < opt_uses()) {
+            A.low_running -= lowrun;
+            plat_cond_broadcast(&work_cv);   // the freed low slot may let a waiting worker take the next low job
+            opt_queue(j);
+            continue;
+        }
+        // Step 1 for a job a draw waits for: its stage libraries and the fast link. Step 2, the optimised build,
+        // is parked until the pipeline proves its use, then joins the low queue's tail: a burst of new pipelines
+        // gets every fast link before any optimised build, and the first linked is the first optimised.
         int linked = 0;   // pipe_fast_only: the job ends with the fast link, no optimised build behind it
         if (P.gpl && (!j->prebuild || j->demanded || fast_only()) && !j->p->info.pipeline && !j->p->fast_tried &&
             j->p->lay) {
@@ -2321,15 +2415,12 @@ static void pipe_worker(void *arg) {
             j->p->fast_tried = 1;
             if (f && !j->p->info.pipeline) {
                 j->p->fast = j->p->info.pipeline = f, P.g.wlinks++;
+                j->fast_ms = now_ms();
                 plat_cond_broadcast(&done_cv);
                 linked = 1;
                 if (!fast_only()) {
-                    j->low = 1, j->worker = -1, P.g.requeued++;
-                    j->prev = NULL, j->next = A.low;
-                    if (A.low) A.low->prev = j;
-                    else A.low_tail = j;
-                    A.low = j;
                     A.low_running -= lowrun;
+                    opt_queue(j);
                     continue;
                 }
             } else if (f) {
@@ -2341,17 +2432,33 @@ static void pipe_worker(void *arg) {
         if (!linked && fast_only() && j->p->fast) linked = 1;
         VkPipeline pipe = VK_NULL_HANDLE;
         if (!linked) {
+            int background = j->low && !j->prebuild;   // an optimised build behind a fast link, not a draw's miss
+            double t0 = now_ms();
             plat_mutex_unlock(&P.lock);
             pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
             plat_mutex_lock(&P.lock);
+            if (background) {
+                double ms = now_ms() - t0;
+                P.g.opt_builds++, P.g.opt_ms += ms;
+                if (ms > P.g.opt_max) P.g.opt_max = ms;
+            }
             if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-            if (pipe && j->p->fast) P.g.swaps++;
+            if (pipe && j->p->fast) {
+                P.g.swaps++;
+                if (j->fast_ms) {
+                    double ms = now_ms() - j->fast_ms;
+                    P.g.swap_ms += ms;
+                    if (ms > P.g.swap_max) P.g.swap_max = ms;
+                }
+            }
         }
         j->p->building = 0;
         j->p->job = NULL;
         if (linked || pipe) {
-            P.stats.graphics++, P.stats.async_built++;
-            if (!j->prebuild) keys_note(&j->s);
+            if (!j->counted) {
+                P.stats.graphics++, P.stats.async_built++;
+                if (!j->prebuild) keys_note(&j->s);
+            }
         } else {
             P.stats.failures++;
             rt_log("vk_pipeline: graphics pipeline not built: pipeline creation failed");
@@ -2363,6 +2470,7 @@ static void pipe_worker(void *arg) {
             if (!--K.left && !K.loading) prebuild_report();
         }
         A.low_running -= lowrun;
+        plat_cond_broadcast(&work_cv);   // a capped low queue may run again, and this worker may take a draw first
         if (!--A.inflight) plat_cond_broadcast(&A.idle);
         plat_cond_broadcast(&done_cv);
         if ((linked || pipe) && (!j->prebuild || j->demanded)) perf_count(PERF_CNT_PIPE_ASYNC);   // a draw waited
@@ -2388,11 +2496,12 @@ static int workers_start(void) {
 
 static void workers_drain(void) {
     plat_mutex_lock(&P.lock);
-    K.loading = 0;
-    for (Job *j = A.low, *n; j; j = n) {   // queued prebuild jobs are dropped, not built
+    K.loading = 0, A.draining = 1;
+    for (Job *j = A.low, *n; j; j = n) {   // queued low jobs are dropped, not built
         n = j->next;
         j->p->building = 0, j->p->job = NULL;
-        A.inflight--, K.left--;
+        A.inflight--;
+        if (j->prebuild) K.left--;
         free(j);
     }
     A.low = A.low_tail = NULL;
@@ -2402,7 +2511,17 @@ static void workers_drain(void) {
         free(j);
     }
     U.head = U.tail = NULL;
-    while (A.inflight) plat_cond_wait(&A.idle, &P.lock);
+    for (;;) {   // a worker may park a job while the drain waits: drop those too, they never proved their use
+        for (Job *j = A.parked, *n; j; j = n) {
+            n = j->next;
+            j->p->building = 0, j->p->job = NULL;
+            P.g.opt_never++;
+            free(j);
+        }
+        A.parked = NULL;
+        if (!A.inflight) break;
+        plat_cond_wait(&A.idle, &P.lock);
+    }
     while (U.running) plat_cond_wait(&done_cv, &P.lock);
     plat_mutex_unlock(&P.lock);
 }
@@ -2412,6 +2531,10 @@ void vk_pipeline_async_enable(void) {
     if (fast_only())
         rt_log("vk_pipeline: fast link only (pipe_fast_only): a graphics pipeline is the fast link of its stage "
                "libraries, the optimised build never replaces it, and the pipeline cache is neither read nor written");
+    else
+        rt_log("vk_pipeline: optimised builds behind a fast link: %d at once (pipe_opt_workers), queued after %d "
+               "uses of the fast pipeline (pipe_opt_uses; 0 queues at once), FIFO in the low queue",
+               opt_workers(), opt_uses());
     const char *e = cfg_get("TOTK_PIPE_SYNC");
     if (e && *e && strcmp(e, "0")) return;
     A.on = 1;
@@ -2515,10 +2638,22 @@ static Pipe *pipe_miss(const VkPipeState *s, const GKey *k, uint64_t h, int mode
     return p;
 }
 
-// A job still in the draw queue goes to the head of the low queue: its pipeline has (or is about to have) a fast-linked
-// one, so the optimised build waits behind other draws' misses. Caller holds P.lock.
+// A queued job's pipeline has (or is about to have) a fast-linked one, so its optimised build leaves the draw
+// queue: parked until the pipeline proves its use when the fast link is already there, else to the low queue's
+// tail (FIFO), where the worker parks it if a draw links it meanwhile. Caller holds P.lock.
 static void job_lower(Job *j) {
-    if (!j || j->worker >= 0 || j->low) return;
+    if (!j || j->worker >= 0 || j->parked) return;
+    if (j->low) {   // already low (lowered before the draw linked): only parking can still apply
+        if (!j->p->fast || j->prebuild || fast_only() || !opt_uses() || (int)j->p->uses >= opt_uses()) return;
+        if (j->prev) j->prev->next = j->next;
+        else A.low = j->next;
+        if (j->next) j->next->prev = j->prev;
+        else A.low_tail = j->prev;
+        j->next = j->prev = NULL;
+        if (!j->fast_ms) j->fast_ms = now_ms();
+        opt_queue(j);
+        return;
+    }
     if (A.head == j) {
         if (!(A.head = j->next)) A.tail = NULL;
     } else {
@@ -2527,11 +2662,10 @@ static void job_lower(Job *j) {
         if (!q) return;
         if (!(q->next = j->next)) A.tail = q;
     }
-    j->low = 1, P.g.requeued++;
-    j->prev = NULL, j->next = A.low;
-    if (A.low) A.low->prev = j;
-    else A.low_tail = j;
-    A.low = j;
+    j->next = j->prev = NULL;
+    if (j->p->fast && !j->fast_ms) j->fast_ms = now_ms();
+    if (j->p->fast) opt_queue(j);
+    else low_push(j);
 }
 
 // A draw waits for pipeline s: its missing pre-rasterization and fragment shader libraries go to the head of the
@@ -2636,6 +2770,7 @@ static VkPipeline graphics(const VkPipeState *s, const VkPipeInfo **info, int as
         if (final) p->fast_tried = 1;
         if (f && !p->info.pipeline) {
             p->fast = p->info.pipeline = f;
+            if (p->job && !p->job->fast_ms) p->job->fast_ms = now_ms();
             job_lower(p->job);
             plat_cond_broadcast(&done_cv);
         } else if (f) {
@@ -2650,6 +2785,15 @@ static VkPipeline graphics(const VkPipeState *s, const VkPipeInfo **info, int as
             plat_cond_wait_ms(&done_cv, &P.lock, (uint32_t)(end - now) + 1);
         if (wait_ms) perf_end(PERF_PIPE, p0);
         if (wait_ms && !p->building) perf_count(PERF_CNT_PIPE_WAIT);
+    }
+    // The cheap use count: one increment on a lookup that is about to draw the fast pipeline while its optimised
+    // build is parked (the lookup already holds P.lock). Reaching pipe_opt_uses queues the build, FIFO.
+    if (p && p->fast && p->info.pipeline == p->fast) {
+        P.g.draws_fast++;
+        if (p->job && p->job->parked && ++p->uses >= (uint32_t)opt_uses() && opt_uses() > 0)
+            opt_promote(p->job, 0);
+    } else if (p && p->fast && p->info.pipeline) {
+        P.g.draws_opt++;
     }
     int wait = p && p->building && !p->info.pipeline;
     if (wait) P.stats.pending_skips++;
@@ -3724,9 +3868,48 @@ void vk_pipeline_stats(VkPipeStats *s) {
 
 static PlatMutex save_lock = PLAT_MUTEX_INIT;   // one cache save at a time; shutdown takes it to destroy the cache
 
+// The background optimised builds, in one line: queue depths and the oldest low job's age, builds and their total
+// and worst time, swaps and the time from fast link to swap, parked jobs and how they left parking, and lookups
+// that drew the fast pipeline against the optimised one. Logged every minute while it changes (autosave_once) and
+// at every cache save, so the cost of the background work is in the log instead of guessed. Caller holds no lock.
+static void opt_report(void) {
+    plat_mutex_lock(&P.lock);
+    uint32_t draw_n = 0, low_n = 0, parked_n = 0;
+    for (Job *j = A.head; j; j = j->next) draw_n++;
+    for (Job *j = A.low; j; j = j->next) low_n++;
+    for (Job *j = A.parked; j; j = j->next) parked_n++;
+    double oldest = A.low && A.low->low_ms ? now_ms() - A.low->low_ms : 0;
+    rt_log("vk_pipeline: opt: queues draw %u low %u (oldest %.0f ms, %d running, cap %d) parked %u; background builds "
+           "%llu (%.0f ms total, avg %.2f, max %.2f), swaps %llu (fast to optimised avg %.0f ms, max %.0f); parked %llu "
+           "(%llu by uses, %llu by age, %llu never); lookups drew fast %llu, optimised %llu",
+           draw_n, low_n, oldest, A.low_running, opt_workers(), parked_n, (unsigned long long)P.g.opt_builds,
+           P.g.opt_ms, P.g.opt_builds ? P.g.opt_ms / (double)P.g.opt_builds : 0.0, P.g.opt_max,
+           (unsigned long long)P.g.swaps, P.g.swaps ? P.g.swap_ms / (double)P.g.swaps : 0.0, P.g.swap_max,
+           (unsigned long long)P.g.opt_parked, (unsigned long long)P.g.opt_by_uses,
+           (unsigned long long)P.g.opt_by_age, (unsigned long long)P.g.opt_never,
+           (unsigned long long)P.g.draws_fast, (unsigned long long)P.g.draws_opt);
+    plat_mutex_unlock(&P.lock);
+}
+
+// Parked jobs whose pipeline was drawn at least twice and whose fast link is 15 s old join the low queue: the draw
+// memo can serve a pipeline for minutes between two lookups, so the use count alone would leave it fast for good.
+// A pipeline drawn once never leaves parking. Autosave thread, every few seconds; caller holds no lock.
+static void opt_age_scan(void) {
+    plat_mutex_lock(&P.lock);
+    if (!A.draining) {
+        double now = now_ms();
+        for (Job *j = A.parked, *n; j; j = n) {
+            n = j->next;
+            if (j->p->uses >= 2 && j->fast_ms && now - j->fast_ms >= 15000) opt_promote(j, 1);
+        }
+    }
+    plat_mutex_unlock(&P.lock);
+}
+
 // One cache save; wait: queue for cache_use (the exit saves) rather than try for it (the autosave).
 static void cache_save(int wait) {
     if (P.ready) keys_flush();
+    if (P.ready && P.gpl && !fast_only()) opt_report();
     if (P.ready && P.gpl) {
         rt_log("vk_pipeline: gpl: %llu fast links (%llu by workers; avg %.2f ms, max %.2f ms, %llu failed), %llu draws "
                "lookups found shader libraries missing (left to a worker), %llu optimised pipelines swapped in (%llu queued "
@@ -3844,9 +4027,16 @@ void vk_pipeline_save(void) { cache_save(1); }
 #define SAVE_MIN_MS 1800000ull
 #define SAVE_CAP_MS 1920000ull
 static void autosave_once(void) {
-    static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms;
+    static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms, last_opt_scan, last_opt_report, opt_seen;
     if (!P.ready) return;
     uint64_t now = plat_now_ms();
+    if (now - last_opt_scan >= 2000) last_opt_scan = now, opt_age_scan();
+    if (now - last_opt_report >= 60000) {   // the opt: line, once a minute while the background work moves
+        uint64_t activity = __atomic_load_n(&P.g.opt_builds, __ATOMIC_RELAXED) +
+                            __atomic_load_n(&P.g.opt_parked, __ATOMIC_RELAXED) +
+                            __atomic_load_n(&P.g.swaps, __ATOMIC_RELAXED);
+        if (activity != opt_seen) opt_seen = activity, last_opt_report = now, opt_report();
+    }
     if (*(volatile uint32_t *)&K.pend_n && now - last_keys >= 2000) last_keys = now, keys_flush();
     gfx_shader_record_flush(0);
     if (!save_quiet) {
