@@ -12,6 +12,8 @@ layout(binding = 3) uniform sampler2D up_face;                  // the game's en
 #ifdef XE_GTAO
 layout(binding = 4, r32f) uniform image2D depth_mip_out;         // XeGTAO depth prefilter: the mip level being written
 layout(binding = 5) uniform sampler2D depth_mips;               // that chain, level 0 of the image at half the scene size, in metres
+layout(binding = 6, r16f) uniform image2D ao_out;               // the AO buffer a denoise stage writes (the main pass writes it too)
+layout(binding = 7) uniform sampler2D ao_in;                    // the AO buffer a denoise stage or the composite reads
 #endif
 
 layout(push_constant) uniform Params {
@@ -20,7 +22,7 @@ layout(push_constant) uniform Params {
     vec4 size;    // width, height, 1/width, 1/height (of the prefilter's destination level while it runs)
     vec4 opt;     // contact debug mode, sun visibility bound, AO strength (0..3), AO radius in metres
     vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
-    vec4 mip;     // prefilter: level being written (1..4, 0 in the main pass), source lod in binding 0 (its view holds one level), 1 while the source is the game's raw depth, chain levels the main pass may sample (0: none, the footprint fallback)
+    vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
 } pc;
 
 float metres(float d) {   // the linear depth target's value as the distance in front of the camera
@@ -354,6 +356,65 @@ float xegtao_tile() {
     int i = int(gl_LocalInvocationID.y + 2) * TILE_X + int(gl_LocalInvocationID.x + 2);
     return xegtao_denoise(i, 1);
 }
+
+// One a-trous denoise stage over the AO buffer at a stride of pc.mip.y pixels, recorded by vk_contact.c after
+// the main pass for the low, medium and high presets. The tile denoise above reaches 5x5, but at a 300% radius
+// the horizon steps land up to 128 pixels away and a low preset integrates only 4 horizon taps a pixel (medium
+// 8, high 18; ultra's 54 is what masks the blocks there, at several times the cost): whole plateaus tens of
+// pixels wide share one horizon, and no 5x5 blur removes a plateau wider than itself. Strides of 2, 4, 8 and
+// 16 reach about 31 pixels for nine taps a stage, averaging each pixel's horizons with its neighbours' the way
+// ultra averages directions within the pixel. The guide is the centre surface's depth plane: a tap's depth is
+// predicted from the centre depth and the nearer neighbour's slope on each axis (the side the normal takes),
+// so a tap on the same sloped floor or wall keeps its weight however far the stride reaches, while a tap
+// across a silhouette or on the sky misses the plane by metres and weighs nothing.
+void xegtao_atrous() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    float d = texelFetch(lin_depth, px, 0).x;
+    if (!(d > 0.0 && d < 0.999)) {
+        imageStore(ao_out, px, vec4(0.0));
+        return;
+    }
+    float zc = metres(d);
+    vec4 nd = neighbour_depths(px);   // left, right, up, down, raw
+    float zl = nd.x > 0.0 && nd.x < 0.999 ? metres(nd.x) : zc;
+    float zr = nd.y > 0.0 && nd.y < 0.999 ? metres(nd.y) : zc;
+    float zu = nd.z > 0.0 && nd.z < 0.999 ? metres(nd.z) : zc;
+    float zd = nd.w > 0.0 && nd.w < 0.999 ? metres(nd.w) : zc;
+    float gxl = zc - zl, gxr = zr - zc, gyu = zc - zu, gyd = zd - zc;
+    vec2 grad = vec2(abs(gxl) < abs(gxr) ? gxl : gxr, abs(gyu) < abs(gyd) ? gyu : gyd);
+    int stride = int(pc.mip.y);
+    float sigma = max(0.02 * zc, 0.05);
+    float sum = 0.0, wsum = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            ivec2 q = px + ivec2(dx, dy) * stride;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.size.xy)))) continue;
+            float dq = texelFetch(lin_depth, q, 0).x;
+            if (!(dq > 0.0 && dq < 0.999)) continue;   // no surface: never dilutes the centre
+            float pred = zc + dot(grad, vec2(dx, dy) * float(stride));
+            float w = float((dx == 0 ? 2 : 1) * (dy == 0 ? 2 : 1)) * exp(-abs(metres(dq) - pred) / sigma);
+            sum += w * texelFetch(ao_in, q, 0).x;
+            wsum += w;
+        }
+    }
+    imageStore(ao_out, px, vec4(wsum > 0.0 ? sum / wsum : texelFetch(ao_in, px, 0).x));
+}
+
+// The denoised AO buffer onto the scene colour, the last dispatch of the XeGTAO chain: the main pass already
+// darkened the scene by the contact shadows alone, so this multiplies in the occlusion at the AO strength.
+void xegtao_composite() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    float ao = texelFetch(ao_in, px, 0).x;
+    if (ao <= 0.001) return;
+    float d = texelFetch(lin_depth, px, 0).x;
+    if (!(d > 0.0 && d < 0.999) || metres(d) > 80.0) return;   // the sky and the far field keep no AO
+    float k = 1.0 - min(1.0, pc.opt.z * ao);
+    if (k >= 0.999) return;
+    vec4 c = imageLoad(scene, px);
+    imageStore(scene, px, vec4(c.rgb * k, c.a));
+}
 #else
 // HBAO+ style obscurance: distance-weighted normal elevation over 32 radial depth taps and four detail taps.
 float obscurance(ivec2 q, vec3 p, vec3 normal, float radius_sq) {
@@ -409,10 +470,19 @@ shared float enclosure_centre;
 
 void main() {
 #ifdef XE_GTAO
-    if (pc.mip.x > 0.5) {   // a depth chain level, recorded before the main dispatch (vk_contact.c)
+    if (pc.mip.x > 0.5 && pc.mip.x < 4.5) {   // a depth chain level, recorded before the main dispatch (vk_contact.c)
         xegtao_prefilter();
         return;
     }
+    if (pc.mip.x > 5.5 && pc.mip.x < 6.5) {
+        xegtao_atrous();
+        return;
+    }
+    if (pc.mip.x > 6.5) {
+        xegtao_composite();
+        return;
+    }
+    bool xe_buffer = pc.mip.x > 4.5;   // the main pass writes its occlusion to the AO buffer instead of the scene
 #endif
     if (pc.depth.y > 0.5) {
         if (gl_LocalInvocationIndex == 0u) {
@@ -432,9 +502,19 @@ void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
     float d = texelFetch(lin_depth, px, 0).x;
-    if (!(d > 0.0 && d < 0.999)) return;   // nothing drawn, or the sky
+    if (!(d > 0.0 && d < 0.999)) {   // nothing drawn, or the sky
+#ifdef XE_GTAO
+        if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
+#endif
+        return;
+    }
     float z = metres(d);
-    if (z > 80.0) return;
+    if (z > 80.0) {
+#ifdef XE_GTAO
+        if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
+#endif
+        return;
+    }
     vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
     // The contact shadow only attenuates pixels that receive direct sunlight. With no lighting pass bound this
     // frame (pc.opt.y == 0) the visibility is 0, not 1: the pass still runs for the AO, which does not need the
@@ -456,7 +536,12 @@ void main() {
         imageStore(scene, px, vec4(vis, vis, vis, 1.0));
         return;
     }
-    if (pc.opt.z == 0.0 && vis <= 0.0 && pc.opt.x < 0.5) return;
+    if (pc.opt.z == 0.0 && vis <= 0.0 && pc.opt.x < 0.5) {
+#ifdef XE_GTAO
+        if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
+#endif
+        return;
+    }
     vec3 p = view_pos(uv, z);
 #ifdef XE_GTAO
     // The tile already derived this pixel's normal from the same depths; reaching here means the centre depth
@@ -473,7 +558,13 @@ void main() {
     }
     if (k < 0.0) k = 1.0;
 #ifdef XE_GTAO
-    k *= 1.0 - min(1.0, pc.opt.z * xe);
+    if (xe_buffer) {
+        // The occlusion goes to the buffer for the a-trous stages and the composite; the scene takes only the
+        // contact factor here, so the two darkenings still multiply exactly once each.
+        imageStore(ao_out, px, vec4(xe));
+    } else {
+        k *= 1.0 - min(1.0, pc.opt.z * xe);
+    }
 #else
     if (pc.opt.z > 0.0) k *= ambient_factor(px, p, normal);
 #endif

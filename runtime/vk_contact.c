@@ -14,7 +14,15 @@
 // chain trilinearly at the level covering each step; reading raw texels, or four corner taps at a quantised
 // spread, left blocks of pixels sharing one horizon, which showed as square tiling on smooth surfaces and
 // around the feet at a large radius. Its denoise then runs two edge-aware bilateral stages over a two-pixel
-// halo, guided by the tile's depths and normals, so the wider blur stops at walls and silhouettes.
+// halo, guided by the tile's depths and normals, so the wider blur stops at walls and silhouettes. That reach
+// is 5x5, and at a 300% radius the low, medium and high presets (4, 8 and 18 horizon taps a pixel) leave
+// plateaus tens of pixels wide standing where ultra's 54 taps average them away in the pixel, so those three
+// presets write their occlusion to a buffer and denoise it further with a-trous stages at strides of 2, 4, 8
+// and 16 pixels (the widest stride follows the radius), guided by each centre surface's depth plane, before a
+// composite dispatch multiplies it into the scene; ultra keeps the in-place main pass and the tile denoise alone. The log line the march
+// writes when the settings change ("XeGTAO denoise active") names the chain, the stages and the radius that
+// actually ran, so a report can tell a denoise that never ran from one that ran at the wrong scale.
+// TOTK_XEGTAO_ATROUS=0 turns the a-trous stages off for a comparison (the tile denoise stays).
 //
 // vk_contact_plan decides that in replay order and vk_contact_exec records it: a chunked replay's scan
 // plans the march (vk_exec.c scan_contact) and the chunk that holds its op records it.
@@ -53,6 +61,7 @@
 #include "vk.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -89,6 +98,16 @@ static struct {
     VkSampler sampler, sampler_mip;    // nearest for the game's targets; linear trilinear for the XeGTAO depth chain
     int mip_filter;                    // the device filters R32F linearly: the chain is built and sampled
     int mip_logged;                    // the chain image could not be made: logged once, the XeGTAO dispatch is skipped
+    int atrous;                        // TOTK_XEGTAO_ATROUS: the a-trous denoise stages after the main pass
+    int ao_logged;                     // the AO buffer could not be made: logged once, the XeGTAO dispatch is skipped
+    struct {                           // the XeGTAO occlusion buffers the a-trous stages ping-pong (contact_shadow.comp):
+        uint32_t w, h, fresh;          // scene size covered (only grows), layout barrier still due
+        VkImage img[2];
+        VmaAllocation mem[2];
+        VkImageView view[2];
+    } ao_buf;
+    int denoise_log[8];                // the settings the last "denoise active" line named: quality, chain, buffer,
+                                       // stages, widest stride, radius and strength in percent, scene width
     struct {                           // the XeGTAO prefiltered depth chain (contact_shadow.comp xegtao_prefilter):
         uint32_t w, h, levels, fresh;  // scene size covered (only grows, even), chain levels, layout barrier still due
         VkImage img;
@@ -352,8 +371,10 @@ static int init(VkCtx *c) {
     if (!vk_contact_enabled()) return 0;
     const char *e = cfg_get("TOTK_CONTACT_DEBUG");   // 1: the contact shadow factor in grey, 2: the sun visibility, 3: the overhead cover
     C.debug = C.strength && e ? atoi(e) : 0;
+    const char *at = cfg_get("TOTK_XEGTAO_ATROUS");   // 0: no a-trous stages, for a comparison against the tile denoise alone
+    C.atrous = !at || strcmp(at, "0");
     C.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[6] = {
+    VkDescriptorSetLayoutBinding b[8] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
@@ -365,10 +386,14 @@ static int init(VkCtx *c) {
         {.binding = 4, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 5, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 6, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 7, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 6, .pBindings = b};
+                                           .bindingCount = 8, .pBindings = b};
     VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
@@ -602,6 +627,76 @@ static int mip_for(VkExec *ex, uint32_t w, uint32_t h) {
     return 1;
 }
 
+// The XeGTAO occlusion buffers, freed when the GPU is done with the submission that replaced them (ao_buf_for).
+typedef struct {
+    VkImage img[2];
+    VmaAllocation mem[2];
+    VkImageView view[2];
+} AoImage;
+
+static void ao_buf_free(void *arg) {
+    AoImage *m = arg;
+    VkCtx *c = vk_ctx();
+    if (c) {
+        for (int i = 0; i < 2; i++) {
+            if (m->view[i]) vkDestroyImageView(c->device, m->view[i], NULL);
+            if (m->img[i]) vmaDestroyImage(c->vma, m->img[i], m->mem[i]);
+        }
+    }
+    free(m);
+}
+
+// C.ao_buf large enough for a w x h scene: as it is, or two new R16F images covering both sizes (the scene
+// sits in their top left; the a-trous stages and the composite dispatch over the scene's size). Made whenever
+// a XeGTAO pipeline runs, sampled or not, because the shader declares the r16f storage binding; a new pair
+// still needs its layout barrier recorded, which march does after its own full barrier (C.ao_buf.fresh). 0: no
+// memory; the caller skips the XeGTAO dispatch, as with the depth chain.
+static int ao_buf_for(VkExec *ex, uint32_t w, uint32_t h) {
+    if (C.ao_buf.img[0] && C.ao_buf.w >= w && C.ao_buf.h >= h) return 1;
+    uint32_t nw = C.ao_buf.w > w ? C.ao_buf.w : w, nh = C.ao_buf.h > h ? C.ao_buf.h : h;
+    VkCtx *c = vk_ctx();
+    AoImage *n = calloc(1, sizeof *n);
+    int ok = n != NULL;
+    for (int i = 0; ok && i < 2; i++) {
+        VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                                .format = VK_FORMAT_R16_SFLOAT, .extent = {nw, nh, 1}, .mipLevels = 1,
+                                .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+                                .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        ok = vmaCreateImage(c->vma, &ii, &ai, &n->img[i], &n->mem[i], NULL) == VK_SUCCESS;
+        if (ok) {
+            VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = n->img[i],
+                                        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16_SFLOAT,
+                                        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+            ok = vkCreateImageView(c->device, &vi, NULL, &n->view[i]) == VK_SUCCESS;
+        }
+    }
+    if (!ok) {
+        if (n) ao_buf_free(n);
+        if (!C.ao_logged) {
+            C.ao_logged = 1;
+            rt_log("vk: XeGTAO unavailable: its occlusion buffer could not be made");
+        }
+        return 0;
+    }
+    AoImage *old = malloc(sizeof *old);
+    if (old) {
+        memcpy(old->img, C.ao_buf.img, sizeof old->img);
+        memcpy(old->mem, C.ao_buf.mem, sizeof old->mem);
+        memcpy(old->view, C.ao_buf.view, sizeof old->view);
+        if (old->img[0]) vk_completion_add(ex->fence, ao_buf_free, old);
+        else free(old);
+    }
+    C.ao_buf.w = nw, C.ao_buf.h = nh, C.ao_buf.fresh = 1;
+    memcpy(C.ao_buf.img, n->img, sizeof C.ao_buf.img);
+    memcpy(C.ao_buf.mem, n->mem, sizeof C.ao_buf.mem);
+    memcpy(C.ao_buf.view, n->view, sizeof C.ao_buf.view);
+    free(n);
+    return 1;
+}
+
 // The half-resolution lighting pass after the G-buffer: eight targets at half the scene's size, the first RGBA8.
 static int is_lighting(const VkExec *ex) {
     const VkExecTarget *t = &ex->color[0];
@@ -798,7 +893,42 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // filtering the chain is not built or sampled and the horizons keep the shader's footprint summary
     // (pc.mip.w stays 0).
     if (variant != 0 && !mip_for(ex, j->scene.width, j->scene.height)) return;
+    if (variant != 0 && !ao_buf_for(ex, j->scene.width, j->scene.height)) return;
     int chain = variant != 0 && C.mip_filter && !C.debug;
+    // The a-trous stages after the main pass (contact_shadow.comp xegtao_atrous): low, medium and high write
+    // their occlusion to the AO buffer and denoise it at strides of 2, 4, 8 and 16 pixels, the widest stride
+    // following the radius so a small radius keeps its detail, then composite it onto the scene. Ultra's 54
+    // horizon taps already average the plateaus away in the pixel, so it keeps the in-place main pass with the
+    // tile denoise alone and pays neither a stage nor the composite. The debug views keep it in place too.
+    int buffer = variant != 0 && !C.debug && C.atrous && ex->ao.quality < 3;
+    int max_stride = j->pc[15] >= 2.0f ? 16 : j->pc[15] >= 1.0f ? 8 : j->pc[15] >= 0.5f ? 4 : 2;
+    int stages = 0;
+    if (buffer)
+        for (int stride = 2; stride <= max_stride; stride *= 2) stages++;
+    if (variant != 0) {
+        // One line whenever what actually runs changes, so a log can tell a denoise that never ran (no chain,
+        // no stages) from one that ran at the wrong scale: the quality and its horizon taps, the chain, the
+        // tile and a-trous stages, the radius and strength, and the scene size.
+        static const int slices[4] = {1, 2, 3, 9}, steps[4] = {2, 2, 3, 3};
+        int key[8] = {(int)ex->ao.quality, chain, buffer, stages, stages ? max_stride : 0,
+                      (int)(j->pc[15] * 100.0f + 0.5f), (int)(ex->ao.strength * 100.0f + 0.5f),
+                      (int)j->scene.width};
+        if (memcmp(key, C.denoise_log, sizeof key)) {
+            memcpy(C.denoise_log, key, sizeof key);
+            char strides[32] = "";
+            for (int stride = 2, at = 0; stride <= max_stride && stages; stride *= 2)
+                at += snprintf(strides + at, sizeof strides - at, "%s%d", at ? "/" : "", stride);
+            rt_log("vk: XeGTAO denoise active: quality %s (%d slices x %d steps, %d horizon taps), depth chain %s, "
+                   "tile denoise 2 stages%s%s, radius %.0f%%, strength %.0f%%, scene %ux%u",
+                   ao_qualities[ex->ao.quality], slices[ex->ao.quality], steps[ex->ao.quality],
+                   slices[ex->ao.quality] * steps[ex->ao.quality] * 2,
+                   chain ? "4 levels trilinear" : C.debug ? "off (debug view)"
+                                                 : "off (R32F linear filtering unsupported, footprint fallback)",
+                   stages ? ", a-trous strides " : ex->ao.quality == 3 ? ", a-trous off (ultra)" : ", a-trous off",
+                   stages ? strides : "", j->pc[15] * 100.0f, ex->ao.strength * 100.0f,
+                   j->scene.width, j->scene.height);
+        }
+    }
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_CONTACT);
     // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_exec.c barrier_to): the
     // G-buffer's linear depth and scene colour are such images once a draw sampled them in their own pass, and the march
@@ -820,6 +950,24 @@ static void march(VkExec *ex, const VkExecJob *j) {
         vkCmdPipelineBarrier2(cb, &di);
         ex->recorded++;
     }
+    if (variant != 0 && C.ao_buf.fresh) {
+        C.ao_buf.fresh = 0;
+        VkImageMemoryBarrier2 ib[2];
+        for (int i = 0; i < 2; i++)
+            ib[i] = (VkImageMemoryBarrier2){.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                                            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                            .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                            .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = C.ao_buf.img[i],
+                                            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 2,
+                               .pImageMemoryBarriers = ib};
+        vkCmdPipelineBarrier2(cb, &di);
+        ex->recorded++;
+    }
     float pcv[24] = {0};
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
@@ -829,6 +977,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
     pcv[18] = variant != 0 ? (float)j->scene.width / (float)C.mip.w : 1.0f;   // the scene in the chain's top left
     pcv[19] = variant != 0 ? (float)j->scene.height / (float)C.mip.h : 1.0f;
+    pcv[20] = buffer ? 5.0f : 0.0f;   // pc.mip.x: the main pass into the AO buffer, or in place on the scene
     pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
     if (!C.logged && j->pc[3] > 0.0f) {
         C.logged = 1;
@@ -844,8 +993,10 @@ static void march(VkExec *ex, const VkExecJob *j) {
                           si = {C.sampler, sun ? sun : in, VK_IMAGE_LAYOUT_GENERAL},   // not read without a sun view
                           ui = {C.sampler, up ? up : in, VK_IMAGE_LAYOUT_GENERAL},     // not read without an up view
                           mi = {VK_NULL_HANDLE, variant != 0 ? C.mip.level[0] : out, VK_IMAGE_LAYOUT_GENERAL},
-                          ci = {C.sampler_mip, variant != 0 ? C.mip.view : in, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[6] = {
+                          ci = {C.sampler_mip, variant != 0 ? C.mip.view : in, VK_IMAGE_LAYOUT_GENERAL},
+                          ai_out = {VK_NULL_HANDLE, variant != 0 ? C.ao_buf.view[0] : out, VK_IMAGE_LAYOUT_GENERAL},
+                          ai_in = {C.sampler, variant != 0 ? C.ao_buf.view[1] : in, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[8] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -857,7 +1008,11 @@ static void march(VkExec *ex, const VkExecJob *j) {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &mi},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ci}};
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ci},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ai_out},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 7, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ai_in}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     if (chain) {
         // The chain, level by level: level 1 from the game's raw depth, each next from the level above it, a
@@ -876,7 +1031,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             pre[22] = level == 1 ? 1.0f : 0.0f;         // pc.mip.z: the source is the game's raw depth
             ii.imageView = level == 1 ? in : C.mip.src[level - 2];
             mi.imageView = C.mip.level[level - 1];
-            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 6, w);
+            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pre, pre);
             vkCmdDispatch(cb, (dw + 15) / 16, (dh + 7) / 8, 1);
             mem_barrier(cb);
@@ -885,9 +1040,41 @@ static void march(VkExec *ex, const VkExecJob *j) {
         ii.imageView = in;
         mi.imageView = C.mip.level[0];
     }
-    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 6, w);
+    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pcv, pcv);
     vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
+    if (buffer) {
+        // The a-trous stages ping-pong the AO buffers, a barrier between stages so the next reads what the
+        // last wrote, and the composite multiplies the result into the scene. All inside the fx_times span
+        // above, so the ao row prices the denoise with the horizons it cleans.
+        int cur = 0;
+        for (int stride = 2; stages && stride <= max_stride; stride *= 2) {
+            float den[24];
+            memcpy(den, pcv, sizeof den);
+            den[12] = 0.0f;
+            den[20] = 6.0f;                 // pc.mip.x: an a-trous stage
+            den[21] = (float)stride;        // pc.mip.y: its stride in pixels
+            ai_out.imageView = C.ao_buf.view[1 - cur];
+            ai_in.imageView = C.ao_buf.view[cur];
+            mem_barrier(cb);
+            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+            vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den, den);
+            vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
+            ex->recorded += 4;
+            cur = 1 - cur;
+        }
+        float comp[24];
+        memcpy(comp, pcv, sizeof comp);
+        comp[12] = 0.0f;
+        comp[20] = 7.0f;                    // pc.mip.x: composite the AO buffer onto the scene
+        ai_out.imageView = C.ao_buf.view[1 - cur];   // not written by the composite; bound for the declared binding
+        ai_in.imageView = C.ao_buf.view[cur];
+        mem_barrier(cb);
+        rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+        vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof comp, comp);
+        vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
+        ex->recorded += 4;
+    }
     vk_texture_storage_written(j->scene.img);   // the march wrote the scene colour: a fence write-back snapshot made before is stale
     mem_barrier(cb);   // and what follows sees the darkened colour
     vk_fx_times_end(cb, fx);
@@ -928,6 +1115,15 @@ void vk_contact_release(void) {
             if (C.pipe[k]) vkDestroyPipeline(c->device, C.pipe[k], NULL);
         if (C.sampler) vkDestroySampler(c->device, C.sampler, NULL);
         if (C.sampler_mip) vkDestroySampler(c->device, C.sampler_mip, NULL);
+        if (C.ao_buf.img[0]) {
+            AoImage *m = malloc(sizeof *m);
+            if (m) {
+                memcpy(m->img, C.ao_buf.img, sizeof m->img);
+                memcpy(m->mem, C.ao_buf.mem, sizeof m->mem);
+                memcpy(m->view, C.ao_buf.view, sizeof m->view);
+                ao_buf_free(m);
+            }
+        }
         if (C.mip.img) {
             MipImage *m = malloc(sizeof *m);
             if (m) {
