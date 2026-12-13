@@ -78,6 +78,13 @@ class Updates(unittest.TestCase):
         releases = [release('dev-2026-12-13-1100'), release('main-2026-12-12-0900')]
         self.assertEqual(self.request(releases, channel='stable')[1], 'main-2026-12-12-0900')
         self.assertEqual(self.request(releases, channel='preview')[1], 'dev-2026-12-13-1100')
+        # Own release not listed but the kit's manifiesto names the branch: that branch only,
+        # even in stable (which alone would offer main over a rerun build).
+        releases = [release('main-2026-12-13-1200'), release('dev-2026-12-13-1100'),
+                    release('rerun-2026-12-13-0900')]
+        self.assertEqual(
+            updates.select(releases, '0.5.3-rc3+abcd1234', 'stable', canal='rerun')[0],
+            'rerun-2026-12-13-0900')
         self.assertIsNone(updates.select([own], '0.5.3-rc3+abcd1234', 'preview'))
         self.launch.assert_not_called()
 
@@ -99,8 +106,18 @@ class Updates(unittest.TestCase):
                          'main-2026-12-13-1200')
         self.assertIsNone(selfupdate._elegir_release(releases, 'local'))
         self.assertEqual(selfupdate._canal('{"canal": "rerun"}'), 'rerun')
-        self.assertIsNone(selfupdate._canal('{"formato": 1}'))  # legacy: fail closed
+        self.assertIsNone(selfupdate._canal('{"formato": 1}'))  # no stamp: inferred below
         self.assertIsNone(selfupdate._canal('not json'))
+        # A manifiesto from before the stamp: the VERSION commit proves the branch when exactly
+        # one branch's release carries it, and proves nothing when two do or none does.
+        (self.folder / 'VERSION').write_text('0.5.3-rc3+abcd1234\n', encoding='utf-8')
+        propias = [dict(rel('rerun-2026-12-12-2240'), target_commitish='abcd1234' + '0' * 32),
+                   dict(rel('dev-2026-12-12-1618'), target_commitish='f' * 40)]
+        self.assertEqual(selfupdate._canal_inferido(propias, self.folder), 'rerun')
+        ambiguas = propias + [dict(rel('dev-2026-12-12-2205'),
+                                   target_commitish='abcd1234' + '0' * 32)]
+        self.assertIsNone(selfupdate._canal_inferido(ambiguas, self.folder))
+        self.assertIsNone(selfupdate._canal_inferido(propias[1:], self.folder))
 
     def test_windows(self):
         data = package()
