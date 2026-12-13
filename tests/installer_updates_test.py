@@ -11,13 +11,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from installer import updates  # noqa: E402
+from installer import selfupdate, updates  # noqa: E402
 
 
-def release(tag, data=b'example'):
+def release(tag, data=b'example', commit='f' * 40, prerelease=None):
     asset = dict(size=len(data), digest='sha256:' + hashlib.sha256(data).hexdigest())
-    return dict(tag_name=tag, prerelease=False, draft=False, body='### Changes\r\n**Fixed**',
-                target_commitish='f' * 40,
+    if prerelease is None:  # rerun/dev publish as prereleases, main as the stable Latest
+        prerelease = not tag.startswith('main-')
+    return dict(tag_name=tag, prerelease=prerelease, draft=False, body='### Changes\r\n**Fixed**',
+                target_commitish=commit,
                 assets=[dict(asset, name='TotK-Setup-main-windows.zip')])
 
 
@@ -39,44 +41,91 @@ class Updates(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(updates.urllib.request, 'urlopen'))
         self.enterContext(patch.object(updates, 'WIN', True))
 
-    def request(self, releases, action='check', payload=b''):
+    def request(self, releases, action='check', payload=b'', current='0.5.3-rc3+abcd1234',
+                channel='stable'):
         self.fetch.side_effect = [io.BytesIO(json.dumps(releases).encode()), io.BytesIO(payload)]
-        updates.run(self.folder, '0.5.3-rc3+abcd1234', 'stable', '123', action, self.result)
+        updates.run(self.folder, current, channel, '123', action, self.result)
         return self.result.read_text(encoding='utf-8').splitlines()
 
     def test_channels(self):
-        releases = [release('dev-2026-12-12-1618'), release('dev-2026-12-11-1848'),
-                    dict(release('dev-2026-12-13-0900'), draft=True),
-                    dict(release('dev-2026-12-13-1000'), assets=[]),
-                    release('v0.5.3')]  # an upstream-style tag is never offered
-        self.assertEqual(self.request(releases), ['available', 'dev-2026-12-12-1618', '0', 'Changes', 'Fixed'])
-        own = dict(release('dev-2026-12-12-1618'), target_commitish='abcd1234' + '0' * 32)
+        # A rerun build (its own release is listed, commit abcd1234) sees only newer rerun
+        # prereleases: never dev, never main, whatever channel the menu saved.
+        own = release('rerun-2026-12-12-2205', commit='abcd1234' + '0' * 32)
+        releases = [release('main-2026-12-13-1200'), release('dev-2026-12-13-1100'),
+                    release('rerun-2026-12-13-0900'), dict(release('rerun-2026-12-13-1000'), draft=True),
+                    dict(release('rerun-2026-12-13-1030'), assets=[]),
+                    release('v0.5.3'),  # an upstream-style tag is never offered
+                    own, release('rerun-2026-12-12-2000')]
+        for channel in ('stable', 'preview'):
+            self.assertEqual(self.request(releases, channel=channel),
+                             ['available', 'rerun-2026-12-13-0900', '0', 'Changes', 'Fixed'])
+        # Nothing newer on its own branch: current, even with newer dev/main releases listed.
+        self.assertEqual(self.request([release('dev-2026-12-13-1100'),
+                                       release('main-2026-12-13-1200'), own])[0], 'current')
+        # A legacy rerun release published before the prerelease policy (full flag) still counts.
+        legacy = release('rerun-2026-12-13-0900', prerelease=False)
+        self.assertEqual(updates.select([legacy, own], '0.5.3-rc3+abcd1234', 'stable')[0],
+                         'rerun-2026-12-13-0900')
+        # A main build sees only newer stable main, in both channels; a main tag marked
+        # prerelease is not stable and is never offered.
+        own_main = release('main-2026-12-12-2205', commit='abcd1234' + '0' * 32)
+        releases = [release('rerun-2026-12-13-1200'), release('dev-2026-12-13-1100'),
+                    release('main-2026-12-13-1000', prerelease=True),
+                    release('main-2026-12-13-0900'), own_main]
+        for channel in ('stable', 'preview'):
+            self.assertEqual(self.request(releases, channel=channel)[1], 'main-2026-12-13-0900')
+        # Own release not listed: stable means main only, preview the prerelease branches.
+        releases = [release('dev-2026-12-13-1100'), release('main-2026-12-12-0900')]
+        self.assertEqual(self.request(releases, channel='stable')[1], 'main-2026-12-12-0900')
+        self.assertEqual(self.request(releases, channel='preview')[1], 'dev-2026-12-13-1100')
         self.assertIsNone(updates.select([own], '0.5.3-rc3+abcd1234', 'preview'))
-        self.assertEqual(self.request([own])[0], 'current')
         self.launch.assert_not_called()
+
+    def test_selfupdate_channel(self):
+        # The Setup self-update picks the newest release of its own stamped branch only:
+        # a rerun Setup never takes the stable Latest (main) or a dev prerelease.
+        def rel(tag, prerelease=None):
+            if prerelease is None:
+                prerelease = not tag.startswith('main-')
+            return dict(tag_name=tag, prerelease=prerelease, draft=False,
+                        assets=[dict(name='manifiesto.json', browser_download_url='x')])
+        releases = [rel('main-2026-12-13-1200'), rel('dev-2026-12-13-1100'),
+                    rel('rerun-2026-12-13-0900'), rel('rerun-2026-12-12-2205'),
+                    dict(rel('rerun-2026-12-13-1000'), draft=True),
+                    rel('main-2026-12-13-1300', prerelease=True)]
+        self.assertEqual(selfupdate._elegir_release(releases, 'rerun')['tag_name'],
+                         'rerun-2026-12-13-0900')
+        self.assertEqual(selfupdate._elegir_release(releases, 'main')['tag_name'],
+                         'main-2026-12-13-1200')
+        self.assertIsNone(selfupdate._elegir_release(releases, 'local'))
+        self.assertEqual(selfupdate._canal('{"canal": "rerun"}'), 'rerun')
+        self.assertIsNone(selfupdate._canal('{"formato": 1}'))  # legacy: fail closed
+        self.assertIsNone(selfupdate._canal('not json'))
 
     def test_windows(self):
         data = package()
-        tag = 'dev-2026-12-12-1618'
-        self.assertEqual(self.request([release(tag, data)], tag, data), ['ready', tag, '100'])
+        tag = 'rerun-2026-12-13-0900'
+        own = release('rerun-2026-12-12-2205', commit='abcd1234' + '0' * 32)
+        self.assertEqual(self.request([release(tag, data), own], tag, data), ['ready', tag, '100'])
         setup, *args = self.launch.call_args.args[0]
         self.assertEqual(setup.read_bytes(), b'test')
         self.assertEqual(args, ['--self-update', self.folder, '--wait-pid', '123'])
-        self.assertTrue(self.fetch.call_args.args[0].endswith('/dev-2026-12-12-1618/TotK-Setup-main-windows.zip'))
+        self.assertTrue(self.fetch.call_args.args[0].endswith('/rerun-2026-12-13-0900/TotK-Setup-main-windows.zip'))
 
     def test_linux(self):
         tag = 'dev-2026-12-12-1618'
         with patch.object(updates, 'WIN', False):
-            self.assertIsNone(updates.select([release(tag)], '0.5.3-rc3+abcd1234', 'stable'))
+            self.assertIsNone(updates.select([release(tag)], '0.5.3-rc3+abcd1234', 'preview'))
 
     def test_bad_download(self):
-        tag = 'dev-2026-12-12-1618'
+        tag = 'rerun-2026-12-13-0900'
         data = package()
+        own = release('rerun-2026-12-12-2205', commit='abcd1234' + '0' * 32)
         for bad in (data[:-1], data + b'x', b'x' + data[1:]):
-            self.assertEqual(self.request([release(tag, data)], tag, bad)[0], 'failed')
+            self.assertEqual(self.request([release(tag, data), own], tag, bad)[0], 'failed')
         unsafe = package('../outside.exe')
-        self.assertEqual(self.request([release(tag, unsafe)], tag, unsafe)[0], 'failed')
-        self.assertEqual(self.request([release('dev-2026-12-13-1618')], tag)[0], 'failed')
+        self.assertEqual(self.request([release(tag, unsafe), own], tag, unsafe)[0], 'failed')
+        self.assertEqual(self.request([release('rerun-2026-12-13-1618'), own], tag)[0], 'failed')
         self.launch.assert_not_called()
 
     def test_offline(self):
