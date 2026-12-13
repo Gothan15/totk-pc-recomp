@@ -1,4 +1,4 @@
-// Draw Distance: TOTK_DRAW_DISTANCE (off, subtle, balanced or extended, read at start) scales the static actor
+// Draw Distance: TOTK_DRAW_DISTANCE (off, subtle, balanced, extended or double, read at start) scales the static actor
 // DisplayRadius/LoadRadius in RSDB/ActorInfo.Product.*.rstbl.byml.zs and widens the LOD middle band via
 // AreaMiddle0DistanceScale in Pack/ResidentCommon.pack.zs. The values are written in place, no node is added or
 // moved. The archives are recompressed with the game's own zstd dictionaries (Pack/ZsDic.pack.zs) and served via
@@ -8,12 +8,13 @@
 //   subtle   1.20x  -> LOD 6 (60 m)
 //   balanced 1.35x  -> LOD 7 (70 m)
 //   extended 1.50x  -> LOD 8 (80 m)
-// DisplayRadius is capped at 1000.0 m; LoadRadius stays at least 20.0 m beyond DisplayRadius and is capped at
-// 1050.0 m. A LoadRadius that is already beyond the target is never shortened. Only actors whose Category is in
+//   double   2.00x  -> LOD 10 (100 m), experimental fork level past the upstream presets
+// DisplayRadius is capped at 1000.0 m (2000.0 m for double); LoadRadius stays at least 20.0 m beyond
+// DisplayRadius and is capped at 1050.0 m (2050.0 m for double). A LoadRadius that is already beyond the target is never shortened. Only actors whose Category is in
 // STATIC_CATEGORIES are changed.
 //
 // Actor heap safety: when TOTK_DRAW_DISTANCE != off the port grows ActorInstanceHeap and its parent Actor by
-// draw_distance_actor_heap_extra_kib() (32 MiB for subtle/balanced, 64 MiB for extended) to avoid Panic Blood
+// draw_distance_actor_heap_extra_kib() (32 MiB subtle/balanced, 64 MiB extended, 128 MiB double) to avoid Panic Blood
 // Moons that can happen when the extended static radius pulls enough actors to overflow the actor heap.
 // The pool is grown by draw_distance_actor_heap_extra_bytes() in memory.c.
 
@@ -48,8 +49,9 @@ static const Preset presets[] = {
     {1.20f, 6}, // subtle   -> 60 m
     {1.35f, 7}, // balanced -> 70 m
     {1.50f, 8}, // extended -> 80 m
+    {2.00f, 10}, // double (experimental) -> 100 m
 };
-static const char *const preset_names[] = {"off", "subtle", "balanced", "extended"};
+static const char *const preset_names[] = {"off", "subtle", "balanced", "extended", "double"};
 
 // The preset the settings name now; 0 (off) for "off" and for a value the menu cannot write.
 int draw_distance_preset(void) {
@@ -60,12 +62,14 @@ int draw_distance_preset(void) {
     return 0;
 }
 
-// Actor heap extra: 32 MiB for subtle/balanced, 64 MiB for extended, 0 for off.
+// Actor heap extra: 32 MiB subtle/balanced, 64 MiB extended, 128 MiB double, 0 for off. The double level
+// covers about four times the vanilla area, so its reserve doubles the extended one.
 uint64_t draw_distance_actor_heap_extra_kib(void) {
     int p = draw_distance_preset();
     if (p == 0) return 0;
-    if (p == 3) return 64 * 1024; // extended: 64 MiB
-    return 32 * 1024;             // subtle/balanced: 32 MiB
+    if (p == 4) return 128 * 1024; // double: 128 MiB
+    if (p == 3) return 64 * 1024;  // extended: 64 MiB
+    return 32 * 1024;              // subtle/balanced: 32 MiB
 }
 
 uint64_t draw_distance_actor_heap_extra_bytes(void) {
@@ -251,8 +255,10 @@ int draw_distance_patch_actor_table(void *data, size_t n, int preset) {
         if (!category_allowed(category)) continue;
         if (!has_display || !has_load || !isfinite(display) || !isfinite(load) || display <= 0.0f || load <= 0.0f) continue;
 
+        float max_display = preset == 4 ? 2.0f * MAX_DISPLAY_RADIUS : MAX_DISPLAY_RADIUS;
+        float max_load = preset == 4 ? MAX_LOAD_RADIUS + MAX_DISPLAY_RADIUS : MAX_LOAD_RADIUS;
         float new_display = display * factor;
-        if (new_display > MAX_DISPLAY_RADIUS) new_display = MAX_DISPLAY_RADIUS;
+        if (new_display > max_display) new_display = max_display;
         if (new_display <= display) continue; // already at or beyond cap
 
         memcpy(p + display_off, &new_display, 4);
@@ -261,7 +267,7 @@ int draw_distance_patch_actor_table(void *data, size_t n, int preset) {
         float wanted_load = new_display + LOAD_MARGIN;
         float new_load = load;
         if (new_load < wanted_load) new_load = wanted_load;
-        if (new_load > MAX_LOAD_RADIUS) new_load = MAX_LOAD_RADIUS;
+        if (new_load > max_load) new_load = max_load;
         if (new_load > load) {
             memcpy(p + load_off, &new_load, 4);
             changed++;

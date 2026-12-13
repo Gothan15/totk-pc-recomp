@@ -836,10 +836,11 @@ static void row_dark_nights(void) {
 }
 
 static void row_draw_distance(void) {
-    static const char *const vals[] = {"off", "subtle", "balanced", "extended"};
-    const char *names[4] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DRAW_DISTANCE_SUBTLE),
-                            menu_text(UI_MENU_DRAW_DISTANCE_BALANCED), menu_text(UI_MENU_DRAW_DISTANCE_EXTENDED)};
-    opt_choice_list("TOTK_DRAW_DISTANCE", UI_MENU_DRAW_DISTANCE, vals, names, 4, UI_MENU_DRAW_DISTANCE_DESC);
+    static const char *const vals[] = {"off", "subtle", "balanced", "extended", "double"};
+    const char *names[5] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DRAW_DISTANCE_SUBTLE),
+                            menu_text(UI_MENU_DRAW_DISTANCE_BALANCED), menu_text(UI_MENU_DRAW_DISTANCE_EXTENDED),
+                            menu_text(UI_MENU_DRAW_DISTANCE_DOUBLE)};
+    opt_choice_list("TOTK_DRAW_DISTANCE", UI_MENU_DRAW_DISTANCE, vals, names, 5, UI_MENU_DRAW_DISTANCE_DESC);
 }
 
 static void row_gpu(void) {

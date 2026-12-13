@@ -327,12 +327,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
-                                   "Higher scales the display and load radii (1.20x, 1.35x, 1.50x) and widens the LOD middle "
-                                   "band (50 -> 60, 70, 80 m). Display radius capped at 1000 m; load radius at least 20 m "
-                                   "beyond display and capped at 1050 m. The actor heap grows by 32 MiB (Subtle/Balanced) or 64 MiB (Extended). Takes effect at the next start.\nPerformance: more scenery alive costs CPU and GPU; Extended is the dearest.",
+                                   "Higher scales the display and load radii (1.20x, 1.35x, 1.50x, 2.00x) and widens the LOD middle "
+                                   "band (50 -> 60, 70, 80, 100 m). Display radius capped at 1000 m (2000 m on Experimental); load radius at least 20 m "
+                                   "beyond display and capped at 1050 m (2050 m). The actor heap grows by 32 MiB (Subtle/Balanced), 64 MiB (Extended) or 128 MiB (Experimental). Takes effect at the next start.\nPerformance: more scenery alive costs CPU and GPU; Experimental (2.00x) is untested upstream, can cost a lot and may destabilise crowded areas.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "Subtle (1.20x)",
     [UI_MENU_DRAW_DISTANCE_BALANCED] = "Balanced (1.35x)",
     [UI_MENU_DRAW_DISTANCE_EXTENDED] = "Extended (1.50x)",
+    [UI_MENU_DRAW_DISTANCE_DOUBLE] = "Experimental (2.00x)",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
                                  "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
@@ -5708,12 +5709,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hasta dónde el juego mantiene el escenario estático (objetos de terreno, árboles, rocas, ruinas, cuevas). "
-                                   "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x) y ensancha la "
-                                   "banda LOD media (50 -> 60, 70, 80 m). Radio de visualización máx. 1000 m; radio de "
-                                   "carga al menos 20 m más y máx. 1050 m. El montón de actores crece 32 MiB (Sutil/Equilibrado) o 64 MiB (Extendida). Se aplica en el próximo inicio.\nRendimiento: más escenario vivo cuesta CPU y GPU; Extendida es la más cara.",
+                                   "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x, 2,00x) y ensancha la "
+                                   "banda LOD media (50 -> 60, 70, 80, 100 m). Radio de visualización máx. 1000 m (2000 m en Experimental); radio de "
+                                   "carga al menos 20 m más y máx. 1050 m (2050 m). El montón de actores crece 32 MiB (Sutil/Equilibrado), 64 MiB (Extendida) o 128 MiB (Experimental). Se aplica en el próximo inicio.\nRendimiento: más escenario vivo cuesta CPU y GPU; Experimental (2,00x) no está probado upstream, puede costar mucho y desestabilizar zonas pobladas.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "Sutil (1,20x)",
     [UI_MENU_DRAW_DISTANCE_BALANCED] = "Equilibrado (1,35x)",
     [UI_MENU_DRAW_DISTANCE_EXTENDED] = "Extendida (1,50x)",
+    [UI_MENU_DRAW_DISTANCE_DOUBLE] = "Experimental (2,00x)",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
                                  "para DLAA, Calidad y Equilibrado, M para Rendimiento, L para Ultrarrendimiento. J: "
