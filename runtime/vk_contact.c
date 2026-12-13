@@ -8,7 +8,13 @@
 // under stones and in grass that the shadow maps are too coarse for. Surfaces turned away from the sun are left alone:
 // they get no direct light to take away, and the colour the composite wrote already holds their ambient light and fog.
 // The same pass can apply ambient occlusion from nearby geometry in all directions, independent of sunlight.
-// It uses the same camera and depth inputs and runs before transparencies and post-processing.
+// It uses the same camera and depth inputs and runs before transparencies and post-processing. XeGTAO first
+// builds the reference's prefiltered depth chain (four levels from half size down, in metres, in an image of
+// this file's own that only grows) with the same pipeline in its prefilter mode, and its horizons sample that
+// chain trilinearly at the level covering each step; reading raw texels, or four corner taps at a quantised
+// spread, left blocks of pixels sharing one horizon, which showed as square tiling on smooth surfaces and
+// around the feet at a large radius. Its denoise then runs two edge-aware bilateral stages over a two-pixel
+// halo, guided by the tile's depths and normals, so the wider blur stops at walls and silhouettes.
 //
 // vk_contact_plan decides that in replay order and vk_contact_exec records it: a chunked replay's scan
 // plans the march (vk_exec.c scan_contact) and the chunk that holds its op records it.
@@ -80,7 +86,17 @@ static struct {
     unsigned requested, taken;         // variants asked for, and those the builder has started
     int running;
     PlatThread *worker;
-    VkSampler sampler;
+    VkSampler sampler, sampler_mip;    // nearest for the game's targets; linear trilinear for the XeGTAO depth chain
+    int mip_filter;                    // the device filters R32F linearly: the chain is built and sampled
+    int mip_logged;                    // the chain image could not be made: logged once, the XeGTAO dispatch is skipped
+    struct {                           // the XeGTAO prefiltered depth chain (contact_shadow.comp xegtao_prefilter):
+        uint32_t w, h, levels, fresh;  // scene size covered (only grows, even), chain levels, layout barrier still due
+        VkImage img;
+        VmaAllocation mem;
+        VkImageView view;              // every level, sampled by the main pass
+        VkImageView level[4];          // one level each, written by the prefilter
+        VkImageView src[4];            // one level each, read by the next prefilter level
+    } mip;
     VkExecTarget scene, depth;         // the last G-buffer's scene colour and linear depth
     VkExecTarget sun;                  // this frame's half-resolution lighting target (is_lighting); no img: none seen
     uint64_t sun_frame;                // gfx_counters.frames when sun was taken: it serves that frame only
@@ -337,7 +353,7 @@ static int init(VkCtx *c) {
     const char *e = cfg_get("TOTK_CONTACT_DEBUG");   // 1: the contact shadow factor in grey, 2: the sun visibility, 3: the overhead cover
     C.debug = C.strength && e ? atoi(e) : 0;
     C.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[4] = {
+    VkDescriptorSetLayoutBinding b[6] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
@@ -345,20 +361,32 @@ static int init(VkCtx *c) {
         {.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 4, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 5, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 4, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 80};
+                                           .bindingCount = 6, .pBindings = b};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
                               .minFilter = VK_FILTER_NEAREST, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0};
+    VkSamplerCreateInfo sm = si;
+    sm.magFilter = sm.minFilter = VK_FILTER_LINEAR, sm.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR, sm.maxLod = 3;
+    // The depth chain is R32F in metres: storing into it is mandatory format support, filtering it linearly is
+    // not. Without linear filtering the XeGTAO horizons keep the shader's footprint summary instead.
+    VkFormatProperties r32;
+    vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_R32_SFLOAT, &r32);
+    C.mip_filter = (r32.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
     if (!C.push || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &C.dsl) != VK_SUCCESS ||
         vkCreatePipelineLayout(c->device, &li, NULL, &C.layout) != VK_SUCCESS ||
-        vkCreateSampler(c->device, &si, NULL, &C.sampler) != VK_SUCCESS) {
+        vkCreateSampler(c->device, &si, NULL, &C.sampler) != VK_SUCCESS ||
+        vkCreateSampler(c->device, &sm, NULL, &C.sampler_mip) != VK_SUCCESS) {
         rt_log("vk: contact shadows and AO unavailable: compute setup failed");
         return 0;
     }
@@ -498,6 +526,80 @@ static void mem_barrier(VkCommandBuffer cb) {
                            .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
     VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
     vkCmdPipelineBarrier2(cb, &d);
+}
+
+// The XeGTAO depth chain's image, freed when the GPU is done with the submission that replaced it (mip_for).
+typedef struct {
+    VkImage img;
+    VmaAllocation mem;
+    VkImageView view, level[4], src[4];
+} MipImage;
+
+static void mip_free(void *arg) {
+    MipImage *m = arg;
+    VkCtx *c = vk_ctx();
+    if (c) {
+        if (m->view) vkDestroyImageView(c->device, m->view, NULL);
+        for (int i = 0; i < 4; i++) {
+            if (m->level[i]) vkDestroyImageView(c->device, m->level[i], NULL);
+            if (m->src[i]) vkDestroyImageView(c->device, m->src[i], NULL);
+        }
+        if (m->img) vmaDestroyImage(c->vma, m->img, m->mem);
+    }
+    free(m);
+}
+
+// C.mip large enough for a w x h scene: as it is, or a new image covering both sizes (the scene sits in its top
+// left; the shader scales its chain uv by scene over covered size). The image's level 0 is the half-size level
+// and it holds four levels, down to a sixteenth, the deepest the reference sampling offset reaches at the
+// 128-pixel step cap. A new image still needs its layout barrier recorded, which march does after its own full
+// barrier (C.mip.fresh): recording one here could land inside the game's open pass. 0: no memory; the caller
+// skips the XeGTAO dispatch, whose shader declares the chain's r32f storage binding.
+static int mip_for(VkExec *ex, uint32_t w, uint32_t h) {
+    if (C.mip.img && C.mip.w >= w && C.mip.h >= h) return 1;
+    uint32_t nw = ((C.mip.w > w ? C.mip.w : w) + 1) & ~1u, nh = ((C.mip.h > h ? C.mip.h : h) + 1) & ~1u;
+    uint32_t levels = 4;
+    while (levels > 1 && ((nw >> levels) == 0 || (nh >> levels) == 0)) levels--;
+    VkCtx *c = vk_ctx();
+    MipImage *n = calloc(1, sizeof *n);
+    VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                            .format = VK_FORMAT_R32_SFLOAT, .extent = {nw / 2, nh / 2, 1}, .mipLevels = levels,
+                            .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+                            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    int ok = n && vmaCreateImage(c->vma, &ii, &ai, &n->img, &n->mem, NULL) == VK_SUCCESS;
+    for (uint32_t i = 0; ok && i <= levels; i++) {   // i == levels: the all-levels sampled view
+        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = n->img,
+                                    .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R32_SFLOAT,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, i == levels ? 0 : i,
+                                                         i == levels ? levels : 1, 0, 1}};
+        ok = vkCreateImageView(c->device, &vi, NULL, i == levels ? &n->view : &n->level[i]) == VK_SUCCESS;
+        if (ok && i < levels)
+            ok = vkCreateImageView(c->device, &vi, NULL, &n->src[i]) == VK_SUCCESS;
+    }
+    if (!ok) {
+        if (n) mip_free(n);
+        if (!C.mip_logged) {
+            C.mip_logged = 1;
+            rt_log("vk: XeGTAO unavailable: its depth chain image could not be made");
+        }
+        return 0;
+    }
+    MipImage *old = malloc(sizeof *old);
+    if (old) {
+        *old = (MipImage){.img = C.mip.img, .mem = C.mip.mem, .view = C.mip.view};
+        memcpy(old->level, C.mip.level, sizeof old->level);
+        memcpy(old->src, C.mip.src, sizeof old->src);
+        if (old->img) vk_completion_add(ex->fence, mip_free, old);
+        else free(old);
+    }
+    C.mip.w = nw, C.mip.h = nh, C.mip.levels = levels, C.mip.fresh = 1;
+    C.mip.img = n->img, C.mip.mem = n->mem, C.mip.view = n->view;
+    memcpy(C.mip.level, n->level, sizeof C.mip.level);
+    memcpy(C.mip.src, n->src, sizeof C.mip.src);
+    free(n);
+    return 1;
 }
 
 // The half-resolution lighting pass after the G-buffer: eight targets at half the scene's size, the first RGBA8.
@@ -688,19 +790,46 @@ static void march(VkExec *ex, const VkExecJob *j) {
     VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
                                                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
                                  : VK_NULL_HANDLE;
+    // XeGTAO reads its horizons from a prefiltered depth chain (the reference XeGTAO_PrefilterDepths), built by
+    // the same pipeline in its prefilter mode before the main dispatch. The chain image is made here, on the
+    // host; its layout barrier is recorded below, after the full barrier. It must exist and be in GENERAL
+    // whenever that pipeline runs, sampled or not, because the shader declares its r32f storage binding; if it
+    // cannot be made the dispatch is skipped rather than bound a dummy of the wrong format. Without linear R32F
+    // filtering the chain is not built or sampled and the horizons keep the shader's footprint summary
+    // (pc.mip.w stays 0).
+    if (variant != 0 && !mip_for(ex, j->scene.width, j->scene.height)) return;
+    int chain = variant != 0 && C.mip_filter && !C.debug;
     VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_CONTACT);
     // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_exec.c barrier_to): the
     // G-buffer's linear depth and scene colour are such images once a draw sampled them in their own pass, and the march
     // binds them in GENERAL. A memory barrier alone left them in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT.
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
-    float pcv[20] = {0};
+    if (variant != 0 && C.mip.fresh) {
+        C.mip.fresh = 0;
+        VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                                    .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                    .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = C.mip.img,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, 1}};
+        VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1,
+                               .pImageMemoryBarriers = &ib};
+        vkCmdPipelineBarrier2(cb, &di);
+        ex->recorded++;
+    }
+    float pcv[24] = {0};
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
     pcv[12] = pcv[3] > 0.0f ? (float)C.debug : 0.0f;
     pcv[3] *= C.sun_ramp;   // 0 with no sun visibility: the dispatch then serves the AO alone
     pcv[13] = sun ? 1.0f : 0.0f;
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
+    pcv[18] = variant != 0 ? (float)j->scene.width / (float)C.mip.w : 1.0f;   // the scene in the chain's top left
+    pcv[19] = variant != 0 ? (float)j->scene.height / (float)C.mip.h : 1.0f;
+    pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
     if (!C.logged && j->pc[3] > 0.0f) {
         C.logged = 1;
         rt_log("vk: contact shadows on a %ux%u scene, sun toward %.3f %.3f %.3f (view space), near %g, far %g; %s",
@@ -713,8 +842,10 @@ static void march(VkExec *ex, const VkExecJob *j) {
     }
     VkDescriptorImageInfo ii = {C.sampler, in, VK_IMAGE_LAYOUT_GENERAL}, oi = {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL},
                           si = {C.sampler, sun ? sun : in, VK_IMAGE_LAYOUT_GENERAL},   // not read without a sun view
-                          ui = {C.sampler, up ? up : in, VK_IMAGE_LAYOUT_GENERAL};     // not read without an up view
-    VkWriteDescriptorSet w[4] = {
+                          ui = {C.sampler, up ? up : in, VK_IMAGE_LAYOUT_GENERAL},     // not read without an up view
+                          mi = {VK_NULL_HANDLE, variant != 0 ? C.mip.level[0] : out, VK_IMAGE_LAYOUT_GENERAL},
+                          ci = {C.sampler_mip, variant != 0 ? C.mip.view : in, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[6] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -722,11 +853,41 @@ static void march(VkExec *ex, const VkExecJob *j) {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &si},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ui}};
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ui},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &mi},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ci}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 4, w);
+    if (chain) {
+        // The chain, level by level: level 1 from the game's raw depth, each next from the level above it, a
+        // barrier between levels so the next reads what the last wrote. The prefilter writes only its level
+        // (binding 4) and reads only its source (binding 0); the other bindings ride along unread.
+        for (uint32_t level = 1; level <= C.mip.levels; level++) {
+            uint32_t dw = j->scene.width >> level, dh = j->scene.height >> level;
+            if (!dw) dw = 1;
+            if (!dh) dh = 1;
+            float pre[24];
+            memcpy(pre, pcv, sizeof pre);
+            pre[8] = (float)dw, pre[9] = (float)dh, pre[10] = 1.0f / (float)dw, pre[11] = 1.0f / (float)dh;
+            pre[12] = 0.0f;
+            pre[20] = (float)level;                     // pc.mip.x: the level being written
+            pre[21] = 0.0f;                             // pc.mip.y: the source view holds one level, at lod 0
+            pre[22] = level == 1 ? 1.0f : 0.0f;         // pc.mip.z: the source is the game's raw depth
+            ii.imageView = level == 1 ? in : C.mip.src[level - 2];
+            mi.imageView = C.mip.level[level - 1];
+            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 6, w);
+            vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pre, pre);
+            vkCmdDispatch(cb, (dw + 15) / 16, (dh + 7) / 8, 1);
+            mem_barrier(cb);
+            ex->recorded += 4;
+        }
+        ii.imageView = in;
+        mi.imageView = C.mip.level[0];
+    }
+    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 6, w);
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pcv, pcv);
-    vkCmdDispatch(cb, (j->scene.width + 7) / 8, (j->scene.height + 7) / 8, 1);
+    vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
     vk_texture_storage_written(j->scene.img);   // the march wrote the scene colour: a fence write-back snapshot made before is stale
     mem_barrier(cb);   // and what follows sees the darkened colour
     vk_fx_times_end(cb, fx);
@@ -766,6 +927,16 @@ void vk_contact_release(void) {
         for (int k = 0; k < AO_PIPE_VARIANTS; k++)
             if (C.pipe[k]) vkDestroyPipeline(c->device, C.pipe[k], NULL);
         if (C.sampler) vkDestroySampler(c->device, C.sampler, NULL);
+        if (C.sampler_mip) vkDestroySampler(c->device, C.sampler_mip, NULL);
+        if (C.mip.img) {
+            MipImage *m = malloc(sizeof *m);
+            if (m) {
+                *m = (MipImage){.img = C.mip.img, .mem = C.mip.mem, .view = C.mip.view};
+                memcpy(m->level, C.mip.level, sizeof m->level);
+                memcpy(m->src, C.mip.src, sizeof m->src);
+                mip_free(m);
+            }
+        }
         if (C.layout) vkDestroyPipelineLayout(c->device, C.layout, NULL);
         if (C.dsl) vkDestroyDescriptorSetLayout(c->device, C.dsl, NULL);
     }

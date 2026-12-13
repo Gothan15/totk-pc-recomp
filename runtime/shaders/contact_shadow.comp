@@ -3,19 +3,24 @@
 // the sun marches a short way toward the sun through the linear depth target; when the ray passes behind something
 // close in front of it, the pixel is in a contact shadow the shadow maps are too coarse to show, and its colour is
 // darkened.
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 16, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D lin_depth;                // the game's linear depth: (z - near) / (far - near)
 layout(binding = 1, r11f_g11f_b10f) uniform image2D scene;       // the lit scene colour, darkened in place
 layout(binding = 2) uniform sampler2D sun_vis;                  // half-resolution lighting: alpha is sun visibility
 layout(binding = 3) uniform sampler2D up_face;                  // the game's enclosure cube, upward face (layer 2 as a 2D view)
+#ifdef XE_GTAO
+layout(binding = 4, r32f) uniform image2D depth_mip_out;         // XeGTAO depth prefilter: the mip level being written
+layout(binding = 5) uniform sampler2D depth_mips;               // that chain, level 0 of the image at half the scene size, in metres
+#endif
 
 layout(push_constant) uniform Params {
     vec4 proj;    // projection x scale, y scale, far plane, strength (0..1)
     vec4 light;   // view-space direction toward the sun (xyz), march length in metres (w)
-    vec4 size;    // width, height, 1/width, 1/height
+    vec4 size;    // width, height, 1/width, 1/height (of the prefilter's destination level while it runs)
     vec4 opt;     // contact debug mode, sun visibility bound, AO strength (0..3), AO radius in metres
-    vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, unused, unused
+    vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
+    vec4 mip;     // prefilter: level being written (1..4, 0 in the main pass), source lod in binding 0 (its view holds one level), 1 while the source is the game's raw depth, chain levels the main pass may sample (0: none, the footprint fallback)
 } pc;
 
 float metres(float d) {   // the linear depth target's value as the distance in front of the camera
@@ -132,10 +137,12 @@ float contact_factor(ivec2 px, vec3 p, vec3 normal, float vis) {
 layout(constant_id = 0) const uint xe_quality = 2;
 const int xe_slices = xe_quality == 0 ? 1 : xe_quality == 1 ? 2 : xe_quality == 2 ? 3 : 9;
 const int xe_steps = xe_quality < 2 ? 2 : 3;
-const int TILE = 10;   // 8x8 output pixels and a one-pixel halo for the filter
-shared float xe_occlusion[TILE * TILE];
-shared vec4 xe_edges[TILE * TILE];
-shared vec3 xe_normals[TILE * TILE];   // kept so main() reuses the centre normal instead of fetching it again
+const int TILE_X = 20, TILE_Y = 12;   // 16x8 output pixels and a two-pixel halo: the denoise runs twice over the tile
+shared float xe_occlusion[TILE_X * TILE_Y];
+shared float xe_denoised[TILE_X * TILE_Y];   // the first denoise stage, read by the second
+shared float xe_depths[TILE_X * TILE_Y];     // metres, 0 where no surface: the denoise's bilateral guide
+shared vec4 xe_edges[TILE_X * TILE_Y];
+shared vec3 xe_normals[TILE_X * TILE_Y];   // kept so main() reuses the centre normal instead of fetching it again
 
 vec4 xegtao_edges(vec4 neighbour_raw, float center) {
     vec4 delta = vec4(metres(neighbour_raw.x), metres(neighbour_raw.y),
@@ -145,15 +152,18 @@ vec4 xegtao_edges(vec4 neighbour_raw, float center) {
     return clamp(1.25 - min(abs(delta), abs(adjusted)) / max(center * 0.011, 1e-9), 0.0, 1.0);
 }
 
-// The reference main pass never reads raw depth: XeGTAO_PrefilterDepths first builds a mip chain whose texels
-// are XeGTAO_DepthMIPFilter weighted averages of the 2x2 block below (the farthest depth counts fully, nearer
-// ones fade over 0.615 of 0.75 times the effect radius), and the main pass samples the mip whose texel covers
-// the step's footprint, mipLevel = clamp(log2(step length) - 3.3, 0, levels), DepthMIPSamplingOffset 3.3. This
-// port has no prefilter pass, so a step that lands far from its pixel summarises its footprint here instead:
-// four taps spread over the footprint, combined with the filter's own weights. Reading one raw texel per step
-// left every pixel whose step landed on the same texel with the same horizon, and the max over a handful of such
-// shared horizons is the square tiling XeGTAO showed on smooth surfaces at every quality level; HBAO+ averages
-// many taps and stayed clean.
+// The reference main pass never reads raw depth at a distance: XeGTAO_PrefilterDepths first builds a mip chain
+// whose texels are XeGTAO_DepthMIPFilter weighted averages of the 2x2 block below (the farthest depth counts
+// fully, nearer ones fade over 0.615 of 0.75 times the effect radius), and the main pass samples the mip whose
+// texel covers the step's footprint, mipLevel = clamp(log2(step length) - 3.3, 0, levels), DepthMIPSamplingOffset
+// 3.3, with trilinear filtering between levels. This port now builds that chain too (xegtao_prefilter below,
+// recorded by vk_contact.c before the main dispatch; the image's level 0 is the half-size level, so a chain level
+// L is sampled at lod L - 1 and a step too close for level 1 blends from the raw depth). Reading one raw texel per
+// step, or summarising the footprint from four corner taps at a quantised spread as this port did before the chain
+// existed, left whole blocks of pixels sharing one horizon, and the max over a handful of such shared horizons is
+// the square tiling XeGTAO showed on smooth surfaces and around the feet at a large radius, at every quality
+// level; the 3x3 denoise cannot remove a plateau wider than itself. The footprint summary stays only as the
+// fallback for a device whose R32F cannot be filtered linearly (pc.mip.w == 0).
 float xegtao_footprint_depth(ivec2 q, float centre, int level, float radius) {
     int h = 1 << (level - 1);
     ivec2 last = ivec2(pc.size.xy) - 1;
@@ -173,15 +183,56 @@ float xegtao_footprint_depth(ivec2 q, float centre, int level, float radius) {
     return weighted / sum;
 }
 
+// One level of the depth chain: each texel is the reference filter over the 2x2 block below it, in metres. A tap
+// with no surface (the sky, or a chain texel that was all sky and holds the far plane) takes the farthest real
+// depth of the block instead of the far plane, so a silhouette texel keeps its occluder rather than averaging it
+// away against the sky; a block with no surface at all writes the far plane, which the horizon reads as open.
+void xegtao_prefilter() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    int lod = int(pc.mip.y);
+    float radius = pc.opt.w * 1.457;   // the main pass's effect radius, as the reference's filter takes it
+    float d[4];
+    float farthest = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 at = px * 2 + ivec2(i & 1, i >> 1);
+        float raw = texelFetch(lin_depth, at, lod).x;
+        bool real = pc.mip.z > 0.5 ? (raw > 0.0 && raw < 0.999) : (raw > 0.0 && raw < pc.proj.z * 0.999);
+        d[i] = real ? (pc.mip.z > 0.5 ? metres(raw) : raw) : -1.0;
+        farthest = max(farthest, d[i]);
+    }
+    if (!(farthest > 0.0)) {
+        imageStore(depth_mip_out, px, vec4(pc.proj.z));
+        return;
+    }
+    float sum = 0.0, weighted = 0.0;
+    for (int i = 0; i < 4; i++) {
+        if (d[i] < 0.0) d[i] = farthest;
+        float w = clamp(1.626 - (farthest - d[i]) / (0.46125 * radius), 0.0, 1.0);
+        weighted += w * d[i];
+        sum += w;
+    }
+    imageStore(depth_mip_out, px, vec4(weighted / sum));
+}
+
 float xegtao_horizon(ivec2 q, vec3 p, vec3 view_dir, float radius, float open_horizon, float dist_px) {
     if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.size.xy)))) return open_horizon;
     float depth = texelFetch(lin_depth, q, 0).x;
     if (!(depth > 0.0 && depth < 0.999)) return open_horizon;
     float z = metres(depth);
-    // A step far from the pixel covers a footprint of depth, not one texel: read it summarised, at the mip the
-    // reference would sample for this step length (rounded to a level; a fused pass has no chain to blend over).
-    int level = dist_px > 1.0 ? clamp(int(log2(dist_px) - 3.3 + 0.5), 0, 4) : 0;
-    if (level > 0) z = xegtao_footprint_depth(q, z, level, radius);
+    // A step far from the pixel covers a footprint of depth, not one texel: read it from the prefiltered chain at
+    // the level the reference samples for this step length, trilinearly, blending in from the raw depth below
+    // level 1 so the horizon has no step where the chain takes over. Without a chain, summarise the footprint
+    // from four taps at the rounded level instead.
+    float level = dist_px > 1.0 ? clamp(log2(dist_px) - 3.3, 0.0, 4.0) : 0.0;
+    if (pc.mip.w > 0.5 && level > 0.0) {
+        float chain = textureLod(depth_mips, (vec2(q) + 0.5) * pc.size.zw * pc.depth.zw,
+                                 clamp(level - 1.0, 0.0, pc.mip.w - 1.0)).x;
+        if (!(chain > 0.0 && chain < pc.proj.z * 0.999)) return open_horizon;   // the footprint was all sky
+        z = mix(z, chain, min(level, 1.0));
+    } else if (level > 0.5) {
+        z = xegtao_footprint_depth(q, z, clamp(int(level + 0.5), 1, 4), radius);
+    }
     vec3 delta = view_pos((vec2(q) + 0.5) * pc.size.zw, z) - p;
     float dist = length(delta);
     if (dist <= 0.001 || dist >= radius) return open_horizon;
@@ -233,40 +284,75 @@ float xegtao_sample(ivec2 px, vec3 p, vec3 normal) {
     return ao * smoothstep(1.0, 4.0, projected.y) * (1.0 - smoothstep(40.0, 80.0, -p.z));
 }
 
+// One 3x3 denoise step at tile texel i, reading the raw occlusion (stage 0) or the first stage's result
+// (stage 1). The reference weights (XeGTAO_Denoise) come from the edge weights between the centre and each
+// neighbour; on top of those, a bilateral guide from the tile's own depths and normals keeps the blur on the
+// centre's surface: a neighbour across a wall or a silhouette is far in depth or turned away, and its weight
+// falls to nothing however the edge weights leaked, so occlusion does not bleed through geometry. A neighbour
+// with no surface (depth 0, occlusion 0) is far in depth by construction and never dilutes the centre.
+float xegtao_denoise(int i, int stage) {
+    vec4 l = xe_edges[i - 1], r = xe_edges[i + 1], t = xe_edges[i - TILE_X], b = xe_edges[i + TILE_X];
+    vec4 edge = xe_edges[i] * vec4(l.y, r.x, t.w, b.z);
+    // The reference denoise leaks a little weight back into a pixel boxed in by edges on all sides (threshold
+    // 2.5, strength 0.5); without it such a pixel keeps its raw value, noise and all. The bilateral guide below
+    // still vetoes a leaked weight that crosses a depth step.
+    edge = clamp(edge + clamp(1.5 - dot(edge, vec4(1.0)), 0.0, 1.0) * (0.5 / 1.5), 0.0, 1.0);
+    // A diagonal sample can reach the centre through either adjacent edge.
+    vec4 diag = 0.425 * vec4(edge.x * l.z + edge.z * t.x, edge.y * r.z + edge.z * t.y,
+                             edge.x * l.w + edge.w * b.x, edge.y * r.w + edge.w * b.y);
+    float zc = xe_depths[i];
+    vec3 nc = xe_normals[i];
+    float sigma = max(0.03 * zc, 0.08);   // depth steps a surface's own slope makes between neighbours pass; a wall does not
+    ivec4 side = ivec4(i - 1, i + 1, i - TILE_X, i + TILE_X);
+    ivec4 corner = ivec4(i - TILE_X - 1, i - TILE_X + 1, i + TILE_X - 1, i + TILE_X + 1);
+    vec4 side_ao, diag_ao;
+    for (int k = 0; k < 4; k++) {
+        float zs = xe_depths[side[k]], zd = xe_depths[corner[k]];
+        float facing_s = max(dot(nc, xe_normals[side[k]]), 0.0);
+        float facing_d = max(dot(nc, xe_normals[corner[k]]), 0.0);
+        edge[k] *= exp(-abs(zs - zc) / sigma) * (0.25 + 0.75 * facing_s * facing_s);
+        diag[k] *= exp(-abs(zd - zc) / sigma) * (0.25 + 0.75 * facing_d * facing_d);
+        side_ao[k] = stage == 0 ? xe_occlusion[side[k]] : xe_denoised[side[k]];
+        diag_ao[k] = stage == 0 ? xe_occlusion[corner[k]] : xe_denoised[corner[k]];
+    }
+    float centre = stage == 0 ? xe_occlusion[i] : xe_denoised[i];
+    // The centre counts DenoiseBlurBeta (1.2), as in the reference's final denoise pass.
+    return (1.2 * centre + dot(edge, side_ao) + dot(diag, diag_ao)) / (1.2 + dot(edge + diag, vec4(1.0)));
+}
+
 float xegtao_tile() {
-    ivec2 origin = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) - 1;
+    ivec2 origin = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) - 2;
     ivec2 last = ivec2(pc.size.xy) - 1;
-    for (int i = int(gl_LocalInvocationIndex); i < TILE * TILE; i += 64) {
-        ivec2 px = clamp(origin + ivec2(i % TILE, i / TILE), ivec2(0), last);
+    for (int i = int(gl_LocalInvocationIndex); i < TILE_X * TILE_Y; i += 128) {
+        ivec2 px = clamp(origin + ivec2(i % TILE_X, i / TILE_X), ivec2(0), last);
         float d = texelFetch(lin_depth, px, 0).x;
         float z = metres(d);
         xe_edges[i] = vec4(0.0);
         xe_occlusion[i] = 0.0;
+        xe_depths[i] = 0.0;
         xe_normals[i] = vec3(0.0);
         if (d > 0.0 && d < 0.999 && z <= 80.0) {
             vec3 p = view_pos((vec2(px) + 0.5) * pc.size.zw, z);
             vec4 depths = neighbour_depths(px);   // one read feeds the normal and the edge weights
             vec3 normal = normal_from_depths(px, p, depths);
             xe_edges[i] = xegtao_edges(depths, z);
+            xe_depths[i] = z;
             xe_normals[i] = normal;
             xe_occlusion[i] = xegtao_sample(px, p, normal);
         }
     }
     barrier();
-    int i = int(gl_LocalInvocationID.y + 1) * TILE + int(gl_LocalInvocationID.x + 1);
-    vec4 l = xe_edges[i - 1], r = xe_edges[i + 1], t = xe_edges[i - TILE], b = xe_edges[i + TILE];
-    vec4 edge = xe_edges[i] * vec4(l.y, r.x, t.w, b.z);
-    // The reference denoise (XeGTAO_Denoise) leaks a little weight back into a pixel boxed in by edges on all
-    // sides (threshold 2.5, strength 0.5); without it such a pixel keeps its raw value, noise and all.
-    edge = clamp(edge + clamp(1.5 - dot(edge, vec4(1.0)), 0.0, 1.0) * (0.5 / 1.5), 0.0, 1.0);
-    // A diagonal sample can reach the centre through either adjacent edge.
-    vec4 diag = 0.425 * vec4(edge.x * l.z + edge.z * t.x, edge.y * r.z + edge.z * t.y,
-                             edge.x * l.w + edge.w * b.x, edge.y * r.w + edge.w * b.y);
-    vec4 side_ao = vec4(xe_occlusion[i - 1], xe_occlusion[i + 1], xe_occlusion[i - TILE], xe_occlusion[i + TILE]);
-    vec4 diag_ao = vec4(xe_occlusion[i - TILE - 1], xe_occlusion[i - TILE + 1],
-                        xe_occlusion[i + TILE - 1], xe_occlusion[i + TILE + 1]);
-    // The centre counts DenoiseBlurBeta (1.2), as in the reference's final denoise pass.
-    return (1.2 * xe_occlusion[i] + dot(edge, side_ao) + dot(diag, diag_ao)) / (1.2 + dot(edge + diag, vec4(1.0)));
+    // Two denoise stages over the halo: the first fills the inner tile (every texel the second stage reads),
+    // the second produces the output. One 3x3 stage, all the reference needs over its prefiltered horizons at
+    // its own radius, left the low-frequency plateaus a 300% radius makes here standing; two stages reach
+    // 5x5 while each step still answers to the edge and bilateral weights, so the wider blur stops at walls.
+    for (int n = int(gl_LocalInvocationIndex); n < (TILE_X - 2) * (TILE_Y - 2); n += 128) {
+        int i = (n / (TILE_X - 2) + 1) * TILE_X + (n % (TILE_X - 2)) + 1;
+        xe_denoised[i] = xegtao_denoise(i, 0);
+    }
+    barrier();
+    int i = int(gl_LocalInvocationID.y + 2) * TILE_X + int(gl_LocalInvocationID.x + 2);
+    return xegtao_denoise(i, 1);
 }
 #else
 // HBAO+ style obscurance: distance-weighted normal elevation over 32 radial depth taps and four detail taps.
@@ -322,6 +408,12 @@ shared float enclosure_covered;
 shared float enclosure_centre;
 
 void main() {
+#ifdef XE_GTAO
+    if (pc.mip.x > 0.5) {   // a depth chain level, recorded before the main dispatch (vk_contact.c)
+        xegtao_prefilter();
+        return;
+    }
+#endif
     if (pc.depth.y > 0.5) {
         if (gl_LocalInvocationIndex == 0u) {
             float covered = 0.0;
@@ -369,7 +461,7 @@ void main() {
 #ifdef XE_GTAO
     // The tile already derived this pixel's normal from the same depths; reaching here means the centre depth
     // passed the tile's own test, so the shared value is the one normal_at would recompute.
-    vec3 normal = xe_active ? xe_normals[int(gl_LocalInvocationID.y + 1) * TILE + int(gl_LocalInvocationID.x + 1)]
+    vec3 normal = xe_active ? xe_normals[int(gl_LocalInvocationID.y + 2) * TILE_X + int(gl_LocalInvocationID.x + 2)]
                             : normal_at(px, p);
 #else
     vec3 normal = normal_at(px, p);
