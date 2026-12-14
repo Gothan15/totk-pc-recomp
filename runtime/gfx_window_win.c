@@ -90,6 +90,36 @@ static void keep_awake(int on) {
 // place behind the user's windows and takes no focus.
 static int g_mode = GFX_WINDOW_WINDOWED;   // the mode the window is in (window thread)
 
+// Puts the popup window over the whole monitor and checks the client area really is the monitor's size: a framed
+// window as tall as the monitor (window_size = 1920x1080 on a 1080p screen) has a client area shorter than the
+// monitor by the frame's height, and a maximized window can keep that shorter size through the style
+// change, so the swapchain came out 1920x1055 at DPI 120 while the setting said 1920x1080. Restoring first and
+// placing the window again is what makes the client area the monitor's native size. Window thread.
+static int cover_monitor(HWND h, const MONITORINFO *mi, int top) {
+    int mw = mi->rcMonitor.right - mi->rcMonitor.left, mh = mi->rcMonitor.bottom - mi->rcMonitor.top;
+    UINT flags = SWP_NOOWNERZORDER | SWP_FRAMECHANGED | (top ? 0 : SWP_NOZORDER) |
+                 (g_background ? SWP_NOZORDER | SWP_NOACTIVATE : 0);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        SetWindowPos(h, top && !g_background ? HWND_TOP : NULL, mi->rcMonitor.left, mi->rcMonitor.top, mw, mh, flags);
+        RECT c;
+        if (GetClientRect(h, &c) && c.right == mw && c.bottom == mh) return 1;
+        if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+        if (!IsIconic(h)) flags |= SWP_SHOWWINDOW;   // a minimized window stays minimized; it re-covers on restore
+    }
+    RECT c = {0};
+    GetClientRect(h, &c);
+    rt_log("gfx: warning: fullscreen client area %ldx%ld is not the monitor's %dx%d at DPI %u; the swapchain follows "
+           "the client area", c.right, c.bottom, mw, mh, gfx_window_dpi());
+    return 0;
+}
+
+// Re-covers the monitor the window is on (display mode or DPI changed, or fullscreen geometry still pending).
+static void cover_current_monitor(HWND h, int top) {
+    MONITORINFO mi = {sizeof mi};
+    if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi) && cover_monitor(h, &mi, top))
+        gfx_window_mark_dirty();
+}
+
 static void set_mode(HWND h, int mode) {
     if (mode == g_mode) return;
     LONG style = GetWindowLongW(h, GWL_STYLE);
@@ -98,9 +128,7 @@ static void set_mode(HWND h, int mode) {
         if (!GetWindowPlacement(h, &g_saved_place) || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi))
             return;
         SetWindowLongW(h, GWL_STYLE, (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
-        SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
-                     mi.rcMonitor.bottom - mi.rcMonitor.top,
-                     SWP_NOOWNERZORDER | SWP_FRAMECHANGED | (g_background ? SWP_NOZORDER | SWP_NOACTIVATE : 0));
+        cover_monitor(h, &mi, 1);
     } else if (mode == GFX_WINDOW_WINDOWED) {
         SetWindowLongW(h, GWL_STYLE, (style & ~WS_POPUP) | WND_STYLE);
         if (g_background) g_saved_place.showCmd = SW_SHOWNOACTIVATE;
@@ -111,8 +139,11 @@ static void set_mode(HWND h, int mode) {
     }
     g_mode = mode;
     gfx_window_mark_dirty();   // borderless <-> exclusive keeps the geometry; the swapchain still changes
-    rt_log("gfx: window mode %s", mode == GFX_WINDOW_EXCLUSIVE ? "exclusive"
-                                  : mode == GFX_WINDOW_BORDERLESS ? "borderless" : "windowed");
+    RECT c = {0};
+    GetClientRect(h, &c);
+    rt_log("gfx: window mode %s, client area %ldx%ld at DPI %u",
+           mode == GFX_WINDOW_EXCLUSIVE ? "exclusive" : mode == GFX_WINDOW_BORDERLESS ? "borderless" : "windowed",
+           c.right, c.bottom, gfx_window_dpi());
 }
 
 static void toggle_fullscreen(HWND h) {
@@ -241,9 +272,10 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         apply_settings(h);
         return 0;
     case WM_APP_FULLSCREEN:
-        if (gfx_cfg_window_mode() != GFX_WINDOW_WINDOWED && g_mode == GFX_WINDOW_WINDOWED) {
+        if (gfx_cfg_window_mode() != GFX_WINDOW_WINDOWED) {
             input_cursor_suspend(1);
-            set_mode(h, gfx_cfg_window_mode());
+            if (g_mode == GFX_WINDOW_WINDOWED) set_mode(h, gfx_cfg_window_mode());
+            else cover_current_monitor(h, 1);   // the geometry was pending or did not cover the monitor yet
             input_cursor_suspend(0);
         }
         return 0;
@@ -257,6 +289,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_DISPLAYCHANGE:
         refresh_rate_update(h, 1);
+        if (g_mode != GFX_WINDOW_WINDOWED) cover_current_monitor(h, 0);   // the monitor's native size may have changed
         break;
     case WM_GETDPISCALEDSIZE:   // a framed window keeps its client size in pixels on a monitor at another scale
         if (!is_fullscreen(h) && !IsZoomed(h)) {
@@ -276,9 +309,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         rt_log("gfx: window DPI %u (%u%%)", LOWORD(w), LOWORD(w) * 100u / USER_DEFAULT_SCREEN_DPI);
         if (is_fullscreen(h)) {   // keep covering the monitor the suggested rect lies on
             MONITORINFO mi = {sizeof mi};
-            if (GetMonitorInfoW(MonitorFromRect(s, MONITOR_DEFAULTTONEAREST), &mi))
-                SetWindowPos(h, NULL, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
-                             mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            if (GetMonitorInfoW(MonitorFromRect(s, MONITOR_DEFAULTTONEAREST), &mi)) cover_monitor(h, &mi, 0);
         } else {
             SetWindowPos(h, NULL, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
         }
@@ -361,6 +392,19 @@ static void window_main(void *arg) {
             raise_window(g_hwnd);   // a frontend's player may have no way to reach a window left behind
             FLASHWINFO fw = {.cbSize = sizeof fw, .hwnd = g_hwnd, .dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG};
             FlashWindowEx(&fw);
+            if (g_fs_pending && GetForegroundWindow() == g_hwnd) {
+                // The window is in front: take the fullscreen geometry now, on this thread, before wsys_open returns
+                // and the first swapchain is built. Leaving it to the queued activation raced that build, which read
+                // the framed window's client area (1920x1055 for a 1920x1080 window_size on a 1080p monitor at DPI
+                // 120: the frame's height is missing) and only the unlogged rebuild after it was native size.
+                g_fs_pending = 0;
+                input_cursor_suspend(1);
+                set_mode(g_hwnd, gfx_cfg_window_mode());
+                input_cursor_suspend(0);
+            } else if (g_fs_pending) {
+                rt_log("gfx: fullscreen waits for the first activation; until then the window stays framed and the "
+                       "swapchain follows its client area");
+            }
         }
         lw_game_window();   // the loading window closes now that the game's is on the screen
         note_applied();

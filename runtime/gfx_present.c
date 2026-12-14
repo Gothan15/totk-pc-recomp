@@ -707,8 +707,18 @@ static int build_swapchain(void) {
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(c->phys, g_surface, &caps) != VK_SUCCESS) return 0;
     int cw = 0, ch = 0;
     wsys_client_size(&cw, &ch);
+    // A defined currentExtent is the surface's size and the swapchain must take it as it is: when it is not the
+    // monitor's native size in a fullscreen mode, the window's client area is not covering the monitor yet (the
+    // back end logs and repairs that; gfx_window_win.c cover_monitor), and forcing a larger extent here would
+    // only make vkCreateSwapchainKHR fail. An undefined extent is the client area, kept inside the surface's range.
     VkExtent2D ext = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent
                                                             : (VkExtent2D){(uint32_t)cw, (uint32_t)ch};
+    if (caps.currentExtent.width == UINT32_MAX) {
+        if (ext.width < caps.minImageExtent.width) ext.width = caps.minImageExtent.width;
+        if (ext.height < caps.minImageExtent.height) ext.height = caps.minImageExtent.height;
+        if (ext.width > caps.maxImageExtent.width) ext.width = caps.maxImageExtent.width;
+        if (ext.height > caps.maxImageExtent.height) ext.height = caps.maxImageExtent.height;
+    }
     if (!ext.width || !ext.height) return 0;
     uint32_t nf = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(c->phys, g_surface, &nf, NULL);
@@ -737,7 +747,9 @@ static int build_swapchain(void) {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV,
         .latencyModeEnable = VK_TRUE
     };
-    int exclusive = gfx_cfg_window_mode() == GFX_WINDOW_EXCLUSIVE;
+    int mode = gfx_cfg_window_mode();
+    int exclusive = mode == GFX_WINDOW_EXCLUSIVE;
+    int exclusive_unsupported = 0;
 #ifdef _WIN32
     VkSurfaceFullScreenExclusiveWin32InfoEXT ex_win = {
         .sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT,
@@ -749,6 +761,7 @@ static int build_swapchain(void) {
         static int said;
         if (!said) said = 1, rt_log("gfx: exclusive fullscreen unsupported here; borderless instead");
         exclusive = 0;
+        exclusive_unsupported = 1;
     }
     if (exclusive && !ex_win.hmonitor) exclusive = 0;
 #else
@@ -809,9 +822,33 @@ static int build_swapchain(void) {
     vk_hdr_set_active(hdr);
     if (hdr) vk_hdr_metadata(g_sc, 1);
     g_sc_ext = ext;
+    int exclusive_held = g_sc_exclusive_held;
     free_capture();
     memset(g_shot_pending, 0, sizeof g_shot_pending);   // a copy still in flight goes with the old buffer
     vk_queue_unlock();
+    // Every build says what it made, not only the first: a rebuild after the fullscreen geometry lands is the one
+    // that decides the output size, and without this line the log kept the framed window's first swapchain
+    // (1920x1055) as if it were the picture's size. The effective mode is honest about the fallbacks: exclusive
+    // only when the display is held, borderless only when the client area covers the monitor.
+    {
+        int mw = 0, mh = 0, have_mon = gfx_window_monitor_size(&mw, &mh);
+        int covers = have_mon && cw == mw && ch == mh;
+#ifdef _WIN32
+        int held = exclusive_held;
+#else
+        int held = mode == GFX_WINDOW_EXCLUSIVE && covers;   // SDL sets the display mode itself
+        (void)exclusive_held;
+#endif
+        const char *effective = held ? "exclusive"
+                                : mode == GFX_WINDOW_WINDOWED ? "windowed"
+                                : covers ? "borderless" : "borderless pending (window does not cover the monitor yet)";
+        rt_log("gfx: swapchain %ux%u, client area %dx%d, monitor %dx%d, mode %s%s", ext.width, ext.height, cw, ch,
+               mw, mh, effective, exclusive_unsupported ? " (exclusive unsupported)" : "");
+        if (mode != GFX_WINDOW_WINDOWED && have_mon && (ext.width != (uint32_t)mw || ext.height != (uint32_t)mh))
+            rt_log("gfx: warning: fullscreen swapchain %ux%u is not the monitor's native %dx%d; it rebuilds when the "
+                   "window covers the monitor (F11 or the first activation applies the geometry)", ext.width,
+                   ext.height, mw, mh);
+    }
     if (fg_images) {
         static uint32_t said;
         if (said != g_sc_n)
