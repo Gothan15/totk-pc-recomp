@@ -156,6 +156,66 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(r.ran, ['check', 'prepare', 'cleanup'])
         self.assertEqual(self.bed.skipped(r)['lift'], 'not_needed')
 
+    def test_cancelled_update_is_journalled_and_the_release_does_not_move(self):
+        self.bed.run(release='1.0')
+        r = self.bed.run(release='1.1', inputs={'lift': 'v2'}, fail={'compile': 'cancel'})
+        self.assertEqual(r.result, 'cancelled')
+        # Half updated, not installed: the recorded release is still the old one and the journal names the
+        # step it stopped in, so the next run detects the interruption instead of counting it as done.
+        self.assertEqual(r.state['release'], '1.0')
+        self.assertEqual(r.state['run']['release'], '1.1')
+        self.assertEqual(r.state['run']['mode'], 'update')
+        self.assertEqual(r.state['run']['step'], 'compile')
+        self.assertEqual(r.state['run']['result'], 'cancelled')
+        self.assertIn('lift', r.state['run']['finished_steps'])
+        # The next run keeps the finished steps, verifies everything kept in full, finishes the update and
+        # only then moves the recorded release and clears the journal.
+        r = self.bed.run(release='1.1', inputs={'lift': 'v2'})
+        self.assertEqual((r.result, r.mode), ('ok', 'update'))
+        self.assertEqual(r.ran, ['check', 'compile', 'prepare', 'cleanup'])
+        self.assertEqual(sorted(r.verified), ['extract', 'lift'])   # prepare's key followed compile's, so it ran
+        warnings = [e for e in r.events if e['type'] == 'warning']
+        self.assertEqual([(w['id'], w['params']) for w in warnings],
+                         [('state.interrupted', {'step': 'compile'})])
+        self.assertEqual(r.state['release'], '1.1')
+        self.assertNotIn('run', r.state)
+
+    def test_killed_run_without_a_result_is_recovered_the_same_way(self):
+        self.bed.run(release='1.0')
+        # A kill or a power cut writes no result: the journal saved before the step is all that is left.
+        data = state.load(self.bed.dest)
+        data['run'] = {'release': '1.0', 'mode': 'resume', 'started': '2026-12-14T00:00:00Z',
+                       'step': 'prepare', 'finished_steps': ['check']}
+        state.save(self.bed.dest, data)
+        r = self.bed.run(release='1.0', verify_ok={'prepare': False})
+        # Same release, so without the journal nothing would be verified; with it, the kept output that does
+        # not check out runs again from zero and the rest is kept.
+        self.assertEqual(sorted(r.verified), ['compile', 'extract', 'prepare'])
+        self.assertEqual(r.ran, ['check', 'prepare', 'cleanup'])
+        self.assertNotIn('run', r.state)
+
+    def test_corrupt_journal_and_records_are_dropped_not_the_installation(self):
+        self.bed.dest.mkdir()
+        path = self.bed.dest / state.NAME
+        path.write_text(json.dumps({'format': 1, 'release': '1.0', 'run': 'half-written',
+                                    'inputs': {'base': {'name': 'x'}, 'update': {'name': 'u', 'size': 3,
+                                                                               'sha256': 'a' * 64}},
+                                    'steps': {'extract': {'key': 'k'}, 'compile': {'key': 42},
+                                              'prepare': {'key': 'p', 'folders': 'not-a-list'}}}))
+        data = state.load(self.bed.dest)
+        self.assertEqual(data['run'], {'corrupt': True})   # still proof of an interruption
+        self.assertEqual(set(data['steps']), {'extract'})  # the corrupt steps run again, the rest is kept
+        self.assertEqual(set(data['inputs']), {'update'})
+
+    def test_quarantine_moves_an_unreadable_state_aside(self):
+        self.bed.dest.mkdir()
+        (self.bed.dest / state.NAME).write_text('{not json')
+        aside = state.quarantine(self.bed.dest)
+        self.assertIsNotNone(aside)
+        self.assertEqual(aside.read_text(), '{not json')
+        self.assertFalse((self.bed.dest / state.NAME).exists())
+        self.assertIsNone(state.quarantine(self.bed.dest))
+
     def test_failed_check_writes_nothing(self):
         r = self.bed.run(fail={'check': 'error'})
         self.assertEqual(r.result, 'failed')
@@ -799,13 +859,20 @@ class PrepareTest(unittest.TestCase):
         if Path(script).name == 'make_romfs_patches.py':
             out = Path(args[args.index('--out') + 1])
             out.mkdir(parents=True, exist_ok=True)
-            (out / 'manifest.tsv').write_text('manifest')
+            # A manifest the full check accepts (steps.manifest_complete): one file, size and hash right.
+            (out / 'archive.bin').write_bytes(b'patched')
+            digest = hashlib.sha256(b'patched').hexdigest()
+            (out / 'manifest.tsv').write_text(f'# path\tsize\tsha256\toriginal_sha256\n'
+                                              f'archive.bin\t7\t{digest}\t{digest}\n')
         elif Path(script).name == 'prepare_shaders.py':
             (self.dest / 'shader-prepared.bin').write_bytes(b'prepared')
         elif Path(script).name == 'pack_shader_cache.py':
             cache = self.dest / 'shader-cache'
             cache.mkdir(exist_ok=True)
-            (cache / 'shader-cache.pack').write_bytes(b'pack')
+            # A whole pack by steps.pack_valid: magic, one entry, its data inside the file.
+            import struct
+            entry = struct.pack('<32sIIQ', bytes(32), 1, 4, 16 + 48)
+            (cache / 'shader-cache.pack').write_bytes(b'TKSPACK1' + struct.pack('<II', 1, 0) + entry + b'data')
         log = self.temp / 'tool.log'
         log.write_text('')
         return 0, log
@@ -2061,6 +2128,66 @@ class FontsTest(unittest.TestCase):
         nested.mkdir()
         (nested / 'c.nca').write_bytes(b'nca')
         self.assertEqual(steps.firmware_dir(self.firmware), nested)
+
+
+class RecoveryTest(unittest.TestCase):
+    """Recognising an installation without its record, adopting a verified extraction, and the full checks
+    an interrupted update is recovered with (steps.manifest_complete, steps.pack_valid)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dest = Path(self.tmp.name) / 'dest'
+        (self.dest / 'romfs').mkdir(parents=True)
+        (self.dest / 'exefs').mkdir()
+        (self.dest / 'romfs' / 'romfs.bin').write_bytes(b'romfs')
+        (self.dest / 'romfs' / 'index.json').write_text('{}')
+        (self.dest / 'exefs' / 'main').write_bytes(b'main')
+        (self.dest / 'totk.ini').write_text('[game]\n')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_looks_like_install(self):
+        self.assertTrue(steps.looks_like_install(self.dest))
+        (self.dest / 'romfs' / 'romfs.bin').unlink()
+        self.assertFalse(steps.looks_like_install(self.dest))
+
+    def test_manifest_complete_checks_size_and_hash(self):
+        folder = self.dest / 'romfs-patches-pc'
+        folder.mkdir()
+        (folder / 'a.bin').write_bytes(b'abc')
+        digest = hashlib.sha256(b'abc').hexdigest()
+        (folder / 'manifest.tsv').write_text(f'# h\na.bin\t3\t{digest}\t{digest}\n')
+        self.assertTrue(steps.manifest_complete(folder))
+        (folder / 'a.bin').write_bytes(b'abd')   # same size, damaged bytes
+        self.assertFalse(steps.manifest_complete(folder))
+        (folder / 'manifest.tsv').write_text(f'../outside\t3\t{digest}\t{digest}\n')
+        self.assertFalse(steps.manifest_complete(folder))
+        self.assertFalse(steps.manifest_complete(self.dest / 'missing'))
+
+    def test_pack_valid_checks_the_index_bounds(self):
+        import struct
+        pack = self.dest / 'shader-cache.pack'
+        entry = struct.pack('<32sIIQ', bytes(32), 1, 4, 16 + 48)
+        pack.write_bytes(b'TKSPACK1' + struct.pack('<II', 1, 0) + entry + b'data')
+        self.assertTrue(steps.pack_valid(pack))
+        pack.write_bytes(pack.read_bytes()[:-2])   # truncated data
+        self.assertFalse(steps.pack_valid(pack))
+        pack.write_bytes(b'not a pack')
+        self.assertFalse(steps.pack_valid(pack))
+
+    def test_adopted_extraction_must_hash_right(self):
+        expected = {'romfs': {'size': 5, 'sha256': hashlib.sha256(b'romfs').hexdigest()}}
+        ctx = SimpleNamespace(dest=self.dest, extract_adopted='1.4.3', state={'version': '1.4.3'}, options=SimpleNamespace(),
+                              reporter=Reporter(out=io.StringIO()))
+        with mock.patch.object(steps, 'expected_update', return_value=expected):
+            record = steps.Extract().run(ctx)
+            self.assertTrue(record['adopted'])
+            self.assertEqual(record['romfs_size'], 5)
+            (self.dest / 'romfs' / 'romfs.bin').write_bytes(b'XXXXX')
+            with self.assertRaises(runner.InstallError) as e:
+                steps.Extract().run(ctx)
+            self.assertEqual(e.exception.id, 'state.extraction_corrupt')
 
 
 class EventsTest(unittest.TestCase):

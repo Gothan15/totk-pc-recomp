@@ -172,16 +172,28 @@ class Form:
     fsr: bool = False
 
     def installed_state(self):
-        """The recorded state of the install folder (totk-install.json), or None. Never raises."""
+        """The recorded state of the install folder (totk-install.json), {} for an installation recognised
+        by its files whose record was lost or corrupted (the CLI rebuilds it, installer/cli.py), or None.
+        Never raises. A record a newer installer wrote stays None: that folder is not this setup's to take."""
         if not self.dest.strip():
             return None
+        dest = Path(self.dest.strip())
         try:
-            return statefile.load(Path(self.dest.strip()))
-        except statefile.StateError:
-            return None
+            state = statefile.load(dest)
+        except statefile.StateError as e:
+            return {} if e.id == 'state.unreadable' and statefile.looks_like_install(dest) else None
+        if state is None and statefile.looks_like_install(dest):
+            return {}
+        return state
 
     def update_mode(self):
         return self.installed_state() is not None
+
+    def interrupted(self):
+        """The journal of a run that was cancelled, failed or killed on this folder, or None: the folder is
+        half updated and the next run continues it, verifying what was kept (installer/runner.py)."""
+        state = self.installed_state()
+        return state.get('run') if state else None
 
     def problems(self):
         """Ids of the entries that are missing or wrong, in screen order. A folder with totk-install.json needs only

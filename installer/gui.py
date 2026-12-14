@@ -807,7 +807,9 @@ class App:
         self.bound = [b for b in self.bound if b[0] is not self.files_toggle]
         self.bind_text(self.files_toggle, 'text', 'ui.show_files' if folded else 'ui.hide_files')
         if state is not None:
-            self.update_hint.configure(text=self.cat('ui.update_mode'))
+            self.update_hint.configure(text=self.cat(
+                'ui.update_interrupted' if state.get('run') else
+                'ui.update_recovered' if not state else 'ui.update_mode'))
             recorded = ini.installed_language(form.dest.strip(), state)
             if recorded in ini.LANGUAGE_CHOICES and not self.lang_touched:
                 self.vars['lang'].set(self.lang_label(recorded))
