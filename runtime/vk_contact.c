@@ -127,7 +127,7 @@ static struct {
     uint64_t light_miss_frame;         // the last lighting-like pass is_lighting turned down, for the loss log line
     unsigned light_miss_ncolor, light_miss_w, light_miss_h, light_miss_level;
     int light_miss_format;
-    VkTextureRef encl;                 // the last enclosure cube (is_enclosure), without retaining its pin across frames
+    VkExecTarget encl;                 // the enclosure cube (is_enclosure), last seen at frame encl_frame; no img: none
     uint64_t encl_frame;
     VkExecTarget aux[2];               // its targets 0 (object classes) and 3 (normal, smoothness) where they are
                                        // RGBA8 of the scene's size, for the reflections; no image: absent
@@ -792,8 +792,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         if (is_enclosure(ex)) {
-            C.encl = vk_texture_ref(ex->color[0].img);   // a frame may hold more than one G-buffer pass: kept by frame, not reset there
-            C.encl_frame = frame_now();
+            C.encl = ex->color[0];   // a frame may hold more than one G-buffer pass: kept by frame, not reset there
+            C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
             return 0;
         }
         if ((C.strength || vk_godrays_wanted() || vk_shadow_own_wanted()) && is_lighting(ex)) {
@@ -851,10 +851,11 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
         lx = ly = lz = 0.0f;
     }
     float w = (float)C.scene.width, h = (float)C.scene.height;
+    uint64_t fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     *j = (VkExecJob){.znear = znear, .scene = C.scene, .depth = C.depth, .sun = sun, .aux = {C.aux[0], C.aux[1]},
                      // The game renders one face per frame but skips some frames (about one in nine in the
                      // Rauru well): a cube from up to 30 frames back serves, or the march flickered on and off.
-                     .encl = frame_now() - C.encl_frame <= 30 ? C.encl : (VkTextureRef){0},
+                     .encl = fr - C.encl_frame <= 30 ? C.encl : (VkExecTarget){0},
                      .pc = {px, py, zfar, strength,
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
@@ -917,14 +918,9 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // A lasting loss still reaches 0 in a few marches, and while it lasts the shader reads no visibility anyway.
     C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : C.sun_ramp * 0.5f;
     if (!sun && j->pc[14] <= 0.0f) return;   // no AO to serve either: nothing for this dispatch to do
-    VkImageView up = VK_NULL_HANDLE;
-    if (j->encl.use_seq) {   // the cube may be gone by now: the weak reference says so instead of a stale pin
-        vk_texture_lock();
-        const VkTexImage *cube = vk_texture_resolve_locked(j->encl);
-        if (cube) up = vk_exec_target_view(cube, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
-                                           VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0);   // layer 2: +Y, up
-        vk_texture_unlock();
-    }
+    VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                                       VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
+                                 : VK_NULL_HANDLE;
     // XeGTAO reads its horizons from a prefiltered depth chain (the reference XeGTAO_PrefilterDepths), built by
     // the same pipeline in its prefilter mode before the main dispatch. The chain image is made here, on the
     // host; its layout barrier is recorded below, after the full barrier. It must exist and be in GENERAL
