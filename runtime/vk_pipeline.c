@@ -43,6 +43,7 @@
 // MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m pso_key_fill / pso_desc / msl_varyings and its vfmt
 // table @ b75be8cf (MIT, Copyright (c) 2026 jhaizhou); the binding conventions are those of Ryujinx's shader translator
 // (MIT, tools/vendor/ryujinx).
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2183,6 +2184,7 @@ typedef struct {
 } KeyRec;
 static struct {
     char path[PLAT_PATH_MAX * 2];
+    int stopped;                       // under P.lock: no more writes until the next boot checks the tail
     int header_ok;                     // the file exists with our header: append
     uint64_t *seen;                    // open addressing map of record hash -> index + 1 in file (0 empty)
     uint32_t *seen_idx;
@@ -2288,7 +2290,7 @@ static void rec_fill(KeyRec *r, const VkPipeState *s) {
 // A draw asked for pipeline s (built now, or found prebuilt): its record is current as of this session, and a
 // pipeline with no record yet gets one queued for the file. Caller holds P.lock.
 static void keys_note(const VkPipeState *s) {
-    if (!A.on || !K.path[0]) return;
+    if (!A.on || !K.path[0] || K.stopped) return;
     static const uint8_t none[32];
     if (s->fs && !memcmp(gfx_shader_input_id(s->fs), none, 32)) return;   // the runtime's own shader (gfx_shader_own)
     KeyRec r;
@@ -2325,7 +2327,9 @@ static void keys_flush(int force) {
     if (!K.path[0]) return;
     plat_mutex_lock(&K.io);
     plat_mutex_lock(&P.lock);
-    int whole = K.rewrite || (force && K.seen_gen);
+    // A stopped recording (a failed append or trim, an unreadable file) writes nothing more this run:
+    // later appends would misalign the file, and a whole rewrite would clobber a file that could not be read.
+    int whole = !K.stopped && (K.rewrite || (force && K.seen_gen));
     KeyRec *all = NULL;
     size_t all_n = 0;
     uint32_t gen = K.seen_gen, pend_at = K.pend_n;
@@ -2339,7 +2343,7 @@ static void keys_flush(int force) {
     uint32_t n = 0;
     if (!whole) {
         r = K.pend;
-        n = K.pend_n;
+        n = K.stopped ? 0 : K.pend_n;
         K.pend = NULL, K.pend_n = K.pend_cap = 0;
     }
     plat_mutex_unlock(&P.lock);
@@ -2378,7 +2382,13 @@ static void keys_flush(int force) {
         if (ok) ok = plat_file_sync(f);   // appended records on the disk before the next append
         if (f) ok = !fclose(f) && ok;
         if (ok) K.header_ok = 1;
-        else rt_log("vk_pipeline: cannot write %s", K.path);
+        else {
+            // Later appends would turn a partial tail into a misaligned record in the middle of the file.
+            plat_mutex_lock(&P.lock);
+            K.stopped = 1;
+            plat_mutex_unlock(&P.lock);
+            rt_log("vk_pipeline: cannot write %s; key recording stopped for this run", K.path);
+        }
     }
     free(r);
     plat_mutex_unlock(&K.io);
@@ -2395,23 +2405,27 @@ static void keys_open(void) {
     gfx_shader_record_at(K.path);   // shader-answers.bin next to it (gfx_shader.c)
     K.session = 1;
     FILE *f = fopen(K.path, "rb");
-    if (!f) return;
+    if (!f && errno == ENOENT) return;
     KeysHeader h;
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    int torn = 0;
-    if (len >= (long)sizeof h && fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TOTKPKEY", 8) &&
-        (h.version == 3 || h.version == KEYS_VERSION) && h.rec_size == sizeof(KeyRec)) {
-        K.header_ok = 1;
-        size_t n = ((size_t)len - sizeof h) / sizeof(KeyRec);
-        if (n && (K.file = malloc(n * sizeof(KeyRec))) && fread(K.file, sizeof(KeyRec), n, f) == n) K.file_n = K.file_cap = n;
-        else free(K.file), K.file = NULL;
-        torn = len != (long)(sizeof h + n * sizeof(KeyRec));   // a torn append: rewrite from what was read
-        if (torn) K.header_ok = 0, K.rewrite = 1;
-        if (h.version != KEYS_VERSION) K.rewrite = 1;          // migration: last_seen starts counting now
-    } else {
+    long len;
+    if (!f || fseek(f, 0, SEEK_END) || (len = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) goto failed;
+    if (len >= (long)sizeof h && fread(&h, sizeof h, 1, f) != 1) goto failed;
+    if (len < (long)sizeof h || memcmp(h.magic, "TOTKPKEY", 8) ||
+        (h.version != 3 && h.version != KEYS_VERSION) || h.rec_size != sizeof(KeyRec)) {
         rt_log("vk_pipeline: %s has another format or version; it is rewritten", K.path);
+        K.rewrite = 1;   // rewritten whole at the first flush (keys_flush)
+        fclose(f);
+        return;
+    }
+    size_t n = ((size_t)len - sizeof h) / sizeof(KeyRec);
+    int torn = len != (long)(sizeof h + n * sizeof(KeyRec));   // a torn append: trimmed below
+    if (n) {
+        K.file = malloc(n * sizeof(KeyRec));
+        if (!K.file || fread(K.file, sizeof(KeyRec), n, f) != n) goto failed;
+        K.file_n = K.file_cap = n;
+    }
+    K.header_ok = 1;
+    if (h.version != KEYS_VERSION) {   // migration: last_seen starts counting now
         K.rewrite = 1;
     }
     fclose(f);
@@ -2439,10 +2453,30 @@ static void keys_open(void) {
                "%zu kept (session %u); the file is compacted at the first save", expired, keep_sessions, kept,
                K.session);
     K.file_n = kept;
-    if (!K.header_ok && K.file_n && !K.rewrite) {   // keep the whole records of a torn file
-        KeyRec *t = malloc(K.file_n * sizeof *t);
-        if (t) memcpy(t, K.file, K.file_n * sizeof *t), K.pend = t, K.pend_n = K.pend_cap = (uint32_t)K.file_n;
+    if (torn) {
+        // Keep the complete prefix in place. Rewriting it with "wb" could lose it on a second interrupted
+        // write; a pending whole rewrite (migration, compaction) is atomic and drops the tail either way,
+        // so a failed trim only stops the recording when no such rewrite is coming.
+        size_t whole = sizeof h + n * sizeof(KeyRec);
+        if (plat_file_truncate(K.path, whole))
+            rt_log("vk_pipeline: trimmed incomplete tail of %s to %zu bytes", K.path, whole);
+        else if (K.rewrite) {
+            K.header_ok = 0;   // appends must not follow the tail until the whole rewrite lands
+            rt_log("vk_pipeline: cannot trim %s; it is rewritten whole at the first save", K.path);
+        } else {
+            K.header_ok = 0, K.stopped = 1;
+            rt_log("vk_pipeline: cannot trim %s; key recording stopped for this run", K.path);
+        }
     }
+    return;
+
+failed:
+    if (f) fclose(f);
+    free(K.file);
+    K.file = NULL;
+    K.file_n = K.file_cap = 0;
+    K.stopped = 1;
+    rt_log("vk_pipeline: cannot read %s; key recording stopped for this run", K.path);
 }
 
 static double now_ms(void) { return (double)plat_now_ns() / 1e6; }
@@ -4508,12 +4542,14 @@ int vk_pipeline_selftest(void) {
     VkPipeStats st;
     vk_pipeline_stats(&st);
     long errors = vk_validation_errors_total() - err0;
+    char validation[64];
+    vk_validation_summary(validation, errors);
     printf("vk_pipeline selftest: graphics %d/%d census pairs (%d needed vertex outputs added), compute %d/%d, "
            "%d shaders failed to translate; layouts %llu (%llu push); cache hits %llu; dynamic state recorded %d; "
-           "validation errors %ld\n",
+           "%s\n",
            built, tried, varying_fix, cbuilt, ctried, shader_fail, (unsigned long long)(st.layouts - st0.layouts),
            (unsigned long long)(st.push_layouts - st0.push_layouts), (unsigned long long)(st.hits - st0.hits), recorded,
-           errors);
+           validation);
     free(pairs), free(cs), free(e), free(jobs);
     int ok = built > 0 && cbuilt > 0 && cached && recorded && errors == 0;
     printf("vk_pipeline selftest: %s\n", ok ? "passed" : "FAILED");
