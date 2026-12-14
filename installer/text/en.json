@@ -216,7 +216,7 @@
  "upd.available": "A new version of the Setup ({tag}) is available. Only the parts that changed are downloaded.",
  "upd.downloading": "Downloading {name} ({amount})",
  "upd.applying": "Applying the update…",
- "upd.failed": "The update could not be completed, so nothing was changed. The Setup opens as it is.",
+ "upd.failed": "The update could not be completed. The progress is kept and will resume next time; the Setup opens as it is.",
  "upd.continue": "Continue",
  "upd.cancel": "Cancel",
  "launcher.title": "TotK Setup",
