@@ -849,7 +849,8 @@
 # shadow_census = 0
 # Own far shadow map knobs (shadow_far itself is in the menu). Census v2 identified the casters'
 # cascade matrix as the light camera block's view-projection, vertex slot 1 offset 48, which is the
-# shadow_far_patch default; clearing it by hand counts the casters only and records no map.
+# shadow_far_patch default (an empty value means this default too); shadow_far_patch = none counts
+# the casters only and records no map.
 # shadow_far_patch = v1:48
 # shadow_far_debug = 0
 # shadow_far_strength = 70
