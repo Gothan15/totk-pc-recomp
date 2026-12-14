@@ -28,6 +28,15 @@
 // encode (vk_hdr.c) takes this pass's place and the sharpening does not run. Its GPU time is the depth copy
 // (fx_times nitidez profundidad) plus a few taps inside the colour pass's own timing.
 //
+// Chromatic aberration (TOTK_CHROMATIC_ABERRATION) and film grain (TOTK_FILM_GRAIN), both 0..100, 0 = off
+// (the default), live: the same pass's final stage splits its source fetch radially (red out, blue in, none
+// at the centre, most at the corners) and lays animated monochrome grain over the finished picture
+// (shaders/color_grade.comp fetch_ca and film_grain). They inherit this pass's gate, so the title and game
+// menus get neither and the HUD takes both with the picture; on an HDR10 swapchain they do not run, as the
+// sharpening does not. The grain's seed is a present counter advanced on every recorded present, generated
+// ones included, so the pattern is new on every displayed frame. Their GPU time rides this pass's fx_times
+// entry (color real / color generado). At 0 and 0, with nothing else asking, no pass is recorded.
+//
 // One compute pass (shaders/color_grade.comp) reads the crop rectangle of the game's image and writes an RGBA16F image
 // of its size, which present_image then hands to FSR or the blit in place of the game's image. The HUD is part of that
 // picture and is adjusted with it; the in-game menu is drawn later, straight into the swapchain image, and is not.
@@ -97,8 +106,10 @@ static struct {
     float auto_speed;              // adaptation rate, 1..100 from the setting
     float auto_comp;               // compensation in stops
     int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 2 natural, 0 the plain adjustments
-    int plain;                     // the grade, the four values or auto exposure ask for the pass (not sharpening)
+    int plain;                     // grade, four values, auto exposure, aberration or grain ask for the pass
     float sharpen;                 // depth-aware sharpening amount 0..0.85 (TOTK_SHARPEN_DEPTH), present-read
+    float ca, grain;               // chromatic aberration and film grain 0..1 (their settings / 100)
+    unsigned frame;                // present counter seeding the grain, advanced per recorded present
     int sharpen_wanted;            // its intensity above 0 as of the last present (vk_color_frame): the planner's gate
     PlatMutex depth_lock;          // the depth image below: written by the replay, read by the present
     VkImage depth_img;             // the captured linear depth (R32F, the G-buffer's size), GENERAL between frames
@@ -141,7 +152,7 @@ static int init(VkCtx *c) {
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                            .bindingCount = 4, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 56};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 68};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
@@ -281,8 +292,17 @@ static int adjusting(void) {
         if ((C.sharpen > 0.0f) != (was_sharpen > 0.0f))
             rt_log("color: depth-aware sharpening %s (intensity %.0f)", C.sharpen > 0.0f ? "on" : "off",
                    C.sharpen / 0.85f * 100.0f);
+        float was_ca = C.ca, was_grain = C.grain;
+        double ca = cfg_double("TOTK_CHROMATIC_ABERRATION"), gr = cfg_double("TOTK_FILM_GRAIN");
+        C.ca = (float)(ca < 0.0 ? 0.0 : ca > 100.0 ? 100.0 : ca) / 100.0f;
+        C.grain = (float)(gr < 0.0 ? 0.0 : gr > 100.0 ? 100.0 : gr) / 100.0f;
+        if ((C.ca > 0.0f) != (was_ca > 0.0f))
+            rt_log("color: chromatic aberration %s (intensity %.0f)", C.ca > 0.0f ? "on" : "off", C.ca * 100.0f);
+        if ((C.grain > 0.0f) != (was_grain > 0.0f))
+            rt_log("color: film grain %s (intensity %.0f)", C.grain > 0.0f ? "on" : "off", C.grain * 100.0f);
     }
-    C.plain = C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp;
+    C.plain = C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp ||
+              C.ca > 0.0f || C.grain > 0.0f;
     return C.plain || C.sharpen > 0.0f;
 }
 
@@ -309,11 +329,14 @@ static const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 // One dispatch of the grade shader: src sampled at binding 0, dst stored at binding 1, the blurred luma at
 // binding 2 and the captured depth at binding 3 (the source view again when a mode does not use one).
-// sharpen is the depth-aware amount for this dispatch (0: none, and the depth binding is not read).
+// sharpen is the depth-aware amount for this dispatch (0: none, and the depth binding is not read). Binding 0
+// takes the linear sampler: the plain texelFetch path ignores filtering, and the two texture() readers of src
+// (Deband's references and the aberration's displaced red/blue) want bilinear at their fractional positions,
+// as the ReShade originals sample.
 static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView dst_view, VkImageView blur_view,
                          VkSampler blur_sampler, VkImageView depth_view, float sharpen, float znear, float zfar,
                          const int crop[4], int stage) {
-    VkDescriptorImageInfo ii = {C.sampler, src_view, VK_IMAGE_LAYOUT_GENERAL},
+    VkDescriptorImageInfo ii = {C.sampler_lin, src_view, VK_IMAGE_LAYOUT_GENERAL},
                           oi = {VK_NULL_HANDLE, dst_view, VK_IMAGE_LAYOUT_GENERAL},
                           bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL},
                           di = {C.sampler, depth_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -332,7 +355,8 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
         int32_t offset[2], size[2];
         float adj[4];
         int32_t grade, stage;
-        float exposure, sharpen, znear, zfar;
+        float exposure, sharpen, znear, zfar, ca, grain;
+        uint32_t frame;
     } pc = {{crop[0], crop[1]},
             {crop[2], crop[3]},
             {C.adj[0], C.adj[1], C.adj[2], C.adj[3]},
@@ -341,7 +365,10 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
             C.auto_exp ? C.auto_stops : 0.0f,
             sharpen,
             znear,
-            zfar};
+            zfar,
+            C.ca,
+            C.grain,
+            C.frame};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
 }
@@ -621,6 +648,7 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             !ensure_cimg(c, &C.bd, qw, qh, VK_FORMAT_R16_SFLOAT))
             return VK_NULL_HANDLE;
     }
+    C.frame++;   // the grain's seed: a new pattern on every recorded present, generated ones included
     int do_hist = C.auto_exp && !generated && ensure_hist(c, slot);
     VkFxTime fx = vk_fx_times_begin(cb, generated ? VK_FX_COLOR_GENERATED : VK_FX_COLOR_REAL);
     const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -667,8 +695,12 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             C.luma_valid = 1, C.luma_seen = C.seen, memcpy(C.luma_crop, crop, sizeof C.luma_crop);
         }
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        // stage 2 reads the intermediate, which is the crop at its own origin: its offset is 0, not the crop's
+        // corner in the game's image (the aberration's displaced fetch and the sharpening's neighbours are
+        // the readers that notice; the plain centre fetch read shifted, or out of bounds, before)
+        const int mid_crop[4] = {0, 0, crop[2], crop[3]};
         record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, depth_view ? depth_view : C.mid.view,
-                     depth_view ? C.sharpen : 0.0f, depth_znear, depth_zfar, crop, 2);
+                     depth_view ? C.sharpen : 0.0f, depth_znear, depth_zfar, mid_crop, 2);
     }
     // later submissions that write src wait for this read; FSR and the blit read the output
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);

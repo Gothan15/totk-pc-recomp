@@ -925,6 +925,9 @@ static void rows_color(void) {
         opt_slider("TOTK_COLOR_AUTO_EXPOSURE_COMP", UI_MENU_COLOR_AUTO_COMP, -100, 100, UI_MENU_COLOR_AUTO_COMP_DESC,
                    5, "%+.0f");
     }
+    opt_slider("TOTK_CHROMATIC_ABERRATION", UI_MENU_CHROMATIC_ABERRATION, 0, 100, UI_MENU_CHROMATIC_ABERRATION_DESC, 5,
+               "%.0f %%");
+    opt_slider("TOTK_FILM_GRAIN", UI_MENU_FILM_GRAIN, 0, 100, UI_MENU_FILM_GRAIN_DESC, 5, "%.0f %%");
     if (moved && strcmp(cfg_value("TOTK_COLOR_PRESET"), "custom")) {
         cfg_set("TOTK_COLOR_PRESET", "custom");
         cfg_save();

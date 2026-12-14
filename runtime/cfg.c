@@ -101,6 +101,7 @@ static const char *const known[] = {
     "BLOCK_VIEWS_3D",
     "CACHE_GC",
     "CACHE_GC_SESSIONS",
+    "CHROMATIC_ABERRATION",
     "CHUNK_LEAN",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
@@ -164,6 +165,7 @@ static const char *const known[] = {
     "FG_SHOT_DIR",
     "FG_TEST",
     "FG_TIMES",
+    "FILM_GRAIN",
     "FIXED_RES_PATCH",
     "FIX_C0",
     "FIX_ZERO",
@@ -544,6 +546,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"COLOR_AUTO_EXPOSURE", "display"},
     {"COLOR_AUTO_EXPOSURE_SPEED", "display"},
     {"COLOR_AUTO_EXPOSURE_COMP", "display"},
+    {"CHROMATIC_ABERRATION", "display"},
+    {"FILM_GRAIN", "display"},
     {"HDR", "display"},
     {"HDR_PEAK_NITS", "display"},
     {"HDR_GAME_NITS", "display"},
@@ -818,6 +822,9 @@ static const CfgMeta metas[] = {
     {"COLOR_AUTO_EXPOSURE", "0", "0|1", LIVE},
     {"COLOR_AUTO_EXPOSURE_SPEED", "50", "1..100", LIVE},
     {"COLOR_AUTO_EXPOSURE_COMP", "0", "-100..100", LIVE}, // hundredths of a stop
+    // chromatic aberration and film grain on the present colour pass (vk_color.c); off by default
+    {"CHROMATIC_ABERRATION", "0", "0..100", LIVE},
+    {"FILM_GRAIN", "0", "0..100", LIVE},
     // HDR output (vk_hdr.c): on at start (the tonemap shader is swapped as shaders load); the nits apply at once
     {"HDR", "0", "0|1", RESTART},
     {"HDR_PEAK_NITS", "1000", "400..10000", LIVE},
