@@ -200,38 +200,48 @@ vec3 clarity(vec3 orig, float blurred) {
 // The depth-aware sharpening of the source colour c at p (see the file head). Neighbour colours are clamped
 // to the crop, neighbour depths sampled by picture coordinate at one picture pixel aside.
 vec3 sharpen_depth(vec3 c, ivec2 p) {
+    // Smart Sharp style (after the ReShade effect of that name), replacing the old four-neighbour Laplacian:
+    // that amplified single-pixel detail, which is exactly what crawls (shimmer) when the camera moves.
+    // Here the detail is measured against a wide Gaussian low-pass (3x3 plus the cross at two pixels), an
+    // edge mask keeps flat and noisy texture (grass, distant ground) out, a soft threshold drops the rest,
+    // and the result is clamped inside the neighbours' own range with no widening, so no new extrema and
+    // no halo pair to flicker from frame to frame. Depth still weights the blur and fades the amount.
     vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
     float lc = clamp(texture(depthsrc, uv).r, 0.0, 1.0);
     if (lc >= 0.999) return c;   // the sky and everything at the far plane: nothing to sharpen, only noise
     float dc = pc.znear + lc * (pc.zfar - pc.znear);   // metres
-    // Full amount to 15 m, a quarter of it from 120 m on: distant texture is mostly shimmer and fog, and
-    // sharpening it at full strength makes the far ground crawl; the middle ground keeps its detail.
-    float amount = pc.sharpen * mix(1.0, 0.25, smoothstep(15.0, 120.0, dc));
-    const ivec2 dirs[4] = ivec2[](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
-    float wsum = 0.0, lsum = 0.0;
+    float amount = pc.sharpen * mix(1.0, 0.10, smoothstep(15.0, 120.0, dc));
+    float centre = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float wsum = 4.0, lsum = 4.0 * centre;   // the Gaussian centre weight
     vec3 lo = c, hi = c;
-    for (int i = 0; i < 4; i++) {
-        ivec2 q = clamp(p + dirs[i], ivec2(0), pc.size - 1);
-        vec3 n = texelFetch(src, q + pc.offset, 0).rgb;
-        lo = min(lo, n), hi = max(hi, n);
-        float ln = clamp(texture(depthsrc, (vec2(q) + 0.5) / vec2(pc.size)).r, 0.0, 1.0);
-        float dn = pc.znear + ln * (pc.zfar - pc.znear);
-        // A neighbour across a depth edge (a silhouette, grass against the ground behind it) is another
-        // surface: its colour must not pull this pixel, or every outline grows a light/dark halo pair. The
-        // weight falls with the relative depth step, so a sloped surface keeps its neighbours.
-        float rel = abs(dn - dc) / max(dc, 1.0);
-        float w = 1.0 / (1.0 + (rel / 0.04) * (rel / 0.04));
-        wsum += w;
-        lsum += w * dot(n, vec3(0.2126, 0.7152, 0.0722));
-    }
-    if (wsum < 0.25) return c;   // an isolated pixel against other surfaces: no honest detail to add
-    float detail = dot(c, vec3(0.2126, 0.7152, 0.0722)) - lsum / wsum;
-    detail = sign(detail) * max(abs(detail) - 0.002, 0.0);   // under the floor is dither, not detail
-    // Less where some neighbours were another surface, and never past the neighbours' own range widened by
-    // a quarter: no new extrema, so no overshoot halo on text or silhouettes.
-    vec3 outc = c + vec3(detail * amount * clamp(wsum * 0.5, 0.0, 1.0));
-    vec3 pad = (hi - lo) * 0.25;
-    return clamp(outc, lo - pad, hi + pad);
+    float gx = 0.0, gy = 0.0;
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            if (abs(dx) == 2 && abs(dy) == 2) continue;          // corners of the wide ring: no weight
+            if (abs(dx) + abs(dy) == 3) continue;                 // keep 3x3 + cross at two pixels
+            ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), pc.size - 1);
+            vec3 n = texelFetch(src, q + pc.offset, 0).rgb;
+            lo = min(lo, n), hi = max(hi, n);
+            float ln = clamp(texture(depthsrc, (vec2(q) + 0.5) / vec2(pc.size)).r, 0.0, 1.0);
+            float dn = pc.znear + ln * (pc.zfar - pc.znear);
+            float rel = abs(dn - dc) / max(dc, 1.0);
+            float dw = 1.0 / (1.0 + (rel / 0.04) * (rel / 0.04));   // across a depth edge: another surface
+            float gw = (abs(dx) + abs(dy) == 2 && (dx == 0 || dy == 0)) ? 0.5
+                     : (dx == 0 || dy == 0) ? 2.0 : 1.0;            // Gaussian-ish falloff
+            float nl = dot(n, vec3(0.2126, 0.7152, 0.0722));
+            wsum += gw * dw;
+            lsum += gw * dw * nl;
+            if (dy == 0 && abs(dx) == 1) gx += float(dx) * nl;
+            if (dx == 0 && abs(dy) == 1) gy += float(dy) * nl;
+        }
+    float detail = centre - lsum / wsum;
+    // Edge mask: real contours (a steady gradient) get the sharpening; flat areas and per-pixel noise,
+    // whose gradient is incoherent, get almost none -- that noise is the shimmer.
+    float edge = smoothstep(0.015, 0.10, length(vec2(gx, gy)) * 0.5);
+    detail = sign(detail) * max(abs(detail) - 0.004, 0.0);   // soft threshold above dither and aliasing
+    vec3 outc = c + vec3(detail * amount * edge);
+    return clamp(outc, lo, hi);   // no widening: never past the neighbours, so nothing new to crawl
 }
 
 // The chromatic-aberration fetch of the source colour at p (see the file head). The displaced samples are
@@ -260,6 +270,14 @@ uint grain_hash(uint x) {
 // The film grain over the finished colour c at p (see the file head): two hashes make a triangular
 // distribution (no hard-edged uniform noise), one value for all three channels, and the amplitude follows
 // the luma down so highlights stay clean while shadows and midtones carry the grain.
+vec3 film_grain(vec3 c, ivec2 p) {
+    uint seed = grain_hash(uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca6bu ^ pc.frame * 0xc2b2ae35u);
+    float n1 = float(seed >> 8) * (1.0 / 16777216.0);
+    float n2 = float(grain_hash(seed ^ 0x27d4eb2fu) >> 8) * (1.0 / 16777216.0);
+    float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    return c + vec3((n1 + n2 - 1.0) * pc.grain * 0.10 * (1.0 - 0.55 * luma));
+}
+
 // Shadow dither for dark nights (vk_color.c): the darkened sky's gradients live in the first few 8-bit
 // codes, so without this the moon's halo and the clouds band in visible steps. A static triangular hash
 // of +-1 code, fading out by quarter tone, breaks the steps without shimmering between frames or lifting
@@ -274,13 +292,6 @@ vec3 shadow_dither(vec3 c, ivec2 p) {
     return c + vec3((n1 + n2 - 1.0) * pc.dither * (1.0 / 255.0) * fade);
 }
 
-vec3 film_grain(vec3 c, ivec2 p) {
-    uint seed = grain_hash(uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca6bu ^ pc.frame * 0xc2b2ae35u);
-    float n1 = float(seed >> 8) * (1.0 / 16777216.0);
-    float n2 = float(grain_hash(seed ^ 0x27d4eb2fu) >> 8) * (1.0 / 16777216.0);
-    float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    return c + vec3((n1 + n2 - 1.0) * pc.grain * 0.10 * (1.0 - 0.55 * luma));
-}
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
