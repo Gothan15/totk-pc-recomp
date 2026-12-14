@@ -9,7 +9,13 @@
 // The order and the switches are totk.ini keys (cfg.c): TOTK_MODS_ORDER lists names top first, separated by '|' (a
 // Windows file name cannot hold '|'; a folder whose name does on Linux is listed as unusable); a folder it does not name
 // goes below the named ones, by name. TOTK_MODS_DISABLED lists the switched-off names. The menu changes the list in
-// place and writes both keys; the scan's state is kept to tell the menu a restart is due. TOTK_MODS_NO_CODE lists the
+// place and writes both keys; the scan's state is kept to tell the menu a restart is due. A name in any of the
+// three lists whose folder is no longer in the mods folder (a deleted mod) is dropped from the list at the scan
+// and logged, as is a repeated name; the cleaned list is marked for the next settings save, so the stale name
+// leaves totk.ini then even if the menu is never opened. The relative order of the mods that exist never
+// changes, no folder is touched, and a list the environment sets is left alone (cfg_set cannot change what it
+// gives). With no mod folder found at all nothing is dropped: an empty or unmounted mods folder must not wipe
+// the player's order. TOTK_MODS_NO_CODE lists the
 // mods used without their code part (their switch "use without its code"; TOTK_MODS_WITHOUT_CODE = 1 is that switch on
 // for every mod).
 //
@@ -147,6 +153,59 @@ static int list_pos(const char *list, const char *name) {
         p = bar ? bar + 1 : NULL;
     }
     return -1;
+}
+
+// 1 when name is one of the scanned mod folders.
+static int scanned_name(const char *name, size_t len) {
+    for (int i = 0; i < nmods; i++)
+        if (strlen(mods[i].name) == len && !memcmp(mods[i].name, name, len)) return 1;
+    return 0;
+}
+
+// Drops from one '|'-separated key the names with no folder in the scan and any repeat of a name, keeping the
+// order of the rest. The cleaned value goes through cfg_set (written at the next settings save); each dropped
+// name is logged once. A key the environment sets is the player's explicit override and stays as it is.
+static void prune_list(const char *key, const char *ini_name) {
+    if (cfg_from_env(key)) return;
+    const char *list = cfg_get(key);
+    if (!list || !*list) return;
+    char *kept = calloc(strlen(list) + 1, 1);
+    if (!kept) return;
+    int dropped = 0;
+    for (const char *p = list; *p;) {
+        const char *bar = strchr(p, '|');
+        size_t len = bar ? (size_t)(bar - p) : strlen(p);
+        if (len && scanned_name(p, len)) {
+            // listed() compares whole names; p is not NUL-terminated at len, so check the repeat by hand.
+            int repeat = 0;
+            for (const char *q = kept; *q && !repeat;) {
+                const char *qb = strchr(q, '|');
+                size_t qlen = qb ? (size_t)(qb - q) : strlen(q);
+                repeat = qlen == len && !memcmp(q, p, len);
+                q = qb ? qb + 1 : q + qlen;
+            }
+            if (!repeat) {
+                size_t at = strlen(kept);
+                if (at) kept[at++] = '|';
+                memcpy(kept + at, p, len);
+                kept[at + len] = 0;
+            } else {
+                dropped++;
+                rt_log("mods: %s: dropped repeated name '%.*s'", ini_name, (int)len, p);
+            }
+        } else if (len) {
+            dropped++;
+            rt_log("mods: %s: dropped '%.*s': no such folder in %s (deleted mod?)", ini_name, (int)len, p, dir);
+        }
+        p = bar ? bar + 1 : p + len;
+    }
+    if (dropped) {
+        cfg_set(key, kept);
+        rt_log("mods: %s cleaned: %d stale name%s dropped, the order of the mods that exist is unchanged; "
+               "totk.ini is updated at the next settings save",
+               ini_name, dropped, dropped == 1 ? "" : "s");
+    }
+    free(kept);
 }
 
 static const char *order_list;   // TOTK_MODS_ORDER while sorting
@@ -515,6 +574,11 @@ void mods_scan(void) {
     mods = calloc(MAX_MODS, sizeof *mods);
     if (!mods) return;
     plat_fs_list(dir, scan_cb, (void *)cfg_get("TOTK_MODS_DISABLED"));
+    if (nmods > 0) {   // an empty scan drops nothing: see the header comment
+        prune_list("TOTK_MODS_ORDER", "mods_order");
+        prune_list("TOTK_MODS_DISABLED", "mods_disabled");
+        prune_list("TOTK_MODS_NO_CODE", "mods_no_code");
+    }
     order_list = cfg_get("TOTK_MODS_ORDER");
     qsort(mods, nmods, sizeof *mods, by_order);
     order_list = NULL;

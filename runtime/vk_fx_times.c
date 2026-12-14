@@ -4,6 +4,14 @@
 // stale one from the slot's previous use). That host reset needs hostQueryReset; without it, or without
 // timestamps on the graphics queue, the knob logs once and nothing is measured.
 //
+// Each summary is followed by one "fx context:" line with the settings the window ran under (colour profile and
+// its four values, auto exposure, god rays, volumetric fog, AO, AA, far shadows, water, dark nights), read at
+// the summary, so a window can be compared with another without guessing what was on. There is no host-side
+// weather/rain source to log: the game's weather state lives in guest memory (the thunderstorm patch reads it
+// in recomp/patches-v143.txt) and nothing in the runtime tracks it, so the line says weather=unknown and the
+// route label of the run (tools/perf_bench.py) is what records rain. Inventing a value here would poison every
+// comparison built on the line.
+//
 // Slots are per effect: a begin takes a free one, an end queues it for readback, and later begins harvest the
 // oldest queued pairs whose results are ready (a bounded number each, so the recording threads never stall on
 // the GPU). An effect whose slots are all still awaiting results simply goes untimed that once, counted as
@@ -145,6 +153,21 @@ static void fx_summary_locked(char *line, size_t size) {
     fx_last_log_ns = plat_now_ns();
 }
 
+// The settings of the window just summarised, one line (see the header comment). Every key read here has a row
+// in cfg.c metas[], so cfg_value/cfg_double/cfg_bool cannot stop the game on an unset key.
+static void fx_context_log(void) {
+    rt_log("fx context: color_preset=%s brightness=%.0f contrast=%.0f saturation=%.0f gamma=%.2f "
+           "auto_exposure=%s speed=%.0f comp=%+.0f god_rays=%s vol_fog=%s ao=%s/%s strength=%.0f radius=%.0f "
+           "aa=%s shadow_far=%s water=%s dark_nights=%s weather=unknown (no host source; label the route)",
+           cfg_value("TOTK_COLOR_PRESET"), cfg_double("TOTK_COLOR_BRIGHTNESS"), cfg_double("TOTK_COLOR_CONTRAST"),
+           cfg_double("TOTK_COLOR_SATURATION"), cfg_double("TOTK_COLOR_GAMMA"),
+           cfg_bool("TOTK_COLOR_AUTO_EXPOSURE") ? "on" : "off", cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED"),
+           cfg_double("TOTK_COLOR_AUTO_EXPOSURE_COMP"), cfg_value("TOTK_GOD_RAYS"), cfg_value("TOTK_VOL_FOG"),
+           cfg_value("TOTK_AO_MODE"), cfg_value("TOTK_AO_QUALITY"), cfg_double("TOTK_AO_STRENGTH"),
+           cfg_double("TOTK_AO_RADIUS"), cfg_value("TOTK_FXAA"), cfg_value("TOTK_SHADOW_FAR"),
+           cfg_value("TOTK_WATER_REFLECTIONS"), cfg_value("TOTK_DARK_NIGHTS"));
+}
+
 VkFxTime vk_fx_times_begin(VkCommandBuffer cb, int effect) {
     VkFxTime none = {-1, -1, 0};
     if (effect < 0 || effect >= VK_FX_N) return none;
@@ -171,7 +194,7 @@ VkFxTime vk_fx_times_begin(VkCommandBuffer cb, int effect) {
         if (t.effect < 0) fx_skipped++;
     }
     plat_mutex_unlock(&fx_lock);
-    if (line[0]) rt_log("%s", line);
+    if (line[0]) rt_log("%s", line), fx_context_log();
     return t;
 }
 
@@ -205,5 +228,5 @@ void vk_fx_times_release(void) {
     memset(fx_next, 0, sizeof fx_next);
     fx_pend_head = fx_pend_tail = 0;
     plat_mutex_unlock(&fx_lock);
-    if (line[0]) rt_log("%s", line);
+    if (line[0]) rt_log("%s", line), fx_context_log();
 }

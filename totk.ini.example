@@ -744,7 +744,8 @@
 # mods_dir =
 # Load order, top first, names separated by |. The in-game menu (Mods) writes it; a mod not listed goes to the bottom.
 # The higher mod wins whatever two mods both change: a file, bytes of the game's data, an instruction of its code.
-# Read at start.
+# Names of deleted mods (and repeats) are dropped from mods_order, mods_disabled and mods_no_code at the scan and
+# logged; the order of the mods that exist never changes. Read at start.
 # mods_order =
 # Mods switched off, names separated by |.
 # mods_disabled =
@@ -839,7 +840,8 @@
 # Every performance diagnostic at once (Advanced tab too): 1 forces trace = perf,gfx,sched,present, flight,
 # pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace and addr_report on, whatever their
 # own lines say; a key set in the environment still wins. Vulkan validation and the visual debug views stay
-# out: they change what is measured. Read at start, costs performance and fills the log. Default: 0.
+# out: they change what is measured. Read at start. WARNING: it costs frame time and fills the log, so it is for
+# one diagnostic session, not for normal play or for measuring speed; set it back to 0 and restart after. Default: 0.
 # debug_all = 0
 # Shadow caster census: 1 logs the game's sun-shadow passes per cascade (draws, instances, estimated triangles,
 # program families and the uniform slots that change between cascades) as shadow census lines, for the
