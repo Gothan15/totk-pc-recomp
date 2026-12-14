@@ -94,6 +94,7 @@ typedef struct {
 static FgStats fs_win, fs_run;
 static uint64_t fs_last, fs_last_gen;   // the last present (0 after a gap) and the last generated one
 static double fs_iv;                    // ns between generated pictures, smoothed (factor 0.1, Savage Wind's)
+static uint64_t fs_last_real;           // fase 3: last real present, for symmetric spacing (present_pair)
 
 static void fs_add(FgStats *s, int k, double ms) {
     unsigned b = ms <= 0 ? 0 : ms / FS_BIN_MS >= FS_BINS ? FS_BINS - 1 : (unsigned)(ms / FS_BIN_MS);
@@ -168,7 +169,16 @@ static void present_pair(const PresentJob *j, uint64_t gpu, uint64_t f) {
     uint64_t t0 = kern_now_ns();
     gpu_wait(gpu);
     uint64_t t1 = kern_now_ns();
-    wait_until(j->at);
+    // Fase 3, pacing simetrico (TOTK_FG_PACING=symmetric, por defecto): la mitad del intervalo dibujado
+    // manda en los dos huecos (real->generada y generada->real), con suelo en la mitad del periodo que
+    // da el limite (cap 120: 8,33 ms por foto mostrada). Antes la generada salia al tiempo del pacer y
+    // solo el segundo hueco era fs_iv/2, asi que un frame tardio dejaba huecos desiguales. legacy = antes.
+    int symmetric = strcmp(cfg_value("TOTK_FG_PACING"), "legacy") != 0;
+    double cap = (double)frame_step_cap_ns();   // periodo dibujado que da el limite (mitad del mostrado x2)
+    double half = (fs_iv > cap ? fs_iv : cap) / 2;
+    uint64_t gen_at = j->at;
+    if (symmetric && fs_last_real && fs_last_real + (uint64_t)half > gen_at) gen_at = fs_last_real + (uint64_t)half;
+    wait_until(gen_at);
     uint64_t now = kern_now_ns();
     double dt = fs_last_gen ? (double)(now - fs_last_gen) : 0;
     if (dt > 0 && dt < 1e8) fs_iv = fs_iv > 0 ? fs_iv + (dt - fs_iv) * 0.1 : dt;
@@ -176,9 +186,11 @@ static void present_pair(const PresentJob *j, uint64_t gpu, uint64_t f) {
     fs_present(now, FS_REAL_GEN);
     vk_present_flip();
     gpu_wait(f);
-    uint64_t at = now + (uint64_t)(fs_iv / 2);
+    half = symmetric ? ((fs_iv > cap ? fs_iv : cap) / 2) : fs_iv / 2;
+    uint64_t at = now + (uint64_t)half;
     if (fs_iv > 0) wait_until(at);
     uint64_t t2 = kern_now_ns();
+    fs_last_real = t2;
     fs_present(t2, FS_GEN_REAL);
     vk_present_flip();
     fs_win.gpu_wait += (t1 - t0) / 1e6, fs_run.gpu_wait += (t1 - t0) / 1e6;

@@ -2065,6 +2065,12 @@ static int chunked_on(void) {
         SC.skew_us = cfg_int("TOTK_REPLAY_SKEW_US");
         if (SC.workers && SC.skew_us > 0)
             rt_log("vk: TOTK_REPLAY_SKEW_US: the even chunks wait %d us before they record", SC.skew_us);
+        // Fase 3: una sola linea con la configuracion de replay, para que un A/B sea limpio y
+        // comparable entre logs (chunk_lean apagado por defecto; si se enciende, se ve aqui).
+        rt_log("vk: replay config: workers %d, chunks %d, chunk_draws %d, chunk_lean %s, replay_async %s, "
+               "one_per_core %s, kwork %s", SC.workers, SC.chunks, SC.min_draws,
+               cfg_get("TOTK_CHUNK_LEAN") ? cfg_get("TOTK_CHUNK_LEAN") : "0 (default)",
+               cfg_value("TOTK_REPLAY_ASYNC"), cfg_value("TOTK_ONE_PER_CORE"), cfg_value("TOTK_KWORK"));
         if (SC.workers)
             rt_log("vk: replay in up to %d chunks per submission of at least %d draws each, %d recording thread%s%s",
                    SC.chunks, SC.min_draws, SC.workers, SC.workers > 1 ? "s" : "", SC.check ? ", state checked" : "");

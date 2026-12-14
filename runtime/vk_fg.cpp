@@ -733,7 +733,41 @@ extern "C" int vk_fg_wanted(void) {
         if (!g.hdr_said) g.hdr_said = true, rt_log("fg: frame generation off while HDR output (hdr = 1)");
         return 0;
     }
-    return !__atomic_load_n(&g.menu, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&g.menu, __ATOMIC_RELAXED)) return 0;
+    // Fase 3: suelo de fotogramas dibujados (TOTK_FG_MIN_DRAWN, 50 por defecto, 0 = nunca). Por debajo
+    // de ~50 dibujados la interpolacion deja estelas y no compensa su coste; se suspende con aviso en el
+    // log y se reanuda 5 fps por encima (histeresis, 1 s sostenido), sin forzar: el menu lo baja a 0.
+    {
+        static uint64_t last_call, below_since, above_since;
+        static double iv_ema;
+        static int suspended;
+        int min_drawn = cfg_int("TOTK_FG_MIN_DRAWN");
+        uint64_t now = kern_now_ns();
+        if (min_drawn > 0 && last_call && now > last_call && now - last_call < 100000000ull) {
+            double iv = (double)(now - last_call);
+            iv_ema = iv_ema > 0 ? iv_ema + (iv - iv_ema) * 0.05 : iv;
+            double drawn = 1e9 / iv_ema;
+            if (!suspended && drawn < min_drawn) {
+                if (!below_since) below_since = now;
+                else if (now - below_since > 2000000000ull) {
+                    suspended = 1, below_since = above_since = 0;
+                    rt_log("fg: suspended below %d drawn fps (%.1f drawn): frame generation resumes above %d; "
+                           "set fg_min_drawn = 0 to keep it always", min_drawn, drawn, min_drawn + 5);
+                }
+            } else below_since = 0;
+            if (suspended && drawn > min_drawn + 5) {
+                if (!above_since) above_since = now;
+                else if (now - above_since > 1000000000ull) {
+                    suspended = 0, above_since = 0;
+                    rt_log("fg: resumed at %.1f drawn fps (fg_min_drawn = %d)", drawn, min_drawn);
+                }
+            } else above_since = 0;
+        }
+        if (min_drawn <= 0) suspended = 0;
+        last_call = now;
+        if (suspended) return 0;
+    }
+    return 1;
 }
 
 // ---------------------------------------------------------------- the camera
