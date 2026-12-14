@@ -122,6 +122,7 @@ static const char *const known[] = {
     "CRIT_OUT",
     "DARK_NIGHTS",
     "DEBUG_ALL",
+    "DEFER_COMPLETION_FREE",
     "DEMOTE",
     "DESC_TEMPLATE",
     "DESWIZZLE",
@@ -188,7 +189,9 @@ static const char *const known[] = {
     "FREECAM_KEY",
     "FREECAM_PAD",
     "FREECAM_PATCH",
+    "FREEZE_ASYNC",
     "FREEZE_IDLE",
+    "FREEZE_PACE_MS",
     "FREE_CORES",
     "FREE_SPRINT",
     "FSR3_DEBUG",
@@ -304,6 +307,7 @@ static const char *const known[] = {
     "ONE_PER_CORE",
     "OPERATION_MODE",
     "OPTREF_GUARD",
+    "OQ_BATCH",
     "OUTPUT_RES",
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
@@ -333,6 +337,7 @@ static const char *const known[] = {
     "PLUGIN_TICK_OFFSET",
     "PLUGIN_TRACE",
     "POINTER_IMAGE",
+    "POOL_FINI_IMPORT_LAST",
     "POOL_FINI_MARKER",
     "PRESENT_READY",
     "PREWARM_XLATE",
@@ -443,6 +448,7 @@ static const char *const known[] = {
     "TEX_BLOCK_MIB",
     "TEX_HEAP_EXTRA_MB",
     "TEX_MEMO",
+    "TEX_PRESNAP",
     "TEX_RAW",
     "TEX_RELEASED_MIB",
     "TEX_VRAM_PRESSURE",
@@ -704,6 +710,12 @@ static const struct { const char *key, *section; } sections[] = {
     {"TEX_RELEASED_MIB", "performance"},
     {"TEX_RAW", "performance"},
     {"TEX_BLOCK_MIB", "performance"},
+    {"OQ_BATCH", "performance"},
+    {"DEFER_COMPLETION_FREE", "performance"},
+    {"FREEZE_ASYNC", "performance"},
+    {"FREEZE_PACE_MS", "performance"},
+    {"TEX_PRESNAP", "performance"},
+    {"POOL_FINI_IMPORT_LAST", "performance"},
     {"VMA_BLOCK_MIB", "performance"},
     {"ASTC_BC", "performance"},
     {"ASTC_BAND", "performance"},
@@ -1000,6 +1012,14 @@ static const CfgMeta metas[] = {
     {"TEX_RELEASED_MIB", "256", "0..65536", RESTART},
     {"TEX_RAW", "1", "0|1", RESTART},
     {"TEX_BLOCK_MIB", "64", "0..1024", RESTART},
+    // Upstream #1904 (oHatless): occlusion readbacks in batches and deferred completion frees; on, 0 restores.
+    {"OQ_BATCH", "1", "0|1", RESTART},   // vk_exec_xfer.c oq_batch: one vkGetQueryPoolResults per run
+    {"DEFER_COMPLETION_FREE", "1", "0|1", RESTART},   // vk_sync.c: publish completion before free callbacks
+    // Upstream #1905 (oHatless), switches only in this fork: off until measured on the player's heap/GPU.
+    {"FREEZE_ASYNC", "0", "0|1", RESTART},   // vk_memory.c freezer_main: paced background VirtualProtect
+    {"FREEZE_PACE_MS", "16", "0..250", RESTART},   // vk_memory.c: ms between background freezes
+    {"TEX_PRESNAP", "0", "0|1", RESTART},   // vk_memory.c: pre-snap texture regions outside tex_lock
+    {"POOL_FINI_IMPORT_LAST", "0", "0|1", RESTART},   // vk_memory.c: pool teardown waits for its own last use
     {"VMA_BLOCK_MIB", "64", "0..1024", RESTART},
     {"ASTC_BC", "", "0|1", RESTART},
     {"ASTC_BAND", "1", "0|1", RESTART},
