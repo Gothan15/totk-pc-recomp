@@ -555,6 +555,22 @@ static void mem_barrier(VkCommandBuffer cb) {
     vkCmdPipelineBarrier2(cb, &d);
 }
 
+// Between this file's own dispatches (the depth chain's levels, the a-trous stages, the composite) the only
+// work either side is compute reading what compute wrote, so the barrier names just that instead of draining
+// every stage ALL_COMMANDS covers. The march's last barrier, before the game's own work resumes, stays the
+// full mem_barrier above.
+static void mem_barrier_compute(VkCommandBuffer cb) {
+    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                           .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                           .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                           .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+    VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
+    vkCmdPipelineBarrier2(cb, &d);
+}
+
 // The XeGTAO depth chain's image, freed when the GPU is done with the submission that replaced it (mip_for).
 typedef struct {
     VkImage img;
@@ -1037,7 +1053,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pre, pre);
             vkCmdDispatch(cb, (dw + 15) / 16, (dh + 7) / 8, 1);
-            mem_barrier(cb);
+            mem_barrier_compute(cb);
             ex->recorded += 4;
         }
         ii.imageView = in;
@@ -1059,7 +1075,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             den[21] = (float)stride;        // pc.mip.y: its stride in pixels
             ai_out.imageView = C.ao_buf.view[1 - cur];
             ai_in.imageView = C.ao_buf.view[cur];
-            mem_barrier(cb);
+            mem_barrier_compute(cb);
             rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den, den);
             vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
@@ -1072,7 +1088,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         comp[20] = 7.0f;                    // pc.mip.x: composite the AO buffer onto the scene
         ai_out.imageView = C.ao_buf.view[1 - cur];   // not written by the composite; bound for the declared binding
         ai_in.imageView = C.ao_buf.view[cur];
-        mem_barrier(cb);
+        mem_barrier_compute(cb);
         rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
         vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof comp, comp);
         vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
