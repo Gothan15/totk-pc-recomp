@@ -105,6 +105,8 @@ typedef struct VkExecJob {
     VkExecTarget aux[2];                 // contact: the G-buffer's targets 0 and 3 for the reflections (vk_ssr.c)
     float fx_fade;                       // contact: 0 in the title and the game's menus, ramping to 1 in play
                                          // (vk_contact.c menu gate); effects scale their strength by it
+    float cam_view[12];                  // contact: the scene camera block's view rows 0-2 (3x4, world to view),
+                                         // for the own far shadow map's world-space patch matrix; zero: none read
 } VkExecJob;
 
 // An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them). old, set by

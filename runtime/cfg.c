@@ -831,7 +831,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_FAR", "off", "off|own|own_plus", LIVE},   // vk_shadow_own.c: own far shadow map past the game's cascades
     {"SHADOW_FAR_BIAS", "100", "0..400", LIVE},   // vk_shadow_own.c: normal bias, percent of a map texel
     {"SHADOW_FAR_DEBUG", "0", "0|1|2|3", LIVE},   // vk_shadow_own.c: 1 factor, 2 the maps, 3 coverage
-    {"SHADOW_FAR_PATCH", "", NULL, LIVE},   // vk_shadow_own.c: v<slot>:<offset>[:48|64][:t]; empty: no map recorded
+    {"SHADOW_FAR_PATCH", "v1:48", NULL, LIVE},   // vk_shadow_own.c: v<slot>:<offset>[:48|64][:t]; census v2: v1 rows 3-6, the light camera's view-projection; empty: no map recorded
     {"SHADOW_FAR_STRENGTH", "70", "0..100", LIVE},   // vk_shadow_own.c: composite darkening at full shadow
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},

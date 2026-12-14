@@ -859,6 +859,9 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
                             0, 0, ao_strength * fx_fade, ex->ao.radius}, .fx_fade = fx_fade};
+    // The scene camera's view rows 0-2, for the own far shadow map: its casters are patched with a
+    // world-space matrix, composed from this view and the map's view-space one (vk_shadow_own.c).
+    memcpy(j->cam_view, u, sizeof j->cam_view);
     return 1;
 }
 

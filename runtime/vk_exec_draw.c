@@ -7202,9 +7202,9 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
 // shaders (so alpha-tested foliage keeps its cutout), but a depth state of ours (test and write, LESS
 // against the clear value 1, no stencil: the stored depth is smaller toward the sun, whatever test the
 // guest's cascade used) and one uniform block replaced by a copy with our cascade matrix patched in
-// (mo_ovr, the motion override). Which block and offset is shadow_far_patch, unconfigured by default:
-// vk_shadow_own_want then answers count-only and nothing is listed, so the map cannot record itself into
-// existence before census v2 identifies the matrix. The copy is read from guest memory, so a block the
+// (mo_ovr, the motion override). Which block and offset is shadow_far_patch (v1:48 by default, the
+// light camera's view-projection census v2 identified); cleared by hand, vk_shadow_own_want answers
+// count-only and nothing is listed. The copy is read from guest memory, so a block the
 // submission updated through an overlay (OP_UPDATE_UB inside the pass) would be copied as it was before
 // that update; the cascade blocks are written before the pass in practice, and the log's coverage counts
 // are where a wrong copy would show. The support buffer is filled for a 2048 viewport, not the guest
