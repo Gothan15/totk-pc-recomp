@@ -407,12 +407,6 @@
 # heap grows by about 9 MiB times (percent / 100)^2 - 1. Lower draws a smaller map. The blades' own reach
 # follows the map (on 1.4.3 at its square root: 400 gives blades at 200, about 125 m). Read at start.
 # grass_range = 100
-# FOV reach normalisation (1.4.3): 1 (the default) keeps the far grass and the shadow cascades reaching as far
-# in the normal view as through the scope, at every grass_range and shadow_range; 0 leaves the game's own
-# FOV-scaled reach. The scope's view factor is learned the first time a zoom shows it and kept in lod_fov_ref
-# (0 = none learned yet; do not edit by hand, delete the line to relearn). Read at start.
-# lod_fov_match = 1
-# lod_fov_ref = 0
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
 # load radius at least 20 m beyond display and capped at 1050 m. To avoid Panic Blood Moons with high grass range

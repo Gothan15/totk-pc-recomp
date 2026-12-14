@@ -246,8 +246,6 @@ static const char *const known[] = {
     "LIB_PREBUILD_THREADS",
     "LIGHTNING_FIX",
     "LOCALE",
-    "LOD_FOV_MATCH",
-    "LOD_FOV_REF",
     "LOD_GUARD",
     "LOD_STEADY",
     "LSTICK_DEADZONE",
@@ -536,8 +534,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"VERT_PLUS", "display"},
     {"ANISO", "display"},
     {"LOD_STEADY", "display"},
-    {"LOD_FOV_MATCH", "display"},
-    {"LOD_FOV_REF", "display"},
     {"COLOR_PRESET", "display"},
     {"COLOR_BRIGHTNESS", "display"},
     {"COLOR_CONTRAST", "display"},
@@ -805,8 +801,6 @@ static const CfgMeta metas[] = {
     {"FXAA", "fxaa", "off|fxaa|smaa|smaa_t2x", LIVE},
     {"AA_DEBUG", "0", "0|1", LIVE},   // vk_smaa.c: the AA debug split view (SMAA modes)
     {"LOD_STEADY", "0", "0|1", RESTART},   // sets steady
-    {"LOD_FOV_MATCH", "1", "0|1", RESTART},   // grass_lod.c: normal view reaches as far as the scope
-    {"LOD_FOV_REF", "0", NULL, RESTART},      // grass_lod.c: the zoom view factor learned in play; 0 = none yet
     {"ASPECT", "fit", "fit|stretch", LIVE},
     {"MOVIE_ASPECT", "keep", "keep|stretch", LIVE},
     {"FOV", "100", "70..140", LIVE},
