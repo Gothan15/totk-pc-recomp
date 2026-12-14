@@ -1204,9 +1204,10 @@ site grass  main 2063460 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr
 # view: 0.3810 measured at 16:9 in normal play, about 0.6 at 21:9, and lower through the scope by a ratio no
 # session has measured yet (0.2454 is the product clamp above, not the scope's f). The far ring builder's load
 # below is a host call (runtime/grass_lod.c, page +0xf40) that performs the same load and multiplication and,
-# with TOTK_LOD_FOV_MATCH on, learns the zoom's f (lod_fov_ref) and rewrites page +168 (and the cascade ends on
-# page +64..+76) by min(f / reference, 2.5), so the normal view keeps the scope's effective factor and reach;
-# zoomed in the scale is 1.
+# with TOTK_LOD_FOV_MATCH on, learns the zoom's f (lod_fov_ref) and rewrites page +168, the far-ring fade
+# factors on page +172..+184 below (divided by the scale: at grass_range 400 % the product is already under
+# the clamp, so page +168 alone moves nothing that clamps) and the cascade ends on page +64..+76, by
+# min(f / reference, 4.5), so the normal view keeps the scope's reach; zoomed in the scale is 1.
 # Its enclosing function saves x30 in its prologue.
 site grass  main e6a388 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
 site grass  main e6c43c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
