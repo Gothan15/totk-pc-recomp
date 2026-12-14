@@ -190,6 +190,16 @@ int probe_dark_nights(void) {
     }
     // What is not a climate table is refused, not half-written.
     CHECK(dark_nights_climate_assign(p, 8, tt, &again, &again_n) == -1, "not a climate: refused");
+    // The fog-off walk (vol_fog_patch_table): FogEnd goes a thousandfold out, colours and intensities
+    // keep their values, and a v2 table patches the same.
+    n = build_table(p);
+    CHECK(vol_fog_patch_table(p, n) == 1, "fog off: one value in this table");
+    CHECK(NEAR(field(p, n, "/FogEnd"), 300000.0f), "fog end a thousandfold out");
+    CHECK(NEAR(field(p, n, "/BgDifColor/R"), 0.4f), "fog off: colours kept");
+    CHECK(NEAR(field(p, n, "/BgDifIntensity"), 0.22f), "fog off: intensities kept");
+    n = build_table(p);
+    p[2] = 2;
+    CHECK(vol_fog_patch_table(p, n) == 1, "fog off v2: one value");
     // Off writes nothing, and what is not a BYML table is refused.
     n = build_table(p);
     CHECK(dark_nights_patch_table(p, n, 0) == 0, "off writes nothing");

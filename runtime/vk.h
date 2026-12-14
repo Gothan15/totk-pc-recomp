@@ -210,6 +210,11 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
+// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG), recorded from vk_contact_exec before
+// the shafts. vk_fog_frame reads the setting at each present; vk_fog_wanted: it is on and the passes can run.
+void vk_fog_frame(void);
+int vk_fog_wanted(void);
+void vk_fog_release(void);       // before the device goes away
 // vk_shadow_own.c: the own far shadow map (shadow_far), recorded from vk_contact_exec. The frame call
 // reads the setting at each present; wanted: it is own or own_plus (vk_shadow_own.h).
 void vk_shadow_own_frame(void);
