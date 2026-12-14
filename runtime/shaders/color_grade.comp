@@ -21,6 +21,19 @@
 // depth copied at the lighting composite, sampled by picture coordinate, so a render scale below 100 % or an
 // upscaler leaves it smaller than the picture but aligned. The title and game menus never reach this pass
 // (menu_fx_blocked in vk_color.c).
+//
+// Chromatic aberration and film grain (TOTK_CHROMATIC_ABERRATION and TOTK_FILM_GRAIN, vk_color.c, both
+// 0..100, 0 = off, live) ride the same final stage, so they inherit that gate: the title and game menus get
+// neither, and the HUD, part of the picture, takes both. The aberration is the lens kind: the source fetch
+// itself is split, red sampled displaced radially outward and blue the same amount inward (green stays), the
+// displacement zero at the centre and growing with the square of the aspect-corrected radius, scaled by the
+// picture height so a given setting fringes the same at any resolution; at 100 red sits about 4 picture
+// pixels out at a 1080p corner. It runs before the sharpening and the grade, on the plain dispatch's source
+// and on grade mode 1's intermediate alike (stage 1 fetches plain: the cascade's blurred luma stays
+// unfringed). The grain is last, over the finished picture and its vignette: monochrome, a fresh hash pattern
+// every present (the frame counter, generated presents included), strongest in shadows and midtones and
+// easing off in highlights, as film grain reads. Neither runs on an HDR10 output, where the PQ encode takes
+// this pass's place. Their GPU time rides this pass's fx_times entry.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
@@ -36,6 +49,9 @@ layout(push_constant) uniform P {
     float sharpen;  // depth-aware sharpening amount, 0..0.85 (0 when off or no depth was captured)
     float znear;    // the linear depth's near plane in metres (0: it reads as distance / zfar)
     float zfar;     // the linear depth's far plane in metres (its 1.0)
+    float ca;       // chromatic aberration 0..1 (0 when off; the final stage only)
+    float grain;    // film grain 0..1 (0 when off; the final stage only)
+    uint frame;     // present counter seeding the grain, advancing on every recorded present
 } pc;
 
 // SweetFX Technicolor2 (Strength and Brightness are the same in both presets that use it here).
@@ -104,15 +120,18 @@ vec3 vignette(vec3 c, ivec2 p) {
 float deband_permute(float x) { return mod((34.0 * x + 1.0) * x, 289.0); }
 
 vec3 deband(vec3 ori, ivec2 p) {
-    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
-    vec3 m = vec3(uv + 1.0, 1.0);
+    vec2 puv = (vec2(p) + 0.5) / vec2(pc.size);   // picture-relative, for the seed and the dither grid below
+    // the references are sampled in src's own coordinates: the crop rectangle at pc.offset of an image that
+    // may be larger than the crop, so a picture-relative uv would read a scaled, shifted neighbourhood
+    vec2 uv = (vec2(pc.offset + p) + 0.5) / vec2(textureSize(src, 0));
+    vec3 m = vec3(puv + 1.0, 1.0);
     float h = deband_permute(deband_permute(deband_permute(m.x) + m.y) + m.z);
     float dir = fract(deband_permute(h) / 41.0) * 6.2831853;
     vec2 o = vec2(cos(dir), sin(dir));
     vec2 pt = vec2(0.0);
     for (int i = 1; i <= 2; ++i) {
         float dist = fract(h / 41.0) * 24.0 * float(i);
-        pt = dist / vec2(pc.size);
+        pt = dist / vec2(textureSize(src, 0));
         h = deband_permute(h);
     }
     vec3 ref[4];
@@ -131,7 +150,7 @@ vec3 deband(vec3 ori, ivec2 p) {
     // (sd <= 0.007 * iterations) both have to pass, per channel
     bvec3 banding = bvec3(k.x <= 0.080 && sd.x <= 0.014, k.y <= 0.080 && sd.y <= 0.014, k.z <= 0.080 && sd.z <= 0.014);
     vec3 blurred = (ref[0] + ref[1] + ref[2] + ref[3]) * 0.25;
-    float grid_position = fract(dot(uv, (vec2(pc.size) * vec2(1.0 / 16.0, 10.0 / 36.0)) + 0.25));
+    float grid_position = fract(dot(puv, (vec2(pc.size) * vec2(1.0 / 16.0, 10.0 / 36.0)) + 0.25));
     float dither_shift = 0.25 * (1.0 / 255.0);
     vec3 dither_shift_rgb = vec3(dither_shift, -dither_shift, dither_shift);
     dither_shift_rgb = mix(2.0 * dither_shift_rgb, -2.0 * dither_shift_rgb, grid_position);
@@ -207,10 +226,46 @@ vec3 sharpen_depth(vec3 c, ivec2 p) {
     return clamp(outc, lo - pad, hi + pad);
 }
 
+// The chromatic-aberration fetch of the source colour at p (see the file head). The displaced samples are
+// bilinear (binding 0's sampler is linear; the plain texelFetch path is unaffected by filtering) and clamped
+// to the crop rectangle, so a corner never pulls in whatever sits outside the picture (black bars, another
+// HUD width's margin).
+vec3 fetch_ca(ivec2 p) {
+    vec2 size = vec2(pc.size);
+    vec2 d = ((vec2(p) + 0.5) / size - 0.5) * vec2(size.x / size.y, 1.0);   // aspect-corrected, centre 0
+    vec2 disp = d * dot(d, d) * (pc.ca * size.y * 0.0037);   // picture pixels; ~4 out at a 1080p corner at 100
+    vec2 base = vec2(pc.offset + p) + 0.5;
+    vec2 lo = vec2(pc.offset) + 0.5, hi = vec2(pc.offset + pc.size) - 0.5;
+    vec2 src_size = vec2(textureSize(src, 0));
+    vec3 c;
+    c.r = texture(src, clamp(base + disp, lo, hi) / src_size).r;   // red outward
+    c.g = texelFetch(src, p + pc.offset, 0).g;                     // green stays
+    c.b = texture(src, clamp(base - disp, lo, hi) / src_size).b;   // blue inward
+    return c;
+}
+
+uint grain_hash(uint x) {
+    x ^= x >> 16, x *= 0x7feb352du, x ^= x >> 15, x *= 0x846ca68bu, x ^= x >> 16;
+    return x;
+}
+
+// The film grain over the finished colour c at p (see the file head): two hashes make a triangular
+// distribution (no hard-edged uniform noise), one value for all three channels, and the amplitude follows
+// the luma down so highlights stay clean while shadows and midtones carry the grain.
+vec3 film_grain(vec3 c, ivec2 p) {
+    uint seed = grain_hash(uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca6bu ^ pc.frame * 0xc2b2ae35u);
+    float n1 = float(seed >> 8) * (1.0 / 16777216.0);
+    float n2 = float(grain_hash(seed ^ 0x27d4eb2fu) >> 8) * (1.0 / 16777216.0);
+    float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    return c + vec3((n1 + n2 - 1.0) * pc.grain * 0.10 * (1.0 - 0.55 * luma));
+}
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
-    vec3 c = texelFetch(src, p + pc.offset, 0).rgb;
+    // the aberration splits the fetch itself, on the final stage only (stage 1's intermediate stays plain)
+    vec3 c = pc.ca > 0.0 && !(pc.grade == 1 && pc.stage == 1) ? fetch_ca(p)
+                                                               : texelFetch(src, p + pc.offset, 0).rgb;
     if (pc.grade == 1 && pc.stage == 1) {
         // Natural Frio, first half: Deband, then Technicolor2 with the preset's ColorStrength and Saturation.
         c = deband(c, p);
@@ -234,5 +289,6 @@ void main() {
     c = max(c, vec3(0.0));
     if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
     if (pc.grade == 1) c = vignette(c, p);
+    if (pc.grain > 0.0) c = film_grain(c, p);   // last, over the finished picture
     imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
 }
