@@ -95,6 +95,28 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps drawn, %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
+    [UI_MENU_LEGION_GROUP] = "Legion preset",
+    [UI_MENU_LEGION_APPLY] = "Apply Legion 1080p/144 preset",
+    [UI_MENU_LEGION_APPLY_DESC] = "One coherent set for a Legion with a GTX 1660 Ti at 1920 x 1080 on a 144 Hz panel: "
+                                  "120 fps cap with FSR 3 frame generation, XeGTAO ambient occlusion at medium, light "
+                                  "volumetric fog, 1024 shadow map at scale 2 with the cascades reaching 400 m, SMAA "
+                                  "T2x, moderate reflections and light god rays. Before anything changes, totk.ini is "
+                                  "copied to totk.ini.before-legion beside it; if that copy cannot be made and "
+                                  "verified, nothing is applied. A copy already there is kept, so applying twice "
+                                  "still restores the state from before the first apply. Resolution, shadows and fog "
+                                  "apply after a restart; the rest at once.\nPerformance: frame generation doubles the "
+                                  "pictures shown for some GPU and CPU time per generated picture; medium AO, light "
+                                  "fog and light god rays keep the effects' cost bounded on this card.",
+    [UI_MENU_LEGION_RESTORE] = "Restore settings from before the preset",
+    [UI_MENU_LEGION_RESTORE_DESC] = "Puts every setting the Legion preset changed back to exactly what "
+                                    "totk.ini.before-legion holds: its value there, or unset when the copy has no "
+                                    "line for it. Settings the preset did not touch keep their current values, "
+                                    "including changes made since. The copy is deleted once the restore is written, "
+                                    "so the next apply makes a fresh one. Resolution, shadows and fog apply after a "
+                                    "restart; the rest at once.\nPerformance: back to whatever the restored settings "
+                                    "cost; nothing runs for the restore itself.",
+    [UI_MENU_LEGION_NO_BACKUP] = "No backup copy yet: apply the preset first",
+    [UI_MENU_LEGION_APPLIED] = "Applied", [UI_MENU_LEGION_RESTORED] = "Restored",
     [UI_MENU_OUTPUT_RES] = "Game resolution",
     [UI_MENU_OUTPUT_RES_DESC] = "The size the game draws its picture and interface in. Above 1920 x 1080 the game needs "
                                 "more video memory and GPU time. A wider size (21:9) widens the camera's view and moves "
@@ -5381,6 +5403,30 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps dibujados, %.0f mostrados",
     [UI_MENU_GRAPHICS] = "Imagen",
+    [UI_MENU_LEGION_GROUP] = "Preset Legion",
+    [UI_MENU_LEGION_APPLY] = "Aplicar preset Legion 1080p/144",
+    [UI_MENU_LEGION_APPLY_DESC] = "Un conjunto coherente para una Legion con GTX 1660 Ti a 1920 x 1080 en un panel de "
+                                  "144 Hz: límite de 120 fps con generación de fotogramas FSR 3, oclusión ambiental "
+                                  "XeGTAO en medio, niebla volumétrica ligera, mapa de sombras 1024 a escala 2 con las "
+                                  "cascadas hasta 400 m, SMAA T2x, reflejos moderados y rayos de luz ligeros. Antes de "
+                                  "cambiar nada, totk.ini se copia a totk.ini.before-legion a su lado; si esa copia no "
+                                  "se puede hacer y verificar, no se aplica nada. Una copia ya existente se conserva, "
+                                  "así que aplicar dos veces sigue restaurando el estado anterior a la primera vez. La "
+                                  "resolución, las sombras y la niebla se aplican tras reiniciar; el resto, al "
+                                  "momento.\nRendimiento: la generación de fotogramas duplica las imágenes mostradas a "
+                                  "cambio de algo de GPU y CPU por imagen generada; el AO medio, la niebla ligera y los "
+                                  "rayos ligeros mantienen acotado el coste de los efectos en esta tarjeta.",
+    [UI_MENU_LEGION_RESTORE] = "Restaurar ajustes anteriores al preset",
+    [UI_MENU_LEGION_RESTORE_DESC] = "Devuelve cada ajuste que cambió el preset Legion a exactamente lo que guarda "
+                                    "totk.ini.before-legion: su valor ahí, o sin definir si la copia no tiene línea "
+                                    "para él. Los ajustes que el preset no tocó conservan sus valores actuales, "
+                                    "incluidos los cambios hechos desde entonces. La copia se borra cuando la "
+                                    "restauración queda escrita, así que la próxima aplicación hace una nueva. La "
+                                    "resolución, las sombras y la niebla se aplican tras reiniciar; el resto, al "
+                                    "momento.\nRendimiento: vuelve a lo que cuesten los ajustes restaurados; la "
+                                    "restauración en sí no ejecuta nada.",
+    [UI_MENU_LEGION_NO_BACKUP] = "Aún no hay copia: aplica primero el preset",
+    [UI_MENU_LEGION_APPLIED] = "Aplicado", [UI_MENU_LEGION_RESTORED] = "Restaurado",
     [UI_MENU_OUTPUT_RES] = "Resolución del juego",
     [UI_MENU_OUTPUT_RES_DESC] = "El tamaño en el que el juego dibuja su imagen e interfaz. Por encima de 1920 x 1080 "
                                 "el juego necesita más memoria de vídeo y tiempo de GPU. Un formato más ancho (21:9) "

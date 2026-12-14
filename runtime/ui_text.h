@@ -47,6 +47,10 @@ typedef enum {
     UI_PERF_LINE_FPS,
     UI_PERF_LINE_FPS_GEN,   // "%.0f fps drawn, %.0f shown": frame generation on
     UI_MENU_GRAPHICS,         // group heading over the resolution rows
+    // The Legion 1080p/144 preset's two buttons (cfg.c cfg_legion_preset_apply / _restore)
+    UI_MENU_LEGION_GROUP, UI_MENU_LEGION_APPLY, UI_MENU_LEGION_APPLY_DESC,
+    UI_MENU_LEGION_RESTORE, UI_MENU_LEGION_RESTORE_DESC, UI_MENU_LEGION_NO_BACKUP,
+    UI_MENU_LEGION_APPLIED, UI_MENU_LEGION_RESTORED,
     UI_MENU_OUTPUT_RES, UI_MENU_OUTPUT_RES_DESC,
     UI_MENU_HUD_WIDTH, UI_MENU_HUD_WIDTH_DESC, UI_MENU_HUD_WIDTH_FULL,
     UI_MENU_RENDER_SCALE, UI_MENU_RENDER_SCALE_DESC, UI_MENU_RENDER_SCALE_GAME,
