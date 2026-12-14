@@ -392,8 +392,9 @@ static int shadow_scale(void) {
         // 2048 x 2 quietly became 4096 cascades (4x the pixels of 2048, near-invisible at 1080p).
         int res = atoi(cfg_value("TOTK_SHADOW_RES"));
         if (res > 0 && res * s > 2048)
-            rt_log("vk: warning: shadow_res %d x shadow_scale %d = %d effective shadow maps; "
-                   "1024 x 2 gives 2048 for a quarter of the pixels", res, s, res * s);
+            rt_log("vk: warning: shadow_res %d x shadow_scale %d = %d effective shadow maps, past the 2048 "
+                   "budget; 1024 x 2 = 2048 is the recommended budget at 1080p (a GTX 1660 Ti-class card). "
+                   "Nothing is capped: the values above are what runs", res, s, res * s);
         scale = s;
     }
     return scale;

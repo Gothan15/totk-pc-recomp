@@ -774,19 +774,35 @@ static void row_render_scale(void) {
     opt_choice_list("TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE, vals, names, N, UI_MENU_RENDER_SCALE_DESC);
 }
 
+// The effective sun cascade size is shadow_res x shadow_scale: past 2048 the rows below carry the product and the
+// recommended budget as their note (and after the description, option_rows.cpp). A recommendation only: the values
+// are never capped or changed here, and the same warning goes to the log at start (vk_texture.c shadow_scale).
+// The note is numbers, so it needs no catalog entry of its own.
+static const char *shadow_budget_note(void) {
+    int res = atoi(cfg_value("TOTK_SHADOW_RES"));
+    int scale = cfg_int("TOTK_SHADOW_SCALE");
+    scale = scale < 1 ? 1 : scale > 4 ? 4 : scale;
+    if (res <= 0 || res * scale <= 2048) return nullptr;
+    static char note[64];
+    snprintf(note, sizeof note, "%d x %d = %d > 2048: 1024 x 2", res, scale, res * scale);
+    return note;
+}
+
 static void row_shadow_res(void) {
     static const char *const vals[] = {"game", "256", "512", "768", "1024", "1536", "2048"};
     enum { N = sizeof vals / sizeof *vals };
     const char *names[N];
     names[0] = menu_text(UI_MENU_SHADOW_RES_GAME);
     for (int i = 1; i < N; i++) names[i] = vals[i];
-    opt_choice_list("TOTK_SHADOW_RES", UI_MENU_SHADOW_RES, vals, names, N, UI_MENU_SHADOW_RES_DESC);
+    opt_choice_list("TOTK_SHADOW_RES", UI_MENU_SHADOW_RES, vals, names, N, UI_MENU_SHADOW_RES_DESC, -1,
+                    shadow_budget_note());
 }
 
 static void row_shadow_scale(void) {
     static const char *const vals[] = {"1", "2", "3", "4"};
     static const char *const names[] = {"960 (1x)", "1920 (2x)", "2880 (3x)", "3840 (4x)"};
-    opt_choice_list("TOTK_SHADOW_SCALE", UI_MENU_SHADOW_SCALE, vals, names, 4, UI_MENU_SHADOW_SCALE_DESC);
+    opt_choice_list("TOTK_SHADOW_SCALE", UI_MENU_SHADOW_SCALE, vals, names, 4, UI_MENU_SHADOW_SCALE_DESC, -1,
+                    shadow_budget_note());
 }
 
 static void row_shadow_range(void) {

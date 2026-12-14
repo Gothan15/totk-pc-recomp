@@ -284,6 +284,12 @@
 # Window mode: window, borderless (over the monitor) or exclusive (the swapchain takes the display over, without
 # desktop composition or Windows rescaling: sharpest picture, least latency; alt-tab leaves and returns). Unset,
 # fullscreen above decides (1 = borderless). F11 toggles windowed against the mode named here and saves both keys.
+# Borderless and exclusive cover the monitor at its native size, whatever window_size says: window_size is the
+# framed window's client area, and a framed 1920x1080 window on a 1920x1080 monitor cannot show all of it (the
+# frame takes its height, so the client area and the swapchain come out shorter, 1920x1055 at 125% display
+# scaling). For a native-size picture use borderless or exclusive, not a monitor-sized window. When the driver
+# does not support exclusive fullscreen, exclusive falls back to borderless at the monitor's native size and the
+# log says so, with the swapchain size each rebuild made.
 # window_mode = borderless
 # F12 saves the picture as presented (effects and HUD included) as a PNG in the capturas folder beside the game;
 # screenshot_dir moves it, screenshot = 0 turns the key off.
@@ -389,10 +395,12 @@
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
 # shadow_res = game
 
-# Shadow map resolution: the game's sun cascades are 960x960 (and its static shadow maps 1440 and 720) whatever the game
-# resolution; 2 to 4 draws them that many times larger on each side, for sharper shadows. 1 = the game's. The game's
+# Shadow map resolution: the game's sun cascades are 960x960 whatever the game resolution; 2 to 4 draws them that many
+# times larger on each side, for sharper shadows (the static shadow maps keep their size). 1 = the game's. The game's
 # shadow edge filter is narrowed by the same factor (translator patch 0011), so close shadow edges don't look doubled.
-# Read at start.
+# The effective cascade size is shadow_res x shadow_scale: past 2048 (2048 x 2 = 4096, say) the log and the F1 menu
+# warn and suggest 1024 x 2 = 2048, the recommended budget at 1080p on a GTX 1660 Ti-class card. It is a
+# recommendation only: nothing is capped and your values run as set. Read at start.
 # shadow_scale = 1
 # Sun shadow cascade range in percent of the game's (its cascades end at 20, 40, 80 and 160 m), 50 to 400: higher moves
 # the steps where shadows turn softer further away, and spreads the shadow map over more ground. Read at start.
