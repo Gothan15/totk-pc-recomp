@@ -1,7 +1,7 @@
 // The own far shadow map (shadow_far = own|own_plus, vk_shadow_own.c). Census v2 identified the
 // cascade matrix as the light camera block's view-projection (v1 offset 48, the shadow_far_patch
-// default), so the setting records and composites the map; clearing shadow_far_patch by hand returns
-// to counting the far casters only. See the long comment at the top of vk_shadow_own.c.
+// default), so the setting records and composites the map; shadow_far_patch = none returns
+// to counting the far casters only (an empty value means the default). See the long comment at the top of vk_shadow_own.c.
 #pragma once
 
 #include <stdint.h>
@@ -28,7 +28,7 @@ int vk_shadow_own_wanted(void);
 void vk_shadow_own_release(void);
 // The composite point (vk_contact_exec, after the contact march): refreshes the due own cascades from the
 // casters captured this frame and composites them over the scene colour. Nothing while the patch is
-// cleared by hand, in menus (the job's fade), or without this frame's sun visibility.
+// set to none, in menus (the job's fade), or without this frame's sun visibility.
 void vk_shadow_own_exec(VkExec *ex, const VkExecJob *j);
 // A draw of guest cascade `guest` (2 or 3, the far pair) is about to record: what to do with it this frame.
 // Called from the draw ops (vk_exec_draw.c) for every such draw while the setting is on; cheap when the
