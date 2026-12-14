@@ -29,8 +29,10 @@
 //    SkySunColorIntensity, would fall by the square like the ambient and crush the cloud and moon gradients
 //    into a handful of 8-bit steps -- the visible banding around the moon and across the clouds, with the
 //    stars dimmed into the black. Cloud colours and intensities and SkySun* therefore scale by the square
-//    root of the factor each, so their product falls by the factor once: the sky stays black (fog and
-//    background still fall by the square) while clouds stay faintly readable and the stars keep shining.
+//    root of the factor each, so their product falls by the factor once: the sky stays black (fog,
+//    background and SkySun still fall by the square, with intensity caps for outlier palettes) while clouds
+//    stay faintly readable; bloom nearly keeps its strength so the moon's halo and stars survive, and
+//    VolumeMaskIntensity is exempt (its colour already takes the factor twice).
 //    The colour pass adds a shadow dither while dark nights are on (vk_color.c), which breaks the remaining
 //    quantisation steps. Alpha channels,
 //    distances, thresholds and the sky's shape parameters keep their values, and so do the scripted palettes
@@ -193,10 +195,16 @@ static int walk_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys, size_t 
             if (strstr(key, "Intensity") || !strcmp(key, "BacklightPower")) {
                 float f;
                 memcpy(&f, &value, 4);
-                // Sky lights (clouds, sun/moon/stars) take the square root: see the file head.
-                int sky = strstr(parent, "Cloud") || strstr(key, "SkySun") || strstr(key, "Star") ||
-                          strstr(key, "Moon") || strstr(parent, "Sky");
-                f *= sky ? sqrtf(lv->k) : lv->k;
+                // Clouds take the square root (see the file head); bloom nearly keeps its strength so the
+                // moon's halo and the stars survive, and VolumeMaskIntensity is exempt because its colour
+                // already takes the factor twice. SkySunColorIntensity is capped: a few palettes carry
+                // outliers (6.0 on the cloudy night) no proportional factor leaves black.
+                if (strstr(parent, "Cloud")) f *= sqrtf(lv->k);
+                else if (!strcmp(key, "BloomIntensity")) f *= 0.85f + 0.15f * lv->k;
+                else if (!strcmp(key, "VolumeMaskIntensity")) { /* colour already squared */ }
+                else f *= lv->k;
+                if (!strcmp(key, "SkySunColorIntensity") && f > 0.35f) f = 0.35f;
+                if (!strcmp(key, "BgDifIntensity") && f > 0.20f) f = 0.20f;
                 memcpy(p + e + 4, &f, 4);
                 (*changed)++;
             }
