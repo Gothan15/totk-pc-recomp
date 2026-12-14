@@ -246,9 +246,14 @@ void vk_fog_exec(VkExec *ex, const VkExecJob *j) {
     VkImageView uv = sun->img ? vk_exec_target_view(sun->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
                                                     VK_IMAGE_ASPECT_COLOR_BIT, 0, sun->base_layer, 1, 0)
                               : VK_NULL_HANDLE;
-    VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
-                                                       VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
-                                 : VK_NULL_HANDLE;
+    VkImageView up = VK_NULL_HANDLE;
+    if (j->encl.use_seq) {   // the cube may be gone by now: the weak reference says so instead of a stale pin
+        vk_texture_lock();
+        const VkTexImage *cube = vk_texture_resolve_locked(j->encl);
+        if (cube) up = vk_exec_target_view(cube, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                           VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0);   // layer 2: +Y, up
+        vk_texture_unlock();
+    }
     int in_place = vk_exec_scene_in_place(scene);
     VkImageView ov = in_place ? vk_exec_target_view(scene->img, scene->format, VK_IMAGE_VIEW_TYPE_2D,
                                                     VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1, 0)
