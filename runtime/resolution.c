@@ -636,11 +636,12 @@ static void res_grass_range(void) {
     // the set multiplies that factor by page +168, so every grass distance grows by blade / 100. The view factor
     // follows the field of view (0.3810 measured at 16:9 in normal play, lower through the scope), and the game
     // clamps the product f * page +168 to at least 0.2454, which caps the clamped blade reach at f / 0.2454
-    // times the game's however small the page factor goes. runtime/grass_lod.c normalises the unclamped reach
-    // (far ring, cascades) to the zoom's (TOTK_LOD_FOV_MATCH): it rewrites page +168, and the cascade ends on
-    // page +64..+76, by f over the learned zoom reference (lod_fov_ref), capped at 2.5, so the normal view
-    // keeps the scope's effective factor and reach. The first far ring's fade-out pair is multiplied by page
-    // +172 as well, by sqrt(100 / map), so the ring keeps moving out linearly with the map (4x at map 400 %),
+    // times the game's however small the page factor goes -- at 400 % the product is already under the clamp,
+    // so rewriting page +168 alone moves nothing that clamps. runtime/grass_lod.c normalises the reach to the
+    // zoom's (TOTK_LOD_FOV_MATCH): it rewrites page +168, divides the far-ring fade factors on page +172..+184
+    // (the lever no clamp sits on) and multiplies the cascade ends on page +64..+76, by f over the learned zoom
+    // reference (lod_fov_ref), capped at 4.5, so the normal view keeps the scope's reach. The first far ring's
+    // fade-out pair is multiplied by page +172 as well, by sqrt(100 / map), so the ring keeps moving out linearly with the map (4x at map 400 %),
     // inside the far grass map; the fade-in itself is not moved earlier, so ring 0 does not start under the blades
     // sooner than the blade factor already puts it. Rings 1 and beyond keep their extra factor at 1.
     float ring = sqrtf(100.0f / (float)pct);

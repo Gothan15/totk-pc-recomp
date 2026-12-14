@@ -4,8 +4,12 @@ Compiles the actual file with stub cfg.h/host.h/patches.h (no game data, no runt
 callback with the view LOD factor measured in play at 16:9 in the normal view (0.3810) and a scope factor below
 the game's 0.2454 product clamp, which is not the scope's f: the first zoom teaches the reference (lod_fov_ref),
 and only then does the normal view scale by f over that reference instead of f over the clamp. The requested page
-factor is 0.5 (grass_range 400 %, blades 200 %) and the cascade ends are shadow_range 300 %'s 60, 120, 240 and
-480 m.
+factor is 0.5 (grass_range 400 %, blades 200 %), the far-ring fade factors are 0.5, 1, 1, 1 (ring 0's
+sqrt(100 / 400)) and the cascade ends are shadow_range 300 %'s 60, 120, 240 and 480 m. The scope factor is the
+0.0875 a real session learned, so the normal view's scale is the measured 0.3810 / 0.0875 = 4.35, under the 4.5
+cap. At grass_range 400 % the product f * page +168 is under the clamp before and after scaling, so the ring
+fade factors -- divided by the scale -- are the write that moves the far grass; they are checked beside the
+page factor and the cascade ends.
 
 Usage: grass_lod_check.py --cc <clang> --out <new-directory>
 """
@@ -77,6 +81,7 @@ int main(void) {
     check("unwritten page factor", page_f(168), 0);
 
     page_put(168, 0.5f);
+    page_put(172, 0.5f); page_put(176, 1); page_put(180, 1); page_put(184, 1);
     page_put(64, 60); page_put(68, 120); page_put(72, 240); page_put(76, 480);
 
     // Normal view before any zoom: the reference is still the 0.2454 clamp proxy, scale 0.3810 / 0.2454.
@@ -84,37 +89,47 @@ int main(void) {
     memcpy(&s3, &c.v[3], sizeof s3);
     check("proxy page factor", page_f(168), 0.5f / 1.5526f);
     check("proxy effective factor", s3, 0.1227f);
+    check("proxy ring 0 fade factor", page_f(172), 0.5f / 1.5526f);
+    check("proxy ring 1 fade factor", page_f(176), 1.0f / 1.5526f);
     check("proxy cascade far end", page_f(76), 480 * 0.3810f / 0.2454f);
 
     // Through the scope f falls below the clamp: that f is learned and persisted as the reference, the scale
     // is 1 zoomed in, and the requested values are back on the page.
-    f = 0.12f;
+    f = 0.0875f;
     memcpy(view + 0x4c, &f, sizeof f);
     host_fn(&c);
     memcpy(&s3, &c.v[3], sizeof s3);
     check("scope page factor", page_f(168), 0.5f);
-    check("scope effective factor", s3, 0.06f);
+    check("scope effective factor", s3, 0.04375f);
+    check("scope ring 0 fade factor", page_f(172), 0.5f);
+    check("scope ring 1 fade factor", page_f(176), 1.0f);
     check("scope cascade far end", page_f(76), 480);
-    printf("%s learned reference persisted: got %s want 0.1200\n",
-           !strcmp(saved_ref, "0.1200") ? "PASS" : "FAIL", saved_ref);
-    failures += strcmp(saved_ref, "0.1200") != 0;
+    printf("%s learned reference persisted: got %s want 0.0875\n",
+           !strcmp(saved_ref, "0.0875") ? "PASS" : "FAIL", saved_ref);
+    failures += strcmp(saved_ref, "0.0875") != 0;
 
-    // Back in the normal view the scale is f over the learned reference, capped at 2.5 (0.3810 / 0.12 = 3.18):
-    // the far ring and the cascades now reach past what the clamp proxy gave, towards the scope's own reach.
+    // Back in the normal view the scale is f over the learned reference: the measured 0.3810 / 0.0875 = 4.354,
+    // under the 4.5 cap (the old 2.5 cap left this at 57 % of the scope's reach). The product stays under the
+    // clamp either way, so the ring fade factors carry the far grass and the cascade ends carry the shadows.
     f = 0.3810f;
     memcpy(view + 0x4c, &f, sizeof f);
     host_fn(&c);
     memcpy(&s3, &c.v[3], sizeof s3);
-    check("learned page factor", page_f(168), 0.5f / 2.5f);
-    check("learned effective factor", s3, 0.3810f * 0.2f);
-    check("learned cascade far end", page_f(76), 480 * 2.5f);
+    check("learned page factor", page_f(168), 0.5f / 4.3543f);
+    check("learned effective factor", s3, 0.3810f * 0.5f / 4.3543f);
+    check("learned ring 0 fade factor", page_f(172), 0.5f / 4.3543f);
+    check("learned ring 1 fade factor", page_f(176), 1.0f / 4.3543f);
+    check("learned cascade near end", page_f(64), 60 * 4.3543f);
+    check("learned cascade far end", page_f(76), 480 * 4.3543f);
 
     // A page reset under the same scale is rewritten on the next call, not left at the requested factor.
     page_put(168, 0.5f);
+    page_put(172, 0.5f);
     page_put(76, 480);
     host_fn(&c);
-    check("reset page factor rewritten", page_f(168), 0.5f / 2.5f);
-    check("reset cascade far end rewritten", page_f(76), 480 * 2.5f);
+    check("reset page factor rewritten", page_f(168), 0.5f / 4.3543f);
+    check("reset ring 0 fade factor rewritten", page_f(172), 0.5f / 4.3543f);
+    check("reset cascade far end rewritten", page_f(76), 480 * 4.3543f);
 
     printf("Grass LOD FOV normalisation: %u failures\n", failures);
     return failures ? 1 : 0;
