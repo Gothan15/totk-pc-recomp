@@ -120,6 +120,7 @@ static const char *const known[] = {
     "CRIT",
     "CRIT_OUT",
     "DARK_NIGHTS",
+    "DEBUG_ALL",
     "DEMOTE",
     "DESC_TEMPLATE",
     "DESWIZZLE",
@@ -733,6 +734,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"ABILITY_GUARD", "performance"},
     {"REPORT_GUARD", "performance"},
     {"AUTOBUILD_GUARD", "performance"},
+    {"DEBUG_ALL", "diagnostics"},
     {"TRACE", "diagnostics"},
     {"FX_TIMES", "diagnostics"},
     {"SHADOW_CENSUS", "diagnostics"},
@@ -1030,6 +1032,7 @@ static const CfgMeta metas[] = {
     {"VK_DYN_A2C", "", "0|1", RESTART},
     {"VK_SUBGROUP_PIN", "1", "0|1", RESTART},
     // diagnostics
+    {"DEBUG_ALL", "0", "0|1", RESTART},   // cfg_get: forces every performance diagnostic below on
     {"TRACE", "", NULL, RESTART},
     {"FLIGHT", "0", "0|1", RESTART},
     {"FLIGHT_SPIKE_MS", "100", "0..60000", RESTART},
@@ -1331,7 +1334,32 @@ int cfg_screen_size(unsigned out[2]) {
     return 1;
 }
 
+// debug_all = 1 (Advanced: every performance diagnostic): one switch for a session that has to show where the
+// frame time goes, instead of hunting each key. It forces the log diagnostics on -- trace perf,gfx,sched,present,
+// the flight recorder, pass crumbs, fx_times, the shadow census, fg_times, core_diag, plugin_trace and
+// addr_report -- whatever totk.ini says for them; a key set in the environment still wins, so one diagnostic can
+// be A/B'd off under the master switch. Deliberately not forced: VK validation and the visual debug views
+// (aa_debug, shadow_far_debug), which change what is measured, and input recording. Read at start like the keys
+// it forces, so toggling it needs a restart.
+static const char *debug_all_forced(const char *name) {
+    static const struct { const char *key, *value; } forced[] = {
+        {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
+        {PREFIX "FX_TIMES", "1"}, {PREFIX "SHADOW_CENSUS", "1"}, {PREFIX "FG_TIMES", "1"},
+        {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
+    };
+    if (getenv(name)) return NULL;   // the environment wins, key by key
+    const char *master = raw_get(PREFIX "DEBUG_ALL");
+    if (!master || !strcmp(master, "0") || !*master) return NULL;
+    for (size_t i = 0; i < sizeof forced / sizeof *forced; i++)
+        if (!strcasecmp(forced[i].key, name)) return forced[i].value;
+    return NULL;
+}
+
 const char *cfg_get(const char *name) {
+    if (!strncmp(name, PREFIX, PREFIX_LEN)) {
+        const char *forced = debug_all_forced(name);
+        if (forced) return forced;
+    }
     const char *v = raw_get(name);
     if (strncmp(name, PREFIX, PREFIX_LEN)) return v;
     if (!v || !*v) {   // an unset group: its metas[] default, for every member (GROUPS)
@@ -1717,6 +1745,10 @@ static void load_ini(void) {
 
 void cfg_init(void) {
     load_ini();
+    if (cfg_bool("TOTK_DEBUG_ALL"))
+        rt_log("cfg: debug_all = 1: every performance diagnostic on (trace perf,gfx,sched,present, flight, "
+               "pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace, addr_report); a key set "
+               "in the environment still wins");
     if (!profile_of()) screen_default();
     if (profile_of())
         rt_log("cfg: device profile Steam Deck: defaults for the keys totk.ini does not set (TOTK_DEVICE_PROFILE=desktop "
