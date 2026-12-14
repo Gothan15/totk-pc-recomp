@@ -12,7 +12,8 @@
 #include <vulkan/vulkan.h>
 
 enum {
-    VK_FX_CONTACT,
+    VK_FX_CONTACT,   // contact march alone (no AO mode sharing the dispatch)
+    VK_FX_AO,        // XeGTAO dispatch (the contact march rides it when both are on)
     VK_FX_SHADOW_FAR,   // the own far shadow map and its composite (vk_shadow_far.c)
     VK_FX_SSR,
     VK_FX_GODRAYS,

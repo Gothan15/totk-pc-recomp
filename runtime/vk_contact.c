@@ -972,7 +972,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
                    j->scene.width, j->scene.height);
         }
     }
-    VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_CONTACT);
+    VkFxTime fx = vk_fx_times_begin(ex->cb, variant != 0 ? VK_FX_AO : VK_FX_CONTACT);   // split timers: AO dispatch vs contact-only
     // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_exec.c barrier_to): the
     // G-buffer's linear depth and scene colour are such images once a draw sampled them in their own pass, and the march
     // binds them in GENERAL. A memory barrier alone left them in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT.
