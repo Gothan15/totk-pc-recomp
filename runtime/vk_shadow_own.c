@@ -9,23 +9,25 @@
 // contact plan's (vk_contact.c), which also hands over the scene, the linear depth, the visibility target
 // and the sun direction.
 //
-// HONEST STATE: the matrix to patch is NOT identified yet. The census (vk_shadow_far.c) shows a 2368-byte
-// vertex block v1 in nearly every caster family -- 2368 is 0x940, the size of the camera block c4 the
-// lighting reads its cascade matrices from (rows 42+4c, view space to cascade clip space) -- but which
-// bytes of it the caster vertex shaders read as their cascade matrix, in which space and layout, is what
-// census v2 (same draw compared across cascades) has to answer. Until then this file is infrastructure
-// that cannot activate the map by itself: shadow_far alone only counts the far casters and logs them.
-// The re-draw and the composite run only when shadow_far_patch names a block and offset by hand
-// (for example "v1:672", "v1:672:48", "f3:128:t" for transposed), which is an experiment setting for the
-// day census v2 lands, not a claim that any particular value works. The matrix written assumes the guest
-// block holds a view-space-to-clip-space matrix in rows u, v, depth, w like c4's cascade rows; if census
-// v2 finds a world-space matrix instead, the matrix builder here (own_matrix) is the one place to change,
-// and the composite's receiver transform with it. Two more limits follow from what is not known yet: the
-// map is anchored in the refresh frame's view space (no camera world position is read anywhere yet), so
-// between refreshes a moving camera makes the sampled shadow lag the world by that movement, faded out by
-// age; and captures only re-record in the submission that captured them (the descriptor copies live in
-// that submission's scratch, as the per-object motion's do), so if the cascades and the composite ever
-// land in different submissions the refresh is dropped and counted in the log instead of recorded stale.
+// Census v2 (2026-12-13, build c0b9e53, 21 sampled frames, cascades ending 60/120/240/480 m) identified
+// the matrix: every caster family binds the same 2368-byte block in v1 and f1, one copy per cascade, and
+// the ranges that change between cascades in over 90 % of paired draws are exactly the camera block's
+// cascade-dependent rows -- [0x30+128) the view-projection (rows 3-6) and projection (rows 7-10),
+// [0xe0+64) rows 14-17 (row 14 is the light camera's near/far, e.g. 595/738 m in cascade 0 against
+// 471/952 m in cascade 1) and [0x180+128) rows 24-31 -- while the view rows 0-2 never change, as they
+// should not: one light view, four projection boxes. So v1 is the light camera's block and the matrix a
+// caster reads is its view-projection at offset 48, world space to cascade clip space, row-major; that
+// is the default shadow_far_patch ("v1:48"). The matrix written is therefore world-to-clip: the map's
+// view-space matrix (own_matrix, the one the composite samples receivers with) composed with the scene
+// camera's view rows 0-2, which the contact plan hands over each frame (VkExecJob.cam_view) and this
+// file keeps for the next frame's capture decision, like the sun direction. Two limits remain: the map
+// is anchored in the refresh frame's view space, so between refreshes a moving camera makes the sampled
+// shadow lag the world by that movement, faded out by age; and captures only re-record in the submission
+// that captured them (the descriptor copies live in that submission's scratch, as the per-object
+// motion's do), so if the cascades and the composite ever land in different submissions the refresh is
+// dropped and counted in the log instead of recorded stale. Clearing shadow_far_patch by hand returns
+// to counting casters only, which is the escape hatch if a caster family turns out to read its
+// projection rows instead of the view-projection.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,13 +74,17 @@ static struct {
     float strength, bias;   // shadow_far_strength percent, shadow_far_bias percent, as factors
     OwnPatch patch;
     int logged_patch, logged_nopatch, logged_nostorage, logged_nosun;
-    // The sun direction (view space, toward the sun) from the last composite, and each cascade's refresh
-    // state. Guarded by own_lock: capture decisions happen on the recording threads.
+    // The sun direction (view space, toward the sun) and the scene camera's view rows 0-2 from the last
+    // composite, and each cascade's refresh state. Guarded by own_lock: capture decisions happen on the
+    // recording threads.
     float sun[3];
     int sun_known;
+    float view[12];
+    int view_known;
     uint64_t decision_frame;      // the frame due[] and pending_m were decided for
     int due[OWN_CASCADES];        // mode per cascade this frame (VkShadowOwnWant.mode)
     float pending_m[OWN_CASCADES][16];
+    float pending_patch_m[OWN_CASCADES][16];   // pending_m composed with the scene view: world to clip
     float active_m[OWN_CASCADES][16];   // the matrix the map on the GPU was recorded with
     uint64_t refreshed[OWN_CASCADES];   // frame of the last recorded refresh, 0 none
     float refreshed_sun[OWN_CASCADES][3];
@@ -147,7 +153,7 @@ void vk_shadow_own_frame(void) {
         rt_log("shadow_far: %s, P1 %g-%g m and P2 %g-%g m at %d D16, refresh every %d/%d frames; %s",
                level == 2 ? "own_plus" : "own", OWN[0].near_m, OWN[0].far_m, OWN[1].near_m, OWN[1].far_m,
                OWN_SIZE, OWN_PERIOD[level][0], OWN_PERIOD[level][1],
-               patch.set ? "a matrix patch is configured by hand (experimental, unconfirmed)"
+               patch.set ? "casters re-drawn with the matrix patch from shadow_far_patch"
                          : "no matrix patch configured (shadow_far_patch empty): casters counted only, "
                            "the map is not recorded");
         S.logged_nopatch = patch.set;
@@ -211,12 +217,30 @@ static void own_decide(uint64_t frame) {
             if (dot < 0.99939f) due = 1;   // cos(2 degrees)
         }
         if (!due) continue;
-        if (!S.patch.set || !S.sun_known || menu_fx_blocked()) {
-            S.due[c] = 1;   // counted only: no confirmed patch, no sun yet, or a menu is up
+        if (!S.patch.set || !S.sun_known || !S.view_known || menu_fx_blocked()) {
+            S.due[c] = 1;   // counted only: no patch, no sun or scene view yet, or a menu is up
             continue;
         }
         S.due[c] = 2;
         own_matrix(c, S.sun, S.pending_m[c]);
+        // The casters' view-projection (v1 offset 48, census v2) takes world positions, so the matrix
+        // patched over it is the map's view-space matrix composed with the scene view (rows 0-2, the
+        // fourth row implicit): patch = pending * view, both row-major. The v row is negated on the
+        // way in: the re-draw's viewport has a negative height (NDC +y at row 0, as every replay
+        // viewport), while the composite samples the map at uv = clip * 0.5 + 0.5, so without the
+        // negation the recorded map would be mirrored against the receivers' lookup.
+        for (int r = 0; r < 4; r++)
+            for (int col = 0; col < 4; col++) {
+                float v = col < 3 ? S.pending_m[c][r * 4 + 0] * S.view[0 * 4 + col] +
+                                        S.pending_m[c][r * 4 + 1] * S.view[1 * 4 + col] +
+                                        S.pending_m[c][r * 4 + 2] * S.view[2 * 4 + col]
+                                  : S.pending_m[c][r * 4 + 3];
+                if (col == 3)
+                    v += S.pending_m[c][r * 4 + 0] * S.view[0 * 4 + 3] +
+                         S.pending_m[c][r * 4 + 1] * S.view[1 * 4 + 3] +
+                         S.pending_m[c][r * 4 + 2] * S.view[2 * 4 + 3];
+                S.pending_patch_m[c][r * 4 + col] = r == 1 ? -v : v;
+            }
     }
 }
 
@@ -232,7 +256,7 @@ VkShadowOwnWant vk_shadow_own_want(int guest, uint64_t frame) {
         if (want.mode == 2) {
             want.stage = S.patch.stage, want.slot = S.patch.slot, want.offset = S.patch.offset;
             want.bytes = (uint32_t)S.patch.bytes, want.transpose = S.patch.transpose;
-            memcpy(want.m, S.pending_m[cascade], sizeof want.m);
+            memcpy(want.m, S.pending_patch_m[cascade], sizeof want.m);
         }
     }
     plat_mutex_unlock(&own_lock);
@@ -362,6 +386,25 @@ void vk_shadow_own_exec(VkExec *ex, const VkExecJob *j) {
         S.sun[0] = j->pc[4], S.sun[1] = j->pc[5], S.sun[2] = j->pc[6], S.sun_known = 1;
         plat_mutex_unlock(&own_lock);
     }
+    // The scene view for the next captures, kept only when its rows look like a view basis (unit,
+    // finite): a torn read of the camera block must not patch casters with a nonsense matrix.
+    {
+        int ok = 1;
+        for (int r = 0; r < 3 && ok; r++) {
+            float len2 = 0.0f;
+            for (int i = 0; i < 4; i++) {
+                float v = j->cam_view[r * 4 + i];
+                if (!isfinite(v)) ok = 0;
+                if (i < 3) len2 += v * v;
+            }
+            if (!(len2 > 0.81f && len2 < 1.21f)) ok = 0;
+        }
+        if (ok) {
+            plat_mutex_lock(&own_lock);
+            memcpy(S.view, j->cam_view, sizeof S.view), S.view_known = 1;
+            plat_mutex_unlock(&own_lock);
+        }
+    }
     uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     plat_mutex_lock(&own_lock);
     S.execs++;
@@ -382,7 +425,7 @@ void vk_shadow_own_exec(VkExec *ex, const VkExecJob *j) {
         if (!S.logged_nopatch) {
             S.logged_nopatch = 1;
             rt_log("shadow_far: no matrix patch configured (shadow_far_patch empty): the far casters are "
-                   "counted only and the own map is not recorded, until census v2 identifies the matrix");
+                   "counted only and the own map is not recorded");
         }
         return;
     }

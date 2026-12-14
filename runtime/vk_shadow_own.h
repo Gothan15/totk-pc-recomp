@@ -1,7 +1,7 @@
-// The own far shadow map (shadow_far = own|own_plus, vk_shadow_own.c): infrastructure only until the
-// cascade-matrix patch is identified. The setting alone never records the map: without a configured patch
-// (shadow_far_patch, empty by default) the far cascades' casters are only counted and logged, and neither
-// the re-draw nor the composite runs. See the long comment at the top of vk_shadow_own.c.
+// The own far shadow map (shadow_far = own|own_plus, vk_shadow_own.c). Census v2 identified the
+// cascade matrix as the light camera block's view-projection (v1 offset 48, the shadow_far_patch
+// default), so the setting records and composites the map; clearing shadow_far_patch by hand returns
+// to counting the far casters only. See the long comment at the top of vk_shadow_own.c.
 #pragma once
 
 #include <stdint.h>
@@ -17,7 +17,7 @@ typedef struct {
     uint32_t offset;     // byte offset of the matrix inside the block
     uint32_t bytes;      // 64 (4 rows) or 48 (3 rows, the w row implicit)
     int transpose;       // write the matrix transposed (column-major guest blocks)
-    float m[16];         // view space -> own cascade clip space, rows u, v, depth, w
+    float m[16];         // world space -> own cascade clip space, rows u, v, depth, w
 } VkShadowOwnWant;
 
 // At each present (vk_backend.c): reads shadow_far and the shadow_far_* knobs.
@@ -27,8 +27,8 @@ int vk_shadow_own_wanted(void);
 // Before the device goes away.
 void vk_shadow_own_release(void);
 // The composite point (vk_contact_exec, after the contact march): refreshes the due own cascades from the
-// casters captured this frame and composites them over the scene colour. Nothing while no patch is
-// configured, in menus (the job's fade), or without this frame's sun visibility.
+// casters captured this frame and composites them over the scene colour. Nothing while the patch is
+// cleared by hand, in menus (the job's fade), or without this frame's sun visibility.
 void vk_shadow_own_exec(VkExec *ex, const VkExecJob *j);
 // A draw of guest cascade `guest` (2 or 3, the far pair) is about to record: what to do with it this frame.
 // Called from the draw ops (vk_exec_draw.c) for every such draw while the setting is on; cheap when the

@@ -834,9 +834,10 @@
 # the menu (F1) shows it too, and TOTK_SHADOW_CENSUS=1 in the environment still works and overrides this key.
 # Read at start. Default: 0.
 # shadow_census = 0
-# Own far shadow map experiment knobs (shadow_far itself is in the menu): until the cascade matrix is
-# identified, shadow_far_patch stays empty and the map is not recorded, only counted in the log.
-# shadow_far_patch = 
+# Own far shadow map knobs (shadow_far itself is in the menu). Census v2 identified the casters'
+# cascade matrix as the light camera block's view-projection, vertex slot 1 offset 48, which is the
+# shadow_far_patch default; clearing it by hand counts the casters only and records no map.
+# shadow_far_patch = v1:48
 # shadow_far_debug = 0
 # shadow_far_strength = 70
 # shadow_far_bias = 100

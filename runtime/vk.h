@@ -211,8 +211,7 @@ void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
 // vk_shadow_own.c: the own far shadow map (shadow_far), recorded from vk_contact_exec. The frame call
-// reads the setting at each present; wanted: it is own or own_plus. The setting alone records nothing
-// until a matrix patch is configured (vk_shadow_own.h).
+// reads the setting at each present; wanted: it is own or own_plus (vk_shadow_own.h).
 void vk_shadow_own_frame(void);
 int vk_shadow_own_wanted(void);
 void vk_shadow_own_release(void);   // before the device goes away
