@@ -127,7 +127,7 @@ static struct {
     uint64_t light_miss_frame;         // the last lighting-like pass is_lighting turned down, for the loss log line
     unsigned light_miss_ncolor, light_miss_w, light_miss_h, light_miss_level;
     int light_miss_format;
-    VkExecTarget encl;                 // the enclosure cube (is_enclosure), last seen at frame encl_frame; no img: none
+    VkTextureRef encl;                 // the last enclosure cube (is_enclosure), without retaining its pin across frames
     uint64_t encl_frame;
     VkExecTarget aux[2];               // its targets 0 (object classes) and 3 (normal, smoothness) where they are
                                        // RGBA8 of the scene's size, for the reflections; no image: absent
@@ -556,6 +556,22 @@ static void mem_barrier(VkCommandBuffer cb) {
     vkCmdPipelineBarrier2(cb, &d);
 }
 
+// Between this file's own dispatches (the depth chain's levels, the a-trous stages, the composite) the only
+// work either side is compute reading what compute wrote, so the barrier names just that instead of draining
+// every stage ALL_COMMANDS covers. The march's last barrier, before the game's own work resumes, stays the
+// full mem_barrier above.
+static void mem_barrier_compute(VkCommandBuffer cb) {
+    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                           .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                           .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                           .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+    VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
+    vkCmdPipelineBarrier2(cb, &d);
+}
+
 // The XeGTAO depth chain's image, freed when the GPU is done with the submission that replaced it (mip_for).
 typedef struct {
     VkImage img;
@@ -737,7 +753,7 @@ static uint64_t frame_now(void) {
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int ssr = vk_ssr_wanted();
     if (!ssr && !vk_godrays_wanted() && !vk_shadow_own_wanted() &&
-        !vk_reshade_depth_on() && !C.strength &&
+        !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
         return 0;
@@ -776,8 +792,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         if (is_enclosure(ex)) {
-            C.encl = ex->color[0];   // a frame may hold more than one G-buffer pass: kept by frame, not reset there
-            C.encl_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+            C.encl = vk_texture_ref(ex->color[0].img);   // a frame may hold more than one G-buffer pass: kept by frame, not reset there
+            C.encl_frame = frame_now();
             return 0;
         }
         if ((C.strength || vk_godrays_wanted() || vk_shadow_own_wanted()) && is_lighting(ex)) {
@@ -826,8 +842,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !ssr && !vk_godrays_wanted() &&
-        !vk_shadow_own_wanted())
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() &&
+        !ssr && !vk_godrays_wanted() && !vk_shadow_own_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -835,11 +851,10 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
         lx = ly = lz = 0.0f;
     }
     float w = (float)C.scene.width, h = (float)C.scene.height;
-    uint64_t fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     *j = (VkExecJob){.znear = znear, .scene = C.scene, .depth = C.depth, .sun = sun, .aux = {C.aux[0], C.aux[1]},
                      // The game renders one face per frame but skips some frames (about one in nine in the
                      // Rauru well): a cube from up to 30 frames back serves, or the march flickered on and off.
-                     .encl = fr - C.encl_frame <= 30 ? C.encl : (VkExecTarget){0},
+                     .encl = frame_now() - C.encl_frame <= 30 ? C.encl : (VkTextureRef){0},
                      .pc = {px, py, zfar, strength,
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
@@ -902,9 +917,14 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // A lasting loss still reaches 0 in a few marches, and while it lasts the shader reads no visibility anyway.
     C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : C.sun_ramp * 0.5f;
     if (!sun && j->pc[14] <= 0.0f) return;   // no AO to serve either: nothing for this dispatch to do
-    VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
-                                                       VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
-                                 : VK_NULL_HANDLE;
+    VkImageView up = VK_NULL_HANDLE;
+    if (j->encl.use_seq) {   // the cube may be gone by now: the weak reference says so instead of a stale pin
+        vk_texture_lock();
+        const VkTexImage *cube = vk_texture_resolve_locked(j->encl);
+        if (cube) up = vk_exec_target_view(cube, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                           VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0);   // layer 2: +Y, up
+        vk_texture_unlock();
+    }
     // XeGTAO reads its horizons from a prefiltered depth chain (the reference XeGTAO_PrefilterDepths), built by
     // the same pipeline in its prefilter mode before the main dispatch. The chain image is made here, on the
     // host; its layout barrier is recorded below, after the full barrier. It must exist and be in GENERAL
@@ -1054,7 +1074,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pre, pre);
             vkCmdDispatch(cb, (dw + 15) / 16, (dh + 7) / 8, 1);
-            mem_barrier(cb);
+            mem_barrier_compute(cb);
             ex->recorded += 4;
         }
         ii.imageView = in;
@@ -1076,7 +1096,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             den[21] = (float)stride;        // pc.mip.y: its stride in pixels
             ai_out.imageView = C.ao_buf.view[1 - cur];
             ai_in.imageView = C.ao_buf.view[cur];
-            mem_barrier(cb);
+            mem_barrier_compute(cb);
             rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den, den);
             vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
@@ -1089,7 +1109,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         comp[20] = 7.0f;                    // pc.mip.x: composite the AO buffer onto the scene
         ai_out.imageView = C.ao_buf.view[1 - cur];   // not written by the composite; bound for the declared binding
         ai_in.imageView = C.ao_buf.view[cur];
-        mem_barrier(cb);
+        mem_barrier_compute(cb);
         rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
         vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof comp, comp);
         vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
@@ -1116,6 +1136,9 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
         }
     }
     j = &job;
+    // The depth-aware sharpening's depth copy (vk_color.c), at the same point reshade_depth reads the depth:
+    // the linear depth is final for the frame here, and the present colour pass sharpens with it.
+    if (vk_sharpen_depth_wanted()) vk_color_depth_record(ex, j);
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
