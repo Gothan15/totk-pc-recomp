@@ -1187,10 +1187,8 @@ static void run_job(VkExec *ex) {
         // The scan resolved the scene, its depth and the lighting target without creating entries (vk_texture_revive):
         // their images now. A lighting target without one leaves the frame without the march (vk_contact_exec).
         const VkTexImage *si = vk_texture_get(j.scene.tex), *di = vk_texture_get(j.depth.tex);
-        const VkTexImage *ui = j.sun.img ? vk_texture_get(j.sun.tex) : NULL;
+        const VkTexImage *ui = j.sun.tex ? vk_texture_get(j.sun.tex) : NULL;   // also a target the scan left unresolved (vk_contact.c is_lighting)
         j.sun.img = ui, j.sun.image = ui ? ui->image : VK_NULL_HANDLE;
-        const VkTexImage *ei = j.encl.img ? vk_texture_get(j.encl.tex) : NULL;   // the enclosure cube likewise
-        j.encl.img = ei, j.encl.image = ei ? ei->image : VK_NULL_HANDLE;
         if (si && di) {
             j.scene.img = si, j.scene.image = si->image, j.depth.img = di, j.depth.image = di->image;
             for (int i = 0; i < 2; i++) {   // the reflections' targets likewise; one that is gone leaves them out
