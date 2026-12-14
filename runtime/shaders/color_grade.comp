@@ -3,7 +3,11 @@
 // image the FSR 1 pass or the blit then scales to the window. Brightness, contrast around mid-grey, saturation against
 // Rec. 709 luma, then a power curve: the order and ranges of STS78721's colour profiles (issue #136).
 //
-// Fork addition (grade modes 1 and 2, COLOR_PRESET = naturalfrio and natural): mode 1 is the BotW Awakened-lite
+// Fork addition (grade modes 1, 2 and 3, COLOR_PRESET = naturalfrio, natural and awakened): mode 3 is the
+// BotW Awakened 0.9 ReShade preset's colour chain at its own values, in the preset's order after its SSDO
+// (the AO mode of the same name in contact_shadow.comp): Deband, Technicolor2, Clarity, Tonemap,
+// LiftGammaGain, AmbientLight, Vignette. It needs a third stage for AmbientLight (below). Mode 1 is the
+// BotW Awakened-lite
 // 0.9 preset with the Natural Frio
 // values, ported effect for effect in the preset's own order: Deband, Technicolor2, Clarity, Tonemap, LiftGammaGain.
 // Mode 2 (Natural) runs the same chain with the blue push taken out: Technicolor2's colour strength was
@@ -45,13 +49,16 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
 layout(binding = 2) uniform sampler2D blursrc;   // grade mode 1, stage 2: the blurred luma (r16f, quarter size)
-layout(binding = 3) uniform sampler2D depthsrc;  // sharpening: the scene's linear depth (r32f, view distance)
+layout(binding = 3) uniform sampler2D depthsrc;  // sharpening: the scene's linear depth (r32f, view distance);
+                                                  // grade mode 3 stage 3: AmbientLight's 1x1 mean colour instead
+layout(binding = 4) uniform sampler2D dirtsrc;   // grade mode 3 stage 3: AmbientLight's DirtOVR overlay
 layout(push_constant) uniform P {
     ivec2 offset;   // the crop rectangle's corner in src
     ivec2 size;     // its size, the size of dst
     vec4 adj;       // brightness (added), contrast, saturation, gamma (exponent)
-    int grade;      // 1: Natural Frio chain, 2: Natural (same chain, neutral balance), 0: adjustments only
-    int stage;      // grade modes only: 1 = Deband + Technicolor2 into the intermediate, 2 = the rest from it
+    int grade;      // 1: Natural Frio, 2: Natural (same chain, neutral), 3: Awakened, 0: adjustments only
+    int stage;      // grade modes only: 1 = Deband + Technicolor2, 2 = Clarity..LiftGammaGain (mode 3 stops
+                    // there, into a second intermediate), 3 = mode 3's AmbientLight, adjustments and vignette
     float exposure; // auto exposure correction in stops (0 when off)
     float sharpen;  // depth-aware sharpening amount, 0..0.85 (0 when off or no depth was captured)
     float znear;    // the linear depth's near plane in metres (0: it reads as distance / zfar)
@@ -293,18 +300,50 @@ vec3 shadow_dither(vec3 c, ivec2 p) {
 }
 
 
+// AmbientLight (by Ganossa, MIT; the BotW Awakened 0.9 preset's values: alInt 2.052001, alThreshold
+// 16.384001, alAdapt 0.768, adaptation on, warm dirt overlay, lens off, dither on), the last colour effect
+// of the preset before its vignette. The blurred highlight field comes finished from
+// runtime/shaders/ambient_blur.comp (detect-high at a sixteenth of the picture, then the original's twelve
+// horizontal/vertical blur pairs, whose centre tap the threshold zeroes), the mean colour from its 1x1
+// mode, and the warm dirt overlay from the preset package's DirtOVR texture, downsampled into
+// runtime/ambient_dirt.h. The adaptation darkens the base where the frame is bright, then a screen blend
+// with the highlight field is extrapolated by alInt - adapt (above 1 in most scenes, as in the original).
+vec3 ambient_light(vec3 c, ivec2 p) {
+    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
+    vec3 high = min(vec3(0.0325), texture(blursrc, uv).rgb) * 1.15;
+    vec3 high_orig = high;
+    high += high_orig * high;                              // the dirt term, no dirt texture (AL_DirtTex off)
+    high += high_orig * texture(dirtsrc, uv).rgb;          // the warm overlay (AL_Adaptive warm, alDirtOVInt 1)
+    vec3 detect_low = texture(depthsrc, vec2(0.5)).rgb / 4.215;
+    float low = sqrt(0.241 * detect_low.r * detect_low.r + 0.691 * detect_low.g * detect_low.g +
+                     0.068 * detect_low.b * detect_low.b);
+    low = pow(low * 1.25, 2.0);
+    float adapt = low * (low + 1.0) * 0.768 * 2.052001 * 5.0;
+    float dither = 0.15 * (1.0 / 1023.0);
+    dither = mix(2.0 * dither, -2.0 * dither,
+                 fract(dot(uv, vec2(pc.size) * vec2(1.0 / 16.0, 10.0 / 36.0)) + 0.25));
+    if (all(equal(c, vec3(1.0)))) return c;
+    vec3 base = c * max(0.0, 1.0 - adapt * 0.75 * pow(abs(1.0 - dot(c, vec3(1.0 / 3.0))), 2.0));
+    vec3 high_mix = 1.0 - (1.0 - base) * (1.0 - high) + dither;
+    float amount = max(0.0, 2.052001 - adapt);
+    vec3 sample_ = mix(base, high_mix, amount);
+    float mix_sum = sample_.r + sample_.g + sample_.b;
+    return mix_sum > 0.008 ? sample_ : mix(base, high_mix, max(0.0, amount * 0.85) * mix_sum);
+}
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
     // the aberration splits the fetch itself, on the final stage only (stage 1's intermediate stays plain)
-    vec3 c = pc.ca > 0.0 && !(pc.grade != 0 && pc.stage == 1) ? fetch_ca(p)
+    vec3 c = pc.ca > 0.0 && (pc.grade == 0 || pc.stage == 2) ? fetch_ca(p)
                                                                : texelFetch(src, p + pc.offset, 0).rgb;
     if (pc.grade != 0 && pc.stage == 1) {
         // First half: Deband, then Technicolor2. Natural Frio keeps the preset's ColorStrength and Saturation;
         // Natural balances the strength across channels and keeps more of the colour (see the file head).
         c = deband(c, p);
-        c = pc.grade == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.80)
-                          : technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
+        c = pc.grade == 3 ? technicolor2(c, vec3(0.094118, 0.007843, 0.184314), 0.704)
+            : pc.grade == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.80)
+                            : technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
         imageStore(dst, p, vec4(c, 1.0));
         return;
     }
@@ -314,11 +353,17 @@ void main() {
         // preset's values for Natural Frio, neutral lift/gamma and a barely warm gain for Natural -- then the
         // four adjustments and the vignette.
         c = clarity(c, clarity_blurred_luma(p));
-        c = sweetfx_tonemap(c, -0.05);
-        c = pc.grade == 2 ? lift_gamma_gain(c, vec3(0.985), vec3(0.985), vec3(1.01, 1.0, 0.99))
-                          : lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995),
-                                            vec3(0.985, 1.0, 1.045));
+        c = sweetfx_tonemap(c, pc.grade == 3 ? 0.132 : -0.05);
+        c = pc.grade == 3 ? lift_gamma_gain(c, vec3(0.978), vec3(0.982, 0.972, 0.978), vec3(0.992, 1.0, 1.0))
+            : pc.grade == 2 ? lift_gamma_gain(c, vec3(0.985), vec3(0.985), vec3(1.01, 1.0, 0.99))
+                            : lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995),
+                                              vec3(0.985, 1.0, 1.045));
+        if (pc.grade == 3) {   // AmbientLight and the rest run in stage 3, over this intermediate
+            imageStore(dst, p, vec4(c, 1.0));
+            return;
+        }
     }
+    if (pc.grade == 3 && pc.stage == 3) c = ambient_light(c, p);
     // the auto exposure correction first, then the four adjustments
     if (pc.exposure != 0.0) c *= exp2(pc.exposure);
     c += pc.adj.x;

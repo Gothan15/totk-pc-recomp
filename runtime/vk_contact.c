@@ -86,9 +86,9 @@
 #include "vk_fx_times.h"
 #include "vk_shadow_own.h"
 
-static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO"};
+static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO", "SSDO"};
 static const char *const ao_qualities[] = {"low", "medium", "high", "ultra"};
-#define AO_PIPE_VARIANTS 5
+#define AO_PIPE_VARIANTS 6
 
 static struct {
     int read, tried, ok, strength, debug, logged, logged_up, gbuf_logged;
@@ -100,7 +100,7 @@ static struct {
     PFN_vkCmdPushDescriptorSetKHR push;
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
-    VkPipeline pipe[AO_PIPE_VARIANTS];      // contact or HBAO+, then four XeGTAO presets; read once its ready bit is set
+    VkPipeline pipe[AO_PIPE_VARIANTS];      // contact or HBAO+, four XeGTAO presets, SSDO; read once its ready bit is set
     unsigned pipeline_ready, pipeline_failed, ready_gen;   // atomic: the builder sets them
     unsigned settings_gen;                                  // ready_gen when settings was taken
     PlatMutex build_lock;              // requested, taken, running, worker
@@ -152,6 +152,7 @@ static int stock_ao_patched;
 static int ao_mode(void) {
     const char *mode = cfg_value("TOTK_AO_MODE");
     if (!strcmp(mode, "xegtao")) return AO_XEGTAO;
+    if (!strcmp(mode, "ssdo")) return AO_SSDO;
     if (!strcmp(mode, "hbao_plus")) return AO_HBAO_PLUS;
     return AO_SSAO;
 }
@@ -345,7 +346,7 @@ VkAoSettings vk_ao_snapshot(void) {
             }
         }
     }
-    unsigned variant = ao.mode == AO_XEGTAO ? 1 + ao.quality : 0, bit = 1u << variant;
+    unsigned variant = ao.mode == AO_XEGTAO ? 1 + ao.quality : ao.mode == AO_SSDO ? 5 : 0, bit = 1u << variant;
     unsigned gen = __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE);
     if (C.strength) request_pipeline(0);   // contact shadows
     if (ao.mode != AO_SSAO) {
@@ -437,13 +438,15 @@ static int init(VkCtx *c) {
 // On the builder thread: one variant, published through pipeline_ready (and ready_gen, which ends vk_ao_snapshot's
 // cached settings so the next frame switches over).
 static void build_pipeline(VkCtx *c, unsigned variant) {
-    int xegtao = variant != 0;
+    int xegtao = variant >= 1 && variant <= 4;
     uint32_t preset = xegtao ? variant - 1 : 0;
     unsigned bit = 1u << variant;
     uint64_t start = plat_now_ns();
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = xegtao ? sizeof contact_shadow_xegtao_spv : sizeof contact_shadow_spv,
-        .pCode = xegtao ? contact_shadow_xegtao_spv : contact_shadow_spv};
+        .codeSize = xegtao ? sizeof contact_shadow_xegtao_spv
+                    : variant == 5 ? sizeof contact_shadow_ssdo_spv : sizeof contact_shadow_spv,
+        .pCode = xegtao ? contact_shadow_xegtao_spv
+                 : variant == 5 ? contact_shadow_ssdo_spv : contact_shadow_spv};
     VkSpecializationMapEntry quality = {.constantID = 0, .offset = 0, .size = sizeof preset};
     VkSpecializationInfo spec = {.mapEntryCount = 1, .pMapEntries = &quality,
                                  .dataSize = sizeof preset, .pData = &preset};
@@ -471,7 +474,8 @@ static void build_pipeline(VkCtx *c, unsigned variant) {
             rt_log("vk: contact shadows %s, strength %d%%%s (pipeline %.1f ms)", format, C.strength,
                    C.debug == 3 ? " (debug view: overhead cover)" : C.debug == 2 ? " (debug view: sun visibility)" : C.debug ? " (debug view)" : "", ms);
         if (C.replacement_supported && C.storage)
-            rt_log("vk: %s %s pipeline ready in %.1f ms%s%s", ao_names[xegtao ? AO_XEGTAO : AO_HBAO_PLUS], format, ms,
+            rt_log("vk: %s %s pipeline ready in %.1f ms%s%s",
+                   ao_names[xegtao ? AO_XEGTAO : variant == 5 ? AO_SSDO : AO_HBAO_PLUS], format, ms,
                    xegtao ? ", quality " : "", xegtao ? ao_qualities[preset] : "");
     }
     __atomic_add_fetch(&C.ready_gen, 1, __ATOMIC_RELEASE);
@@ -883,7 +887,9 @@ static void march(VkExec *ex, const VkExecJob *j) {
     if (vk_reshade_depth_on()) vk_reshade_record(ex, &j->depth, j->pc[2]);
     if (!C.tried) init(vk_ctx());
     if (!C.ok) return;
-    unsigned variant = j->pc[14] > 0.0f && ex->ao.mode == AO_XEGTAO ? 1 + ex->ao.quality : 0;
+    unsigned variant = j->pc[14] > 0.0f && ex->ao.mode == AO_XEGTAO ? 1 + ex->ao.quality
+                       : j->pc[14] > 0.0f && ex->ao.mode == AO_SSDO ? 5 : 0;
+    int xegtao = variant >= 1 && variant <= 4, ssdo = variant == 5;
     VkPipeline pipeline = contact_pipeline(variant);
     if (!pipeline) return;
     VkImageView in = vk_exec_target_view(j->depth.img, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -949,20 +955,25 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // cannot be made the dispatch is skipped rather than bound a dummy of the wrong format. Without linear R32F
     // filtering the chain is not built or sampled and the horizons keep the shader's footprint summary
     // (pc.mip.w stays 0).
-    if (variant != 0 && !mip_for(ex, j->scene.width, j->scene.height)) return;
+    if (xegtao && !mip_for(ex, j->scene.width, j->scene.height)) return;
     if (variant != 0 && !ao_buf_for(ex, j->scene.width, j->scene.height)) return;
-    int chain = variant != 0 && C.mip_filter && !C.debug;
+    int chain = xegtao && C.mip_filter && !C.debug;
     // The a-trous stages after the main pass (contact_shadow.comp xegtao_atrous): low, medium and high write
     // their occlusion to the AO buffer and denoise it at strides of 2, 4, 8 and 16 pixels, the widest stride
     // following the radius so a small radius keeps its detail, then composite it onto the scene. Ultra's 54
     // horizon taps already average the plateaus away in the pixel, so it keeps the in-place main pass with the
     // tile denoise alone and pays neither a stage nor the composite. The debug views keep it in place too.
-    int buffer = variant != 0 && !C.debug && C.atrous && ex->ao.quality < 3;
+    int buffer = xegtao && !C.debug && C.atrous && ex->ao.quality < 3;
+    // SSDO (contact_shadow.comp ssdo_scatter): scatter into the AO buffer reading the scene colour for its
+    // coloured bounce, the original's depth-bilateral blur horizontal and vertical, composite, and only
+    // then the contact march in place with the AO strength zeroed, so each darkening lands once. The
+    // debug views keep the main pass alone, as XeGTAO's do.
+    int ssdo_buffer = ssdo && !C.debug;
     int max_stride = j->pc[15] >= 2.0f ? 16 : j->pc[15] >= 1.0f ? 8 : j->pc[15] >= 0.5f ? 4 : 2;
     int stages = 0;
     if (buffer)
         for (int stride = 2; stride <= max_stride; stride *= 2) stages++;
-    if (variant != 0) {
+    if (xegtao) {
         // One line whenever what actually runs changes, so a log can tell a denoise that never ran (no chain,
         // no stages) from one that ran at the wrong scale: the quality and its horizon taps, the chain, the
         // tile and a-trous stages, the radius and strength, and the scene size.
@@ -992,7 +1003,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // binds them in GENERAL. A memory barrier alone left them in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT.
     vk_exec_barrier(ex);
     VkCommandBuffer cb = ex->cb;
-    if (variant != 0 && C.mip.fresh) {
+    if (xegtao && C.mip.fresh) {
         C.mip.fresh = 0;
         VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
                                     .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -1032,8 +1043,8 @@ static void march(VkExec *ex, const VkExecJob *j) {
     pcv[3] *= C.sun_ramp;   // with no sun visibility pcv[13] is 0 and the shader darkens nothing: AO alone
     pcv[13] = sun ? 1.0f : 0.0f;
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
-    pcv[18] = variant != 0 ? (float)j->scene.width / (float)C.mip.w : 1.0f;   // the scene in the chain's top left
-    pcv[19] = variant != 0 ? (float)j->scene.height / (float)C.mip.h : 1.0f;
+    pcv[18] = xegtao ? (float)j->scene.width / (float)C.mip.w : 1.0f;   // the scene in the chain's top left
+    pcv[19] = xegtao ? (float)j->scene.height / (float)C.mip.h : 1.0f;
     pcv[20] = buffer ? 5.0f : 0.0f;   // pc.mip.x: the main pass into the AO buffer, or in place on the scene
     pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
     // pc.env: the AO environment. x: strength by the hour, from the main light's world elevation -- the view
@@ -1087,10 +1098,12 @@ static void march(VkExec *ex, const VkExecJob *j) {
     VkDescriptorImageInfo ii = {C.sampler, in, VK_IMAGE_LAYOUT_GENERAL}, oi = {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL},
                           si = {C.sampler, sun ? sun : in, VK_IMAGE_LAYOUT_GENERAL},   // not read without a sun view
                           ui = {C.sampler, up ? up : in, VK_IMAGE_LAYOUT_GENERAL},     // not read without an up view
-                          mi = {VK_NULL_HANDLE, variant != 0 ? C.mip.level[0] : out, VK_IMAGE_LAYOUT_GENERAL},
-                          ci = {C.sampler_mip, variant != 0 ? C.mip.view : in, VK_IMAGE_LAYOUT_GENERAL},
+                          mi = {VK_NULL_HANDLE, xegtao ? C.mip.level[0] : out, VK_IMAGE_LAYOUT_GENERAL},
+                          // SSDO samples the scene colour at binding 5 for its bounce; XeGTAO its depth chain
+                          ci = {C.sampler_mip, xegtao ? C.mip.view : ssdo ? out : in, VK_IMAGE_LAYOUT_GENERAL},
                           ai_out = {VK_NULL_HANDLE, variant != 0 ? C.ao_buf.view[0] : out, VK_IMAGE_LAYOUT_GENERAL},
-                          ai_in = {C.sampler, variant != 0 ? C.ao_buf.view[1] : in, VK_IMAGE_LAYOUT_GENERAL};
+                          ai_in = {ssdo ? C.sampler_mip : C.sampler, variant != 0 ? C.ao_buf.view[1] : in,
+                                   VK_IMAGE_LAYOUT_GENERAL};   // SSDO's blur taps land between texels
     VkWriteDescriptorSet w[8] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
@@ -1134,6 +1147,28 @@ static void march(VkExec *ex, const VkExecJob *j) {
         }
         ii.imageView = in;
         mi.imageView = C.mip.level[0];
+    }
+    if (ssdo_buffer) {
+        // Scatter, blur horizontal, blur vertical, composite (contact_shadow.comp modes 8, 9, 10, 7),
+        // ping-ponging the AO buffers with a barrier between stages, as the a-trous chain does. The
+        // scatter reads the scene colour sampled at binding 5 and writes only the buffer, so the bounce
+        // sees the picture before any of this pass's darkening, as the preset's first effect did.
+        static const struct { float mode; int in, out; } stages[] = {{8, 1, 0}, {9, 0, 1}, {10, 1, 0}, {7, 0, 1}};
+        for (unsigned s = 0; s < sizeof stages / sizeof *stages; s++) {
+            float den[28];
+            memcpy(den, pcv, sizeof den);
+            den[12] = 0.0f;
+            den[20] = stages[s].mode;   // pc.mip.x
+            ai_out.imageView = C.ao_buf.view[stages[s].out];
+            ai_in.imageView = C.ao_buf.view[stages[s].in];
+            if (s) mem_barrier_compute(cb);
+            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+            vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den, den);
+            vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
+            ex->recorded += 4;
+        }
+        mem_barrier_compute(cb);
+        pcv[14] = 0.0f;   // the composite already landed the occlusion; the march below is contact only
     }
     rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pcv, pcv);

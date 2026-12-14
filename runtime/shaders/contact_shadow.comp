@@ -9,9 +9,10 @@ layout(binding = 0) uniform sampler2D lin_depth;                // the game's li
 layout(binding = 1, r11f_g11f_b10f) uniform image2D scene;       // the lit scene colour, darkened in place
 layout(binding = 2) uniform sampler2D sun_vis;                  // half-resolution lighting: alpha is sun visibility
 layout(binding = 3) uniform sampler2D up_face;                  // the game's enclosure cube, upward face (layer 2 as a 2D view)
-#ifdef XE_GTAO
+#if defined(XE_GTAO) || defined(SSDO)
 layout(binding = 4, r32f) uniform image2D depth_mip_out;         // XeGTAO depth prefilter: the mip level being written
-layout(binding = 5) uniform sampler2D depth_mips;               // that chain, level 0 of the image at half the scene size, in metres
+layout(binding = 5) uniform sampler2D depth_mips;               // that chain, level 0 of the image at half the scene size, in metres;
+                                                                // SSDO: the scene colour itself, sampled for the light bounce
 layout(binding = 6, r16f) uniform image2D ao_out;               // the AO buffer a denoise stage writes (the main pass writes it too)
 layout(binding = 7) uniform sampler2D ao_in;                    // the AO buffer a denoise stage or the composite reads
 #endif
@@ -22,7 +23,7 @@ layout(push_constant) uniform Params {
     vec4 size;    // width, height, 1/width, 1/height (of the prefilter's destination level while it runs)
     vec4 opt;     // contact debug mode, sun visibility bound, AO strength (0..3), AO radius in metres
     vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
-    vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
+    vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene, 8 SSDO scatter, 9/10 its bilateral blur; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
     vec4 env;     // AO environment (vk_contact.c march): x: strength by main-light elevation (the hour), y: sun-visibility ramp, z/w: the current palette's FogStart/FogEnd in metres when the host knows them, else 0/0
 } pc;
 
@@ -509,9 +510,12 @@ void xegtao_atrous() {
     imageStore(ao_out, px, vec4(wsum > 0.0 ? sum / wsum : texelFetch(ao_in, px, 0).x));
 }
 
-// The denoised AO buffer onto the scene colour, the last dispatch of the XeGTAO chain: the main pass already
-// darkened the scene by the contact shadows alone, so this multiplies in the occlusion at the AO strength.
-void xegtao_composite() {
+#endif
+#if defined(XE_GTAO) || defined(SSDO)
+// The denoised AO buffer onto the scene colour, the last dispatch of the XeGTAO chain (and of SSDO's):
+// the main pass already darkened the scene by the contact shadows alone, so this multiplies in the
+// occlusion at the AO strength.
+void ao_composite() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
     float ao = texelFetch(ao_in, px, 0).x;
@@ -525,7 +529,104 @@ void xegtao_composite() {
     vec4 c = imageLoad(scene, px);
     imageStore(scene, px, vec4(c.rgb * ao_bounce(c.rgb, v), c.a));
 }
-#else
+
+#ifdef SSDO
+// PPFX SSDO (screen-space directional occlusion by Pascal Matthaeus, Euda) at the BotW Awakened 0.9
+// preset's values, adapted to the game's linear depth and scene colour: 18 samples over a 48-pixel range
+// at 1080p (scaled by the picture height and the AO radius setting), angle threshold 0.11, amount 0.82,
+// intensity 1.046, indirect bounce multiplier 0.688 at saturation 0.98, then the original's depth-bilateral
+// blur at radius 9. Each sample that stands in the hemisphere over the surface contributes the inverse of
+// its normalised, saturated colour: bright coloured neighbours bounce light back (less occlusion, tinted),
+// dark ones occlude. The scatter writes the occlusion amount (the mix's pow(intensity) folded in, taken
+// to luma) with the ambient share baked in, as XeGTAO's buffer pass does; the composite then applies
+// strength, curve, distance fade, hour, floor and bounce once, so the preset's own fade (0.82..1.0 of a
+// 1000 m ReShade depth, in practice no fade) is replaced by the host's fog-aware fade. Deviations from
+// the ReShade original: positions and the contribution range are real view-space metres where the
+// original worked in normalised depth, the bounce colour is a four-tap average standing in for its
+// mip level 2, the 4x4 noise texture is the interleaved gradient noise the other modes use, samples off
+// the picture or on the sky contribute nothing instead of reading clamped edge texels, and the enclosure
+// cube does not fade the ambient share here (the contact pass still takes it).
+float ssdo_range_m(float z) {   // the sample range in metres at this depth: 48 px at 1080p, radius-scaled
+    return 48.0 * (pc.size.y / 1080.0) * pc.opt.w * 2.0 * z / (pc.size.y * pc.proj.y);
+}
+
+void ssdo_scatter() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    float d = texelFetch(lin_depth, px, 0).x;
+    if (!(d > 0.0 && d < 0.999) || metres(d) > AO_FAR) {
+        imageStore(ao_out, px, vec4(0.0));
+        return;
+    }
+    float z = metres(d);
+    vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
+    vec3 p = view_pos(uv, z);
+    vec3 normal = normal_at(px, p);
+    float vis = pc.opt.y > 0.5 ? textureLod(sun_vis, uv, 0.0).a : 0.0;
+    float radius_px = 48.0 * (pc.size.y / 1080.0) * pc.opt.w;
+    float range_m = ssdo_range_m(z);
+    float random_dir = ign(vec2(px));
+    vec3 ssdo = vec3(0.0);
+    for (int offs = 1; offs <= 18; offs++) {
+        float o = float(offs);
+        vec2 fetch_dir = normalize(fract(vec2(random_dir * 811.139795 * o, random_dir * 297.719157 * o)) * 2.0 - 1.0);
+        fetch_dir *= sign(dot(normalize(vec3(fetch_dir.x, -fetch_dir.y, 1.0)), normal));
+        vec2 offset = fetch_dir * (radius_px / 18.0) * o * max(0.75, o / 18.0);
+        ivec2 q = px + ivec2(round(offset));
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.size.xy)))) continue;
+        float dq = texelFetch(lin_depth, q, 0).x;
+        if (!(dq > 0.0 && dq < 0.999)) continue;
+        vec3 fetch_pos = view_pos((vec2(q) + 0.5) * pc.size.zw, metres(dq));
+        vec3 albedo = vec3(0.0);
+        for (int i = 0; i < 4; i++) {
+            ivec2 at = clamp(q + ivec2((i & 1) != 0 ? 2 : -2, (i >> 1) != 0 ? 2 : -2), ivec2(0), ivec2(pc.size.xy) - 1);
+            albedo += texelFetch(depth_mips, at, 0).rgb;   // the scene colour, bound here for SSDO
+        }
+        albedo = pow(albedo * 0.25, vec3(0.98));
+        float len = length(albedo);
+        albedo = 1.0 - (len > 1e-5 ? albedo / len : vec3(0.0)) * 0.688;
+        vec3 dir_vec = fetch_pos - p;
+        float dist = length(dir_vec);
+        float visibility = step(0.11, dot(dir_vec / max(dist, 1e-5), normal));
+        visibility *= sign(max(0.0, length(normal - normal_at(q, fetch_pos)) - 0.01));   // normal bias
+        float dist_fade = max(0.0, range_m - dist) / range_m;
+        ssdo += albedo * visibility * dist_fade * dist_fade * 0.82;
+    }
+    ssdo /= 18.0;
+    vec3 factor = pow(clamp(1.0 - ssdo, 0.0, 1.0), vec3(1.046));
+    float occ = 1.0 - dot(factor, vec3(0.2126, 0.7152, 0.0722));
+    imageStore(ao_out, px, vec4(clamp(occ, 0.0, 1.0) * ambient_share(normal, vis)));
+}
+
+// The original's depth-bilateral blur, one axis per dispatch (pc.mip.x 9 horizontal, 10 vertical): taps
+// at 1.5..7.5 pixels in steps of two, the centre counting a half, a tap counting only while its depth is
+// within a tenth of the contribution range of the centre's.
+void ssdo_blur(bool horizontal) {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    float d = texelFetch(lin_depth, px, 0).x;
+    if (!(d > 0.0 && d < 0.999)) {
+        imageStore(ao_out, px, vec4(0.0));
+        return;
+    }
+    float z = metres(d);
+    float thresh = ssdo_range_m(z) * 0.1;
+    float sum = 0.5 * texelFetch(ao_in, px, 0).x, wsum = 0.5;
+    for (float o = 1.5; o < 9.0; o += 2.0) {
+        for (int s = -1; s <= 1; s += 2) {
+            vec2 at = vec2(px) + 0.5 + (horizontal ? vec2(o * float(s), 0.0) : vec2(0.0, o * float(s)));
+            ivec2 q = clamp(ivec2(at), ivec2(0), ivec2(pc.size.xy) - 1);
+            float dq = texelFetch(lin_depth, q, 0).x;
+            float w = dq > 0.0 && dq < 0.999 && abs(metres(dq) - z) < thresh ? 1.0 : 0.0;
+            sum += w * textureLod(ao_in, at * pc.size.zw, 0.0).x;
+            wsum += w;
+        }
+    }
+    imageStore(ao_out, px, vec4(sum / wsum));
+}
+#endif
+#endif
+#if !defined(XE_GTAO) && !defined(SSDO)
 // HBAO+ style obscurance: distance-weighted normal elevation over 32 radial depth taps and four detail taps.
 float obscurance(ivec2 q, vec3 p, vec3 normal, float radius_sq) {
     if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.size.xy)))) return 0.0;
@@ -580,6 +681,20 @@ shared float enclosure_covered;
 shared float enclosure_centre;
 
 void main() {
+#ifdef SSDO
+    if (pc.mip.x > 6.5 && pc.mip.x < 7.5) {   // composite the blurred occlusion onto the scene
+        ao_composite();
+        return;
+    }
+    if (pc.mip.x > 7.5 && pc.mip.x < 8.5) {   // scatter into the AO buffer
+        ssdo_scatter();
+        return;
+    }
+    if (pc.mip.x > 8.5) {   // the bilateral blur, horizontal then vertical
+        ssdo_blur(pc.mip.x < 9.5);
+        return;
+    }
+#endif
 #ifdef XE_GTAO
     if (pc.mip.x > 0.5 && pc.mip.x < 4.5) {   // a depth chain level, recorded before the main dispatch (vk_contact.c)
         xegtao_prefilter();
@@ -590,7 +705,7 @@ void main() {
         return;
     }
     if (pc.mip.x > 6.5) {
-        xegtao_composite();
+        ao_composite();
         return;
     }
     bool xe_buffer = pc.mip.x > 4.5;   // the main pass writes its occlusion to the AO buffer instead of the scene
@@ -695,7 +810,9 @@ void main() {
         ao_occ = xe * ambient_share(normal, vis);
     }
 #else
+#ifndef SSDO
     if (pc.opt.z > 0.0) ao_occ = ambient_factor(px, p, normal) * ambient_share(normal, vis);
+#endif
 #endif
     float v = pc.opt.z > 0.0 ? ao_visibility(ao_occ, z) : 1.0;
     if (k >= 0.999 && v >= 0.999) return;

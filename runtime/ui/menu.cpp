@@ -899,11 +899,12 @@ static const char *present_note(void) {
 static void rows_color(void) {
     static const struct { const char *name, *b, *c, *s, *g; } presets[] = {
         {"default", "0", "100", "100", "1"}, {"vivid", "0", "115", "135", "0.95"}, {"clarity", "2", "110", "115", "1"},
-        {"naturalfrio", "0", "100", "100", "1"}, {"natural", "0", "100", "100", "1"}};
+        {"naturalfrio", "0", "100", "100", "1"}, {"natural", "0", "100", "100", "1"},
+        {"awakened", "0", "100", "100", "1"}};
     static const UiTextId names[] = {UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
-                                     UI_MENU_COLOR_CUSTOM, UI_MENU_COLOR_NATURALFRIO, UI_MENU_COLOR_NATURAL};
+                                     UI_MENU_COLOR_CUSTOM, UI_MENU_COLOR_NATURALFRIO, UI_MENU_COLOR_NATURAL, UI_MENU_COLOR_AWAKENED};
     opt_group(UI_MENU_COLOR);
-    if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 6, UI_MENU_COLOR_PRESET_DESC)) {
+    if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 7, UI_MENU_COLOR_PRESET_DESC)) {
         const char *p = cfg_value("TOTK_COLOR_PRESET");
         for (const auto &e : presets)
             if (!strcmp(p, e.name)) {
@@ -1006,8 +1007,8 @@ static void tab_screen(float scale) {
     row_draw_distance();
     opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");
-    static const UiTextId ao[] = {UI_MENU_AO_SSAO, UI_MENU_AO_HBAO_PLUS, UI_MENU_AO_XEGTAO};
-    opt_choice("TOTK_AO_MODE", UI_MENU_AO, ao, 3, UI_MENU_AO_DESC,
+    static const UiTextId ao[] = {UI_MENU_AO_SSAO, UI_MENU_AO_HBAO_PLUS, UI_MENU_AO_XEGTAO, UI_MENU_AO_SSDO};
+    opt_choice("TOTK_AO_MODE", UI_MENU_AO, ao, 4, UI_MENU_AO_DESC,
                vk_ao_needs_restart() ? menu_text(UI_MENU_AFTER_RESTART) : nullptr);
     if (!strcmp(cfg_value("TOTK_AO_MODE"), "xegtao")) {
         static const UiTextId quality[] = {UI_MENU_AO_LOW, UI_MENU_AO_MEDIUM, UI_MENU_AO_HIGH, UI_MENU_AO_ULTRA};

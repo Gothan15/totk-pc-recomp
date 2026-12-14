@@ -80,7 +80,7 @@ typedef struct {
 // vk_dlaa_hud_plan, vk_dlaa_exec), or SMAA's passes over the scene in the game's FXAA's place (vk_smaa.c:
 // vk_smaa_plan, vk_smaa_exec). The chunk that holds the op records it.
 enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SMAA };
-enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO };
+enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO, AO_SSDO };
 typedef struct {
     int mode;
     uint32_t quality;

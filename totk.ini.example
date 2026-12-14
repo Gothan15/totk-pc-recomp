@@ -363,9 +363,11 @@
 # aniso = game
 # Colour adjustment of the picture, HUD included, before it is scaled to the window: brightness (-30 to 30, added in %),
 # contrast and saturation (70 to 150 and 50 to 200 %), gamma (0.8 to 1.2, below 1 brightens dark tones). At 0, 100,
-# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom, naturalfrio, natural):
-# the first four set the values; naturalfrio and natural run their own colour chain around them (the same
-# deband/clarity/filmic chain, naturalfrio pushed blue and natural neutral).
+# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom, naturalfrio, natural, awakened):
+# the first four set the values; naturalfrio, natural and awakened run their own colour chain around them
+# (the same deband/clarity/filmic chain, naturalfrio pushed blue and natural neutral; awakened is the BotW
+# Awakened 0.9 ReShade preset's colour chain, with its AmbientLight glow). ao_mode = ssdo is that preset's
+# PPFX SSDO ambient occlusion, adapted to the game's depth.
 # Changes while the game runs take effect at once.
 # color_preset = default
 # color_brightness = 0
@@ -421,7 +423,8 @@
 # short way toward the sun through the depth buffer and darkens where something close blocks it, adding the small
 # shadows at feet, under stones and in grass that the shadow maps miss. Read at start.
 # contact_shadows = 0
-# Ambient occlusion modes: ssao (the game's effect), hbao_plus, and xegtao (with depth-aware filtering).
+# Ambient occlusion modes: ssao (the game's effect), hbao_plus, xegtao (with depth-aware filtering) and ssdo
+# (the BotW Awakened preset's PPFX directional occlusion with coloured bounce).
 # XeGTAO quality: low, medium, high or ultra.
 # Strength (0..300%) and radius (25..300%) scale the selected effect. Strength 0 disables it.
 # Requires a recognized game AO shader. Changes in the F1 menu apply live, except switching from ssao to a Vulkan

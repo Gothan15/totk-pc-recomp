@@ -4,10 +4,11 @@
 // unchanged), read when the settings change; the menu's colour profiles only write these four. At the default values
 // nothing is recorded and the present is what it was. Design and preset values: STS78721's colour profiles (issue #136).
 //
-// Fork addition: the naturalfrio and natural profiles (COLOR_PRESET = naturalfrio | natural) record the pass even
-// at the default four values and run the colour chain of shaders/color_grade.comp (the same effects; naturalfrio
-// pushed blue, natural neutral), whose Clarity needs a blurred luma of the picture after its Deband and
-// Technicolor2.
+// Fork addition: the naturalfrio, natural and awakened profiles (COLOR_PRESET) record the pass even at the
+// default four values and run the colour chain of shaders/color_grade.comp (the same effects; naturalfrio
+// pushed blue, natural neutral, awakened the BotW Awakened 0.9 preset at its own values with its
+// AmbientLight glow as a third stage), whose Clarity needs a blurred luma of the picture after its Deband
+// and Technicolor2.
 // That mode records in stages: the grade shader's stage 1 into an intermediate image, four separable blur passes
 // (shaders/color_blur.comp) at half, half, quarter and quarter size into r16f images, and the grade shader's
 // stage 2 from the intermediate and the blurred luma into the output. The other modes keep the single dispatch.
@@ -50,6 +51,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "ambient_blur_spv.h"
+#include "ambient_dirt.h"
 #include "cfg.h"
 #include "color_blur_spv.h"
 #include "color_hist_spv.h"
@@ -80,6 +83,14 @@ static struct {
     VkDescriptorSetLayout bdsl;    // the blur cascade (the grade chain)
     VkPipelineLayout blayout;
     VkPipeline bpipe;
+    VkPipeline apipe;              // AmbientLight's highlight field (shaders/ambient_blur.comp), grade 3
+    int ambient_ok;                // its pipeline and the dirt overlay below could be made
+    VkImage dirt_img;              // the DirtOVR overlay (ambient_dirt.h), uploaded on first use
+    VmaAllocation dirt_alloc;
+    VkImageView dirt_view;
+    VkBuffer dirt_stage;
+    VmaAllocation dirt_stage_alloc;
+    int dirt_uploaded;
     VkDescriptorSetLayout hdsl;    // the auto exposure histogram (shaders/color_hist.comp)
     VkPipelineLayout hlayout;
     VkPipeline hpipe;
@@ -99,6 +110,8 @@ static struct {
     VkImageView view;
     uint32_t w, h;
     CImg mid, ba, bb, bc, bd;      // grade modes: the intermediate and the blurred luma at half, half, quarter, quarter
+    CImg mid2, ala, alb, almean;   // grade 3: the second intermediate, AmbientLight's field at a sixteenth
+                                   // (ping-pong) and its 1x1 mean colour
     int luma_valid;                // bd holds a finished blurred luma a generated present may reuse
     int luma_crop[4];              // the crop rectangle that luma was computed for
     unsigned luma_seen;            // cfg_version when it was computed (a settings change retires it)
@@ -108,7 +121,7 @@ static struct {
     int auto_exp;                  // histogram auto exposure on
     float auto_speed;              // adaptation rate, 1..100 from the setting
     float auto_comp;               // compensation in stops
-    int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 2 natural, 0 the plain adjustments
+    int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 2 natural, 3 awakened, 0 plain
     int plain;                     // grade, four values, auto exposure, aberration or grain ask for the pass
     float sharpen;                 // depth-aware sharpening amount 0..0.85 (TOTK_SHARPEN_DEPTH), present-read
     float ca, grain;               // chromatic aberration and film grain 0..1 (their settings / 100)
@@ -141,10 +154,44 @@ static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipel
     return r == VK_SUCCESS;
 }
 
+// Grade 3's AmbientLight pieces: its blur pipeline (the blur cascade's layout serves: a sampled source, a
+// stored destination, push constants) and the dirt overlay image with its staging buffer, uploaded by the
+// first awakened present that records. A failure here only retires the awakened profile (adjusting falls
+// back to natural), never the whole colour pass.
+static void init_ambient(VkCtx *c) {
+    if (!init_pipeline(c, ambient_blur_spv, sizeof ambient_blur_spv, C.blayout, &C.apipe)) goto fail;
+    VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                            .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {AMBIENT_DIRT_W, AMBIENT_DIRT_H, 1},
+                            .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (vmaCreateImage(c->vma, &ii, &ai, &C.dirt_img, &C.dirt_alloc, NULL) != VK_SUCCESS) goto fail;
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = C.dirt_img,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM,
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (vkCreateImageView(c->device, &vi, NULL, &C.dirt_view) != VK_SUCCESS) goto fail;
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = sizeof ambient_dirt_rgba,
+                             .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+    VmaAllocationCreateInfo hi = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                  .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                                           VMA_ALLOCATION_CREATE_MAPPED_BIT};
+    VmaAllocationInfo info;
+    if (vmaCreateBuffer(c->vma, &bi, &hi, &C.dirt_stage, &C.dirt_stage_alloc, &info) != VK_SUCCESS ||
+        !info.pMappedData)
+        goto fail;
+    memcpy(info.pMappedData, ambient_dirt_rgba, sizeof ambient_dirt_rgba);
+    C.ambient_ok = 1;
+    return;
+fail:
+    rt_log("vk: colour profile awakened unavailable (its AmbientLight pieces could not be created); "
+           "natural stands in for it");
+}
+
 static int init(VkCtx *c) {
     C.tried = 1;
     C.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[4] = {
+    VkDescriptorSetLayoutBinding b[5] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
@@ -152,10 +199,12 @@ static int init(VkCtx *c) {
         {.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
-         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 4, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};   // grade 3 stage 3: the dirt overlay
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 4, .pBindings = b};
+                                           .bindingCount = 5, .pBindings = b};
     VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 68};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
@@ -202,6 +251,7 @@ static int init(VkCtx *c) {
         rt_log("vk: colour adjustment off: its pipeline could not be created");
         return 0;
     }
+    init_ambient(c);
     return C.ok = 1;
 }
 
@@ -216,6 +266,7 @@ static void free_image(VkCtx *c) {
     if (C.img) vmaDestroyImage(c->vma, C.img, C.alloc);
     C.view = VK_NULL_HANDLE, C.img = VK_NULL_HANDLE, C.w = C.h = 0;
     free_cimg(c, &C.mid), free_cimg(c, &C.ba), free_cimg(c, &C.bb), free_cimg(c, &C.bc), free_cimg(c, &C.bd);
+    free_cimg(c, &C.mid2), free_cimg(c, &C.ala), free_cimg(c, &C.alb), free_cimg(c, &C.almean);
     C.luma_valid = 0;
 }
 
@@ -281,7 +332,7 @@ static int adjusting(void) {
         C.adj[2] = (float)cfg_double("TOTK_COLOR_SATURATION") / 100.0f;
         C.adj[3] = (float)cfg_double("TOTK_COLOR_GAMMA");
         const char *p = cfg_value("TOTK_COLOR_PRESET");
-        C.grade = !strcmp(p, "naturalfrio") ? 1 : !strcmp(p, "natural") ? 2 : 0;
+        C.grade = !strcmp(p, "naturalfrio") ? 1 : !strcmp(p, "natural") ? 2 : !strcmp(p, "awakened") ? 3 : 0;
         int was_auto = C.auto_exp;
         C.auto_exp = cfg_bool("TOTK_COLOR_AUTO_EXPOSURE");
         C.auto_speed = (float)cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED");
@@ -344,8 +395,9 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
     VkDescriptorImageInfo ii = {C.sampler_lin, src_view, VK_IMAGE_LAYOUT_GENERAL},
                           oi = {VK_NULL_HANDLE, dst_view, VK_IMAGE_LAYOUT_GENERAL},
                           bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL},
-                          di = {C.sampler, depth_view, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[4] = {
+                          di = {C.sampler, depth_view, VK_IMAGE_LAYOUT_GENERAL},
+                          ti = {C.sampler_lin, C.dirt_view ? C.dirt_view : src_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[5] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -353,9 +405,11 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &bi},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di}};
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ti}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.pipe);
-    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 4, w);
+    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 5, w);
     struct {
         int32_t offset[2], size[2];
         float adj[4];
@@ -372,10 +426,10 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
             sharpen,
             znear,
             zfar,
-            C.ca,
-            C.grain,
+            stage == 0 || stage == 2 ? C.ca : 0.0f,   // the fetch split, on the stage that reads the picture
+            stage == 1 || (C.grade == 3 && stage == 2) ? 0.0f : C.grain,
             C.frame,
-            stage == 1 ? 0.0f : C.dither};
+            stage == 1 || (C.grade == 3 && stage == 2) ? 0.0f : C.dither};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
 }
@@ -398,6 +452,23 @@ static void record_blur(VkCommandBuffer cb, VkImageView src_view, const CImg *ou
     vkCmdDispatch(cb, (out->w + 7) / 8, (out->h + 7) / 8, 1);
 }
 
+
+// One dispatch of AmbientLight's field shader (shaders/ambient_blur.comp): mode 0 detect-high, 1/2 the
+// horizontal/vertical blur pair, 3 the mean colour. The blur cascade's layout and linear sampler serve.
+static void record_ambient(VkCommandBuffer cb, VkImageView src_view, const CImg *out, int mode) {
+    VkDescriptorImageInfo ii = {C.sampler_lin, src_view, VK_IMAGE_LAYOUT_GENERAL},
+                          oi = {VK_NULL_HANDLE, out->view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[2] = {
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &oi}};
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.apipe);
+    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.blayout, 0, 2, w);
+    struct { int32_t size[2]; int32_t mode, pad[5]; } pc = {{(int32_t)out->w, (int32_t)out->h}, mode, {0}};
+    vkCmdPushConstants(cb, C.blayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
+    vkCmdDispatch(cb, (out->w + 7) / 8, (out->h + 7) / 8, 1);
+}
 
 // Auto exposure: the histogram of a real frame is recorded into the slot's device buffer and copied to its
 // host buffer; when the slot records again its fence has been waited for, so the counts are safe to read and
@@ -632,6 +703,7 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     VkCtx *c = vk_ctx();
     if (!C.tried) init(c);
     if (!C.ok || !ensure_image(c, (uint32_t)crop[2], (uint32_t)crop[3])) return VK_NULL_HANDLE;
+    if (C.grade == 3 && !C.ambient_ok) C.grade = 2;   // init_ambient logged it; natural stands in
     slot %= SLOTS;
     auto_adapt(slot);   // this slot's fence was waited for: its histogram, if any, is finished
     if (C.src_view[slot]) vkDestroyImageView(c->device, C.src_view[slot], NULL);
@@ -652,7 +724,12 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             (!reuse_luma && (!ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
                              !ensure_cimg(c, &C.bb, hw, hh, VK_FORMAT_R16_SFLOAT) ||
                              !ensure_cimg(c, &C.bc, qw, qh, VK_FORMAT_R16_SFLOAT))) ||
-            !ensure_cimg(c, &C.bd, qw, qh, VK_FORMAT_R16_SFLOAT))
+            !ensure_cimg(c, &C.bd, qw, qh, VK_FORMAT_R16_SFLOAT) ||
+            (C.grade == 3 &&
+             (!ensure_cimg(c, &C.mid2, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
+              !ensure_cimg(c, &C.ala, w / 16 ? w / 16 : 1, h / 16 ? h / 16 : 1, VK_FORMAT_R16G16B16A16_SFLOAT) ||
+              !ensure_cimg(c, &C.alb, w / 16 ? w / 16 : 1, h / 16 ? h / 16 : 1, VK_FORMAT_R16G16B16A16_SFLOAT) ||
+              !ensure_cimg(c, &C.almean, 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT))))
             return VK_NULL_HANDLE;
     }
     C.frame++;   // the grain's seed: a new pattern on every recorded present, generated ones included
@@ -701,13 +778,59 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             C.luma_valid = 1, C.luma_seen = C.seen, memcpy(C.luma_crop, crop, sizeof C.luma_crop);
         }
-        barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         // stage 2 reads the intermediate, which is the crop at its own origin: its offset is 0, not the crop's
         // corner in the game's image (the aberration's displaced fetch and the sharpening's neighbours are
-        // the readers that notice; the plain centre fetch read shifted, or out of bounds, before)
+        // the readers that notice; the plain centre fetch read shifted, or out of bounds, before). Grade 3
+        // stops at LiftGammaGain into the second intermediate; AmbientLight and the rest are stage 3.
         const int mid_crop[4] = {0, 0, crop[2], crop[3]};
-        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, depth_view ? depth_view : C.mid.view,
-                     depth_view ? C.sharpen : 0.0f, depth_znear, depth_zfar, mid_crop, 2);
+        if (C.grade == 3)
+            barrier(cb, C.mid2.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        else
+            barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        record_grade(cb, C.mid.view, C.grade == 3 ? C.mid2.view : C.view, C.bd.view, C.sampler_lin,
+                     depth_view ? depth_view : C.mid.view, depth_view ? C.sharpen : 0.0f, depth_znear,
+                     depth_zfar, mid_crop, 2);
+        if (C.grade == 3) {
+            // AmbientLight's field from the second intermediate: detect-high at a sixteenth, the original's
+            // twelve horizontal/vertical blur pairs ping-ponging ala/alb (the field ends in ala), the mean
+            // colour, then stage 3 over the intermediate with the field at binding 2 and the mean at 3.
+            barrier(cb, C.mid2.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            barrier(cb, C.ala.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_ambient(cb, C.mid2.view, &C.ala, 0);
+            for (int i = 0; i < 12; i++) {
+                barrier(cb, C.ala.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                barrier(cb, C.alb.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS,
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+                record_ambient(cb, C.ala.view, &C.alb, 1);
+                barrier(cb, C.alb.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                barrier(cb, C.ala.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS,
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+                record_ambient(cb, C.alb.view, &C.ala, 2);
+            }
+            barrier(cb, C.ala.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            barrier(cb, C.almean.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_ambient(cb, C.mid2.view, &C.almean, 3);
+            barrier(cb, C.almean.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            if (!C.dirt_uploaded) {   // the overlay, once: staging buffer into its image, then GENERAL to sample
+                barrier(cb, C.dirt_img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0,
+                        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                VkBufferImageCopy cp = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                                        .imageExtent = {AMBIENT_DIRT_W, AMBIENT_DIRT_H, 1}};
+                vkCmdCopyBufferToImage(cb, C.dirt_stage, C.dirt_img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+                barrier(cb, C.dirt_img, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                C.dirt_uploaded = 1;
+            }
+            barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            record_grade(cb, C.mid2.view, C.view, C.ala.view, C.sampler_lin, C.almean.view, 0.0f, 0.0f, 1.0f,
+                         mid_crop, 3);
+        }
     }
     // later submissions that write src wait for this read; FSR and the blit read the output
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
@@ -737,6 +860,12 @@ void vk_color_release(void) {
     plat_mutex_unlock(&C.depth_lock);
     if (C.pipe) vkDestroyPipeline(c->device, C.pipe, NULL);
     if (C.bpipe) vkDestroyPipeline(c->device, C.bpipe, NULL);
+    if (C.apipe) vkDestroyPipeline(c->device, C.apipe, NULL);
+    if (C.dirt_view) vkDestroyImageView(c->device, C.dirt_view, NULL);
+    if (C.dirt_img) vmaDestroyImage(c->vma, C.dirt_img, C.dirt_alloc);
+    if (C.dirt_stage) vmaDestroyBuffer(c->vma, C.dirt_stage, C.dirt_stage_alloc);
+    C.dirt_view = VK_NULL_HANDLE, C.dirt_img = VK_NULL_HANDLE, C.dirt_stage = VK_NULL_HANDLE;
+    C.dirt_uploaded = C.ambient_ok = 0;
     if (C.hpipe) vkDestroyPipeline(c->device, C.hpipe, NULL);
     for (int i = 0; i < SLOTS; i++) {
         if (C.hist_dev[i]) vmaDestroyBuffer(c->vma, C.hist_dev[i], C.hist_dev_alloc[i]);
@@ -751,7 +880,7 @@ void vk_color_release(void) {
     if (C.dsl) vkDestroyDescriptorSetLayout(c->device, C.dsl, NULL);
     if (C.bdsl) vkDestroyDescriptorSetLayout(c->device, C.bdsl, NULL);
     if (C.hdsl) vkDestroyDescriptorSetLayout(c->device, C.hdsl, NULL);
-    C.pipe = VK_NULL_HANDLE, C.bpipe = VK_NULL_HANDLE, C.hpipe = VK_NULL_HANDLE;
+    C.pipe = VK_NULL_HANDLE, C.bpipe = VK_NULL_HANDLE, C.hpipe = VK_NULL_HANDLE, C.apipe = VK_NULL_HANDLE;
     C.sampler = VK_NULL_HANDLE, C.sampler_lin = VK_NULL_HANDLE;
     C.layout = VK_NULL_HANDLE, C.blayout = VK_NULL_HANDLE, C.hlayout = VK_NULL_HANDLE;
     C.dsl = VK_NULL_HANDLE, C.bdsl = VK_NULL_HANDLE, C.hdsl = VK_NULL_HANDLE;
