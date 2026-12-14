@@ -3292,8 +3292,12 @@ static struct {
 // While lb_warm_prepared builds, slot k of <dir>/shader-prepare-journal.bin holds the variant its worker k has handed to
 // the driver (input id and stage; zeros between variants). The writes go straight to the OS, so they outlast the
 // process, and a run that finishes deletes the file. The next preparation or boot (skip_init) moves the variants a
-// leftover journal names into <dir>/shader-prepare-skip.txt with this GPU and driver version, and preparation and the
-// boot prebuild (lb_worker) skip what that file lists for them. The variants the other workers were building at the
+// leftover journal names into <dir>/shader-prepare-skip.txt with this GPU, driver version and translator identity,
+// and preparation and the boot prebuild (lb_worker) skip what that file lists for them. The translator identity
+// matters: a variant is a different SPIR-V module under another translator, so a skip earned under one (say, a
+// translator bug that emitted invalid SPIR-V) must not skip the fixed module forever; lines without it, written
+// before it was recorded, are stale and ignored. The journal carries its identity in a sidecar
+// (shader-prepare-journal.id) for the same reason. The variants the other workers were building at the
 // crash are skipped along with the culprit; like it, they build at their first draw, where the driver can still crash.
 // Another driver version builds them again, and so does deleting the file. tools/prepare_shaders.py runs the build
 // again (--warm-shaders) after a run that left a journal.
@@ -3332,19 +3336,32 @@ static int hex_digit(int c) {
 static void skip_init(const char *dir) {
     if (SK.loaded) return;
     SK.loaded = 1;
-    char jp[PLAT_PATH_MAX * 2 + 48], sp[PLAT_PATH_MAX * 2 + 48], key[32];
+    char jp[PLAT_PATH_MAX * 2 + 48], ip[PLAT_PATH_MAX * 2 + 48], sp[PLAT_PATH_MAX * 2 + 48], key[32], xid[17];
     snprintf(jp, sizeof jp, "%s/shader-prepare-journal.bin", dir);
+    snprintf(ip, sizeof ip, "%s/shader-prepare-journal.id", dir);
     snprintf(sp, sizeof sp, "%s/shader-prepare-skip.txt", dir);
     gpu_key(key, sizeof key);
+    gfx_shader_xlate_id(xid);
     uint64_t jn = 0, sn = 0;
     uint8_t *j = plat_file_read(jp, &jn);
     char *s = (char *)plat_file_read(sp, &sn);
     int keep_journal = 0;
+    if (j) {   // a journal from another translator names modules that no longer exist; discard, do not skip
+        uint64_t in = 0;
+        char *id = (char *)plat_file_read(ip, &in);
+        if (!id || in < 16 || memcmp(id, xid, 16)) {
+            rt_log("vk_pipeline: discarding a leftover shader preparation journal from another translator; "
+                   "its variants build again");
+            free(j), j = NULL;
+        }
+        free(id);
+    }
     if (j) {
         static const char head[] =
             "# Shader variants the graphics driver was building when the process died during preparation\n"
-            "# (runtime/vk_pipeline.c skip_init): input id, stage, GPU vendor:device:driver version. Preparation skips\n"
-            "# them on that GPU and driver. Delete this file to build them again.\n";
+            "# (runtime/vk_pipeline.c skip_init): input id, stage, GPU vendor:device:driver version, translator\n"
+            "# identity. Preparation skips them on that GPU, driver and translator. Delete this file to build\n"
+            "# them again.\n";
         size_t cap = (s ? sn : sizeof head) + (jn / JR_SLOT + 1) * 128, len = 0;
         char *out = malloc(cap);
         int added = 0;
@@ -3358,7 +3375,7 @@ static void skip_init(const char *dir) {
                 if (!set) continue;
                 char hex[65];
                 for (int b = 0; b < 32; b++) snprintf(hex + 2 * b, 3, "%02x", j[o + b]);
-                len += (size_t)snprintf(out + len, cap - len, "%s %s %s\n", hex, stage_name(j[o + 32]), key);
+                len += (size_t)snprintf(out + len, cap - len, "%s %s %s %s\n", hex, stage_name(j[o + 32]), key, xid);
                 added++;
             }
             out[len] = 0;   // parsed below as the list's text
@@ -3374,14 +3391,14 @@ static void skip_init(const char *dir) {
         free(out);
         free(j);
     }
-    if (!keep_journal) plat_file_delete(jp);
+    if (!keep_journal) plat_file_delete(jp), plat_file_delete(ip);
     for (char *line = s, *next; line && *line; line = next) {
         next = strchr(line, '\n');
         if (next) *next++ = 0;
-        char hex[65], st[16], k[32];
+        char hex[65], st[16], k[32], x[32];
         uint8_t iid[32];
-        int ok = line[0] != '#' && sscanf(line, "%64s %15s %31s", hex, st, k) == 3 && strlen(hex) == 64 &&
-                 !strcmp(k, key);
+        int ok = line[0] != '#' && sscanf(line, "%64s %15s %31s %31s", hex, st, k, x) == 4 && strlen(hex) == 64 &&
+                 !strcmp(k, key) && !strcmp(x, xid);
         for (int b = 0; ok && b < 32; b++) {
             int hi = hex_digit(hex[2 * b]), lo = hex_digit(hex[2 * b + 1]);
             if (hi < 0 || lo < 0) ok = 0;
@@ -3751,6 +3768,12 @@ static void lb_warm_prepared(const char *dir) {
     snprintf(jp, sizeof jp, "%s/shader-prepare-journal.bin", dir);
     SK.journal = plat_fs_create(jp, NULL);   // skip_init removed a leftover one
     if (!SK.journal) rt_log("vk_pipeline: cannot create %s: a driver crash in this run will not be recorded", jp);
+    else {   // the journal's translator, so a later translator discards it instead of skipping fixed modules
+        char ip[PLAT_PATH_MAX * 2 + 48], xid[17];
+        snprintf(ip, sizeof ip, "%s/shader-prepare-journal.id", dir);
+        gfx_shader_xlate_id(xid);
+        plat_file_write_atomic(ip, xid, 16);
+    }
     LB.n = n, LB.idle = 0, LB.t0 = now_ms();
     static const uint32_t no_pr[16], no_fs[4];
     lb_state(no_pr, no_fs);
@@ -3760,7 +3783,11 @@ static void lb_warm_prepared(const char *dir) {
         if ((t[k] = plat_thread_new(lb_warm_worker, (void *)(intptr_t)k, "lib warm"))) k++;
     if (!k) lb_warm_worker((void *)(intptr_t)0);
     for (int i = 0; i < k; i++) plat_thread_join(t[i]);
-    if (SK.journal) plat_file_close(SK.journal), SK.journal = NULL, plat_file_delete(jp);   // every build returned
+    if (SK.journal) {   // every build returned
+        char ip[PLAT_PATH_MAX * 2 + 48];
+        snprintf(ip, sizeof ip, "%s/shader-prepare-journal.id", dir);
+        plat_file_close(SK.journal), SK.journal = NULL, plat_file_delete(jp), plat_file_delete(ip);
+    }
     lb_report("preparation done");
     // with gpl off only compute variants are built: say so, rather than count the skipped ones as built
     unsigned long long skipped = LB.skipped;
