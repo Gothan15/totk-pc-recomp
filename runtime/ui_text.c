@@ -222,6 +222,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                               "silhouettes and by the game's own sun visibility, added over the lit scene. Not "
                               "volumetric raymarching; the game's own volumetric fog is untouched. Applies at once.\nPerformance: measured about 0.32 ms of GPU time per frame; cheap.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Light", [UI_MENU_GOD_RAYS_STRONG] = "Strong",
+    [UI_MENU_VOL_FOG] = "Volumetric fog",
+    [UI_MENU_VOL_FOG_DESC] = "Our own volumetric fog replacing the game's: the native distance fog, height fog and volume mask are turned off in the open-world palettes and a raymarched fog takes their place, pooling in low ground, drifting in banks, tinted by the scene's light and lit toward the sun or moon, covering the horizon where geometry stops. Caves keep their authored fog. Light is restrained, Strong banks thicker. With light shafts also on, the fog's sun glow eases off so the light is not doubled. Read at start, because the palettes load once.\nPerformance: a raymarch at half resolution; expect a few tenths of a millisecond of GPU in Light, more in Strong. Vanilla is free.",
+    [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Light", [UI_MENU_VOL_FOG_STRONG] = "Strong",
 
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
@@ -5529,6 +5532,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GOD_RAYS] = "Haces de luz",
     [UI_MENU_GOD_RAYS_DESC] = "Haces de luz del sol o de la luna: una recogida radial sobre el cielo brillante, cortada por las siluetas y por la propia visibilidad solar del juego, sumada sobre la escena iluminada. No es raymarching volumétrico; la niebla volumétrica del juego no se toca. Se aplica al momento.\nRendimiento: midió unos 0,32 ms de GPU por fotograma; barato.",
     [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
+    [UI_MENU_VOL_FOG] = "Niebla volumétrica",
+    [UI_MENU_VOL_FOG_DESC] = "Niebla volumétrica propia en lugar de la del juego: la niebla de distancia, la de altura y la máscara de volumen nativas se apagan en las paletas del mundo abierto y una niebla por raymarching ocupa su sitio, acumulándose en las zonas bajas, a la deriva en bancos, teñida por la luz de la escena e iluminada hacia el sol o la luna, y cubriendo el horizonte donde la geometría se acaba. Las cuevas conservan su niebla de autor. Ligera es contenida, Fuerte forma bancos más espesos. Con los haces de luz también encendidos, el resplandor solar de la niebla se suaviza para no duplicar la luz. Se lee al arrancar, porque las paletas se cargan una vez.\nRendimiento: un raymarch a media resolución; unos pocos décimas de milisegundo de GPU en Ligera, más en Fuerte. Vanilla no cuesta nada.",
+    [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
 
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
     [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",

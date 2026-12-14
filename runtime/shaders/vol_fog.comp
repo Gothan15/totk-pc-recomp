@@ -1,0 +1,131 @@
+#version 450
+// Volumetric fog of our own (runtime/vk_fog.c), the half-resolution pass: a real raymarch along each
+// pixel's view ray, replacing the game's fog (the palette patch turns the native distance fog, Y-fog
+// and volume mask off in the open world; see dark_nights.c vol_fog_pack_build). Density is a height
+// layer pooling below the camera, broken into drifting banks by world-space value noise; the march
+// integrates transmittance front to back, so banks occlude what is behind them and geometry ends the
+// ray through the linear depth. In-scatter is ambient light taken from the lit scene itself (soft
+// kneed, desaturated: the air takes the light around it, not the palette's fog colour) plus a
+// Henyey-Greenstein phase toward the main light scaled by the game's sun visibility, so the air
+// brightens around the sun or moon and stays dark in shadow and underground. The enclosure cube's up
+// face fades it out under rock, where the cave palettes keep their own fog. Sky pixels march to the
+// cap, so the horizon, where geometry stops at draw distance, fades into fog instead of ending
+// against the sky; overhead the height layer thins and the sky keeps its colour.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D scene;      // the lit scene colour: the ambient tint is read from it
+layout(binding = 1) uniform sampler2D lin_depth;  // the game's linear depth: (z - near) / (far - near), 1 at the sky
+layout(binding = 2) uniform sampler2D sun_vis;    // half-resolution lighting: alpha is the main light's visibility
+layout(binding = 3) uniform sampler2D up_face;    // the game's enclosure cube, upward face (layer 2 as a 2D view)
+layout(binding = 4, rgba16f) uniform writeonly image2D fog;   // rgb in-scatter, a fog factor (1 - transmittance)
+
+layout(push_constant) uniform Params {
+    vec4 proj;    // projection x scale, y scale, far plane, near plane (0: depth is z / far)
+    vec4 light;   // view-space direction toward the sun (xyz, 0: none known), level (1 light, 2 strong)
+    vec4 size;    // the scene's size (xy), its half size (zw)
+    vec4 up;      // world Y of a view-space point: dot(up, vec4(view, 1)); w is the camera's world height
+    vec4 axis_x;  // world X likewise, and axis_z world Z: the inverse-view rows vk_contact_plan captures
+    vec4 axis_z;
+    vec4 misc;    // time in seconds, enclosure bound (0/1), god rays also on (0/1), unused
+} pc;
+
+float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
+
+vec3 view_at(vec2 uv, float z) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec3 world_of(vec3 view) {
+    return vec3(dot(pc.axis_x, vec4(view, 1.0)), dot(pc.up, vec4(view, 1.0)),
+                dot(pc.axis_z, vec4(view, 1.0)));
+}
+
+// Cheap 3D value noise, three octaves: the banks that keep the fog from reading as a flat gradient.
+// World space, so they stay put while the camera moves and only the wind offset travels.
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vnoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x),
+                   mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
+                   mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float banks(vec3 wp, float t) {
+    vec3 wind = vec3(t * 1.6, 0.0, t * 0.7);   // metres per second of drift
+    float n = vnoise((wp + wind) * 0.006) * 0.55
+            + vnoise((wp + wind * 1.7) * 0.021) * 0.30
+            + vnoise((wp + wind * 2.6) * 0.065) * 0.15;
+    return n;
+}
+
+float ign(vec2 px) {   // interleaved gradient noise: a per-pixel march offset that hides the step pattern
+    return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 half_px = ivec2(pc.size.zw);
+    if (px.x >= half_px.x || px.y >= half_px.y) return;
+    vec2 uv = (vec2(px) + 0.5) / vec2(half_px);
+    ivec2 full = clamp(ivec2(uv * pc.size.xy), ivec2(0), ivec2(pc.size.xy) - 1);
+    float d = texelFetch(lin_depth, full, 0).x;
+    float z = metres(min(d, 1.0));
+    vec3 end_view = view_at(uv, z);
+    float dist = length(end_view);
+    vec3 ray = end_view / max(dist, 1e-4);   // view-space ray direction
+    float strong = pc.light.w > 1.5 ? 1.0 : 0.0;
+
+    // Under rock the cave palettes keep their fog; ours fades out by the enclosure cover, as the
+    // contact march does. The up face is 16x16: its centre texels say how open the sky above the
+    // camera is.
+    float open = 1.0;
+    if (pc.misc.y > 0.5) open = smoothstep(0.05, 0.55, texture(up_face, vec2(0.5)).r);
+    if (open <= 0.001) { imageStore(fog, px, vec4(0.0)); return; }
+
+    // Ambient in-scatter: the scene's own light, soft kneed as the god rays' mask is (the colour is
+    // linear HDR before the game's tonemap) and pulled toward grey, so a bright sky tints the air
+    // without saturating it and the fog never copies a palette colour.
+    vec3 here = texture(scene, uv).rgb;
+    vec3 ambient = here / (1.0 + here);
+    ambient = mix(ambient, vec3(dot(ambient, vec3(0.333))), 0.35);
+
+    // Sun phase: Henyey-Greenstein, g = 0.55, scaled by the game's sun visibility so shadowed and
+    // underground air stays dark. With god rays also on, the phase is gentler: the shafts already
+    // add that light, and the two together must not double it.
+    float vis = texture(sun_vis, uv).a;
+    float cosang = dot(ray, pc.light.xyz);
+    float g = 0.55;
+    float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosang, 0.05), 1.5);
+    float sun_glow = clamp((phase - 0.45) * 0.55, 0.0, 2.2) * vis;
+    if (pc.misc.z > 0.5) sun_glow *= 0.45;
+    vec3 inscatter = ambient * (0.55 + 0.45 * vis) * (1.0 + sun_glow * mix(0.8, 1.3, strong));
+
+    // The march: exponential steps to the surface (or the cap, for the sky), so near banks get fine
+    // steps and the horizon still integrates. Nothing at arm's length.
+    float cap = min(dist, mix(900.0, 1300.0, strong));
+    float sigma0 = mix(0.0011, 0.0022, strong);
+    float cam_y = pc.up.w;
+    int steps = strong > 0.5 ? 40 : 28;
+    float jitter = ign(vec2(px));
+    float transmittance = 1.0;
+    float t_prev = 2.0;
+    for (int i = 0; i < steps; i++) {
+        float f = (float(i) + jitter) / float(steps);
+        float t = 2.0 + (cap - 2.0) * (exp(3.0 * f) - 1.0) / (exp(3.0) - 1.0);
+        float dt = max(t - t_prev, 0.0);
+        t_prev = t;
+        if (dt <= 0.0 || t > cap) continue;
+        vec3 wp = world_of(ray * t);
+        // Height layer: full density in low ground below the camera, thinning with height above it.
+        float height = exp(-max(wp.y - (cam_y - 30.0), 0.0) / 55.0);
+        float n = banks(wp, pc.misc.x);
+        float density = sigma0 * height * (0.30 + 1.45 * n * n);
+        transmittance *= exp(-density * dt);
+        if (transmittance < 0.02) break;
+    }
+    float factor = (1.0 - transmittance) * open;
+    factor *= smoothstep(2.0, 14.0, dist);   // nothing at arm's length
+    imageStore(fog, px, vec4(inscatter, clamp(factor, 0.0, 1.0)));
+}

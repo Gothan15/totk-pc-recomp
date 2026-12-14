@@ -1124,6 +1124,32 @@ static void dark_nights_overlay(void) {
     free(dic);
 }
 
+// The open world's palette pack with the native fog turned off (vk_fog.c), when TOTK_VOL_FOG replaces it
+// with our volumetric fog: the base is the pack as served by then (a mod's palette, dark nights' patch),
+// else the RomFS original; the dictionary is the RomFS's own. Served after dark nights, so its night
+// colours stay and only the fog fields are overridden. The cave pack is never touched.
+static void vol_fog_overlay(void) {
+    static const char keeps[] = "the native fog stays (and no volumetric fog replaces it)";
+    const char *value = cfg_get("TOTK_VOL_FOG");
+    if (!vol_fog_replaces_native()) {
+        if (value && *value && strcmp(value, "vanilla"))
+            rt_log("volumetric fog: TOTK_VOL_FOG=%s is not vanilla, light or strong; the native fog stays", value);
+        return;
+    }
+    Overlay *dic_base;
+    size_t dn;
+    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
+    if (!dic) return;
+    Overlay *base;
+    size_t n;
+    void *in = read_served(ENVPAL, &base, &n, keeps), *out = NULL;
+    size_t out_n = 0;
+    int ok = in && vol_fog_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
+    free(in);
+    if (ok) serve_generated(ENVPAL, base, out, out_n, "volumetric fog", "native fog off", keeps);
+    free(dic);
+}
+
 // Draw Distance: TOTK_DRAW_DISTANCE scales static actor radii in RSDB/ActorInfo.Product.*.rstbl.byml.zs
 // and widens the LOD middle band in Pack/ResidentCommon.pack.zs. The base is the RomFS original
 // (or a mod's pack if it replaces one of them); the dictionary is Pack/ZsDic.pack.zs.
@@ -1398,6 +1424,7 @@ static void overlay_init(void) {
     mods_overlay_log();
     layout_overlay(port_layout, out[0], out[1], wide);
     dark_nights_overlay();   // before the size table: its rebuilt Bootup pack needs its entries raised there
+    vol_fog_overlay();   // after dark nights, before the size table for the same reason
     restbl_overlay();
     lw_count_end(LW_FILES);
     int actor_grown = heapdef_overlay();

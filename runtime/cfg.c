@@ -466,6 +466,7 @@ static const char *const known[] = {
     "VK_SUBGROUP_PIN",
     "VK_VALIDATION",
     "VMA_BLOCK_MIB",
+    "VOL_FOG",
     "VOLUME",
     "VOLUME_MASK_BIAS",
     "VOLUME_MUSIC",
@@ -584,6 +585,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"RESHADE_DEPTH", "display"},
     {"WATER_REFLECTIONS", "display"},
     {"GOD_RAYS", "display"},
+    {"VOL_FOG", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"DARK_NIGHTS", "display"},
@@ -841,6 +843,7 @@ static const CfgMeta metas[] = {
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
+    {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
     {"SURFACE_REFLECTIONS", "sharp", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
