@@ -74,12 +74,16 @@ static struct {
     PFN_vkCmdPushDescriptorSetKHR push;
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
-    VkPipeline pipe;
+    // The grade shader's pipelines by specialization (color_grade.comp GRADE/STAGE/SHARPEN/CA/GRAIN/
+    // DITHER/EXPOSURE), made on first use: only the combinations a player's settings actually ask for
+    // are ever built, each carrying only its own effects' code.
+    VkPipeline pipe[3][3][2][2][2][2][2];
+    int pipe_failed[3][3][2][2][2][2][2];
     VkSampler sampler;
     VkSampler sampler_lin;         // the blur cascade samples with this one
     VkDescriptorSetLayout bdsl;    // the blur cascade (the grade chain)
     VkPipelineLayout blayout;
-    VkPipeline bpipe;
+    VkPipeline bpipe[2];           // by LUMA_IN (color_blur.comp)
     VkDescriptorSetLayout hdsl;    // the auto exposure histogram (shaders/color_hist.comp)
     VkPipelineLayout hlayout;
     VkPipeline hpipe;
@@ -127,18 +131,47 @@ static struct {
     int depth_nold;                // a present may still read one, so they live until the device goes
 } C = {.seen = ~0u};
 
-static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipelineLayout layout, VkPipeline *pipe) {
+static int init_pipeline_spec(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipelineLayout layout,
+                              const int32_t *spec, uint32_t nspec, VkPipeline *pipe) {
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = spv_size,
                                    .pCode = spv};
     VkShaderModule m = VK_NULL_HANDLE;
     if (vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS) return 0;
+    VkSpecializationMapEntry entries[7];
+    for (uint32_t i = 0; i < nspec; i++)
+        entries[i] = (VkSpecializationMapEntry){.constantID = i, .offset = i * sizeof(int32_t),
+                                                .size = sizeof(int32_t)};
+    VkSpecializationInfo si = {.mapEntryCount = nspec, .pMapEntries = entries,
+                               .dataSize = nspec * sizeof(int32_t), .pData = spec};
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
+                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main",
+                                                .pSpecializationInfo = nspec ? &si : NULL},
                                       .layout = layout};
     VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, pipe);
     vkDestroyShaderModule(c->device, m, NULL);
     return r == VK_SUCCESS;
+}
+
+static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipelineLayout layout, VkPipeline *pipe) {
+    return init_pipeline_spec(c, spv, spv_size, layout, NULL, 0, pipe);
+}
+
+// The grade pipeline for this dispatch's combination, built on first use. VK_NULL_HANDLE when it could
+// not be built: the caller then records no colour pass and the present keeps the game's picture.
+static VkPipeline grade_pipe(int stage, float sharpen) {
+    int g = C.grade, s = stage;
+    int sh = sharpen > 0.0f, ca = C.ca > 0.0f, gr = C.grain > 0.0f;
+    int di = stage == 1 ? 0 : C.dither > 0.0f, ex = C.auto_exp && C.auto_stops != 0.0f;
+    VkPipeline *slot = &C.pipe[g][s][sh][ca][gr][di][ex];
+    if (*slot || C.pipe_failed[g][s][sh][ca][gr][di][ex]) return *slot;
+    int32_t spec[7] = {g, s, sh, ca, gr, di, ex};
+    if (!init_pipeline_spec(vk_ctx(), color_grade_spv, sizeof color_grade_spv, C.layout, spec, 7, slot)) {
+        C.pipe_failed[g][s][sh][ca][gr][di][ex] = 1;
+        rt_log("color: a grade pipeline variant could not be created; the picture is left unadjusted");
+        return VK_NULL_HANDLE;
+    }
+    return *slot;
 }
 
 static int init(VkCtx *c) {
@@ -194,8 +227,8 @@ static int init(VkCtx *c) {
         vkCreateSampler(c->device, &sl, NULL, &C.sampler_lin) != VK_SUCCESS ||
         vkCreateDescriptorSetLayout(c->device, &bdci, NULL, &C.bdsl) != VK_SUCCESS ||
         vkCreatePipelineLayout(c->device, &bli, NULL, &C.blayout) != VK_SUCCESS ||
-        !init_pipeline(c, color_grade_spv, sizeof color_grade_spv, C.layout, &C.pipe) ||
-        !init_pipeline(c, color_blur_spv, sizeof color_blur_spv, C.blayout, &C.bpipe) ||
+        !init_pipeline_spec(c, color_blur_spv, sizeof color_blur_spv, C.blayout, (int32_t[]){0}, 1, &C.bpipe[0]) ||
+        !init_pipeline_spec(c, color_blur_spv, sizeof color_blur_spv, C.blayout, (int32_t[]){1}, 1, &C.bpipe[1]) ||
         vkCreateDescriptorSetLayout(c->device, &hdci, NULL, &C.hdsl) != VK_SUCCESS ||
         vkCreatePipelineLayout(c->device, &hli, NULL, &C.hlayout) != VK_SUCCESS ||
         !init_pipeline(c, color_hist_spv, sizeof color_hist_spv, C.hlayout, &C.hpipe)) {
@@ -338,9 +371,11 @@ static const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 // takes the linear sampler: the plain texelFetch path ignores filtering, and the two texture() readers of src
 // (Deband's references and the aberration's displaced red/blue) want bilinear at their fractional positions,
 // as the ReShade originals sample.
-static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView dst_view, VkImageView blur_view,
-                         VkSampler blur_sampler, VkImageView depth_view, float sharpen, float znear, float zfar,
-                         const int crop[4], int stage) {
+static int record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView dst_view, VkImageView blur_view,
+                        VkSampler blur_sampler, VkImageView depth_view, float sharpen, float znear, float zfar,
+                        const int crop[4], int stage) {
+    VkPipeline pipe = grade_pipe(stage, sharpen);
+    if (!pipe) return 0;
     VkDescriptorImageInfo ii = {C.sampler_lin, src_view, VK_IMAGE_LAYOUT_GENERAL},
                           oi = {VK_NULL_HANDLE, dst_view, VK_IMAGE_LAYOUT_GENERAL},
                           bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL},
@@ -354,7 +389,7 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &bi},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di}};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.pipe);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 4, w);
     struct {
         int32_t offset[2], size[2];
@@ -377,7 +412,8 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
             C.frame,
             stage == 1 ? 0.0f : C.dither};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
-    vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
+    vkCmdDispatch(cb, ((uint32_t)crop[2] + 15) / 16, ((uint32_t)crop[3] + 7) / 8, 1);
+    return 1;
 }
 
 // One pass of the blur cascade into out (see shaders/color_blur.comp).
@@ -390,12 +426,12 @@ static void record_blur(VkCommandBuffer cb, VkImageView src_view, const CImg *ou
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &oi}};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.bpipe);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.bpipe[luma_in ? 1 : 0]);
     rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.blayout, 0, 2, w);
     struct { int32_t size[2]; float step[2]; int32_t luma_in, pad[3]; } pc = {
         {(int32_t)out->w, (int32_t)out->h}, {step_x, step_y}, luma_in, {0, 0, 0}};
     vkCmdPushConstants(cb, C.blayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
-    vkCmdDispatch(cb, (out->w + 7) / 8, (out->h + 7) / 8, 1);
+    vkCmdDispatch(cb, (out->w + 15) / 16, (out->h + 7) / 8, 1);
 }
 
 
@@ -667,15 +703,17 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     if (do_hist) record_hist(cb, slot, C.src_view[slot], crop);
     if (C.grade == 0) {
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler,
-                     depth_view ? depth_view : C.src_view[slot], depth_view ? C.sharpen : 0.0f, depth_znear,
-                     depth_zfar, crop, 0);
+        if (!record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler,
+                          depth_view ? depth_view : C.src_view[slot], depth_view ? C.sharpen : 0.0f, depth_znear,
+                          depth_zfar, crop, 0))
+            return vk_fx_times_end(cb, fx), VK_NULL_HANDLE;   // no pipeline: the game's picture stands
     } else {
         // stage 1 into the intermediate, the cascade over its luma (unless this generated present reuses the
         // previous real frame's), stage 2 into the output
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, C.src_view[slot], 0.0f,
-                     0.0f, 1.0f, crop, 1);   // stage 1 never sharpens: stage 2 does, over its result
+        if (!record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, C.src_view[slot], 0.0f,
+                          0.0f, 1.0f, crop, 1))   // stage 1 never sharpens: stage 2 does, over its result
+            return vk_fx_times_end(cb, fx), VK_NULL_HANDLE;
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         if (reuse_luma) {
@@ -706,8 +744,10 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
         // corner in the game's image (the aberration's displaced fetch and the sharpening's neighbours are
         // the readers that notice; the plain centre fetch read shifted, or out of bounds, before)
         const int mid_crop[4] = {0, 0, crop[2], crop[3]};
-        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, depth_view ? depth_view : C.mid.view,
-                     depth_view ? C.sharpen : 0.0f, depth_znear, depth_zfar, mid_crop, 2);
+        if (!record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin,
+                          depth_view ? depth_view : C.mid.view, depth_view ? C.sharpen : 0.0f, depth_znear,
+                          depth_zfar, mid_crop, 2))
+            return vk_fx_times_end(cb, fx), VK_NULL_HANDLE;
     }
     // later submissions that write src wait for this read; FSR and the blit read the output
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
@@ -735,8 +775,19 @@ void vk_color_release(void) {
     C.depth_logged = 0;
     __atomic_store_n(&C.depth_ns, 0, __ATOMIC_RELEASE);
     plat_mutex_unlock(&C.depth_lock);
-    if (C.pipe) vkDestroyPipeline(c->device, C.pipe, NULL);
-    if (C.bpipe) vkDestroyPipeline(c->device, C.bpipe, NULL);
+    for (int g = 0; g < 3; g++)
+        for (int s = 0; s < 3; s++)
+            for (int a = 0; a < 2; a++)
+                for (int b = 0; b < 2; b++)
+                    for (int d = 0; d < 2; d++)
+                        for (int e = 0; e < 2; e++)
+                            for (int f = 0; f < 2; f++)
+                                if (C.pipe[g][s][a][b][d][e][f])
+                                    vkDestroyPipeline(c->device, C.pipe[g][s][a][b][d][e][f], NULL);
+    memset(C.pipe, 0, sizeof C.pipe);
+    memset(C.pipe_failed, 0, sizeof C.pipe_failed);
+    for (int i = 0; i < 2; i++)
+        if (C.bpipe[i]) vkDestroyPipeline(c->device, C.bpipe[i], NULL);
     if (C.hpipe) vkDestroyPipeline(c->device, C.hpipe, NULL);
     for (int i = 0; i < SLOTS; i++) {
         if (C.hist_dev[i]) vmaDestroyBuffer(c->vma, C.hist_dev[i], C.hist_dev_alloc[i]);
@@ -751,7 +802,7 @@ void vk_color_release(void) {
     if (C.dsl) vkDestroyDescriptorSetLayout(c->device, C.dsl, NULL);
     if (C.bdsl) vkDestroyDescriptorSetLayout(c->device, C.bdsl, NULL);
     if (C.hdsl) vkDestroyDescriptorSetLayout(c->device, C.hdsl, NULL);
-    C.pipe = VK_NULL_HANDLE, C.bpipe = VK_NULL_HANDLE, C.hpipe = VK_NULL_HANDLE;
+    C.bpipe[0] = C.bpipe[1] = VK_NULL_HANDLE, C.hpipe = VK_NULL_HANDLE;
     C.sampler = VK_NULL_HANDLE, C.sampler_lin = VK_NULL_HANDLE;
     C.layout = VK_NULL_HANDLE, C.blayout = VK_NULL_HANDLE, C.hlayout = VK_NULL_HANDLE;
     C.dsl = VK_NULL_HANDLE, C.bdsl = VK_NULL_HANDLE, C.hdsl = VK_NULL_HANDLE;
