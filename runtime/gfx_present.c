@@ -1457,6 +1457,7 @@ void gfx_window_release_vk(void) {
         vk_contact_release();
         vk_ssr_release();
         vk_godrays_release();
+        vk_fog_release();
         vk_shadow_own_release();
         vk_fx_times_release();   // the device is idle above: its last summary, then the query pool goes
         if (g_reflex_sem) {

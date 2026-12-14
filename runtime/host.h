@@ -329,6 +329,12 @@ int dark_nights_table_palettes_present(const void *data, size_t n, char *const *
                                                            // members; --probe-dark-nights
 int dark_nights_patch_table(void *data, size_t n, int level);   // a BYML palette table; --probe-dark-nights
 int dark_nights_get_f32(const void *data, size_t n, const char *path, float *v);   // a float field of that table; probe
+// ---- volumetric fog (vk_fog.c, dark_nights.c): TOTK_VOL_FOG
+int vol_fog_replaces_native(void);                         // light or strong: the native fog is turned off at start
+int vol_fog_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                       void **out, size_t *out_n);         // the EnvPalette pack with its fog turned off,
+                                                           // malloc'd; 0 = vanilla or cannot (logged)
+int vol_fog_patch_table(void *data, size_t n);             // a BYML palette table; --probe-dark-nights
 int dark_nights_climate_assign(const void *data, size_t n, const char *tt, void **out, size_t *out_n);
                                                            // a climate table given the time table tt: 1 and the
                                                            // rewritten table, 0 already assigned, -1 refused
