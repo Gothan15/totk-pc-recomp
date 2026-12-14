@@ -632,6 +632,20 @@ int dark_nights_climate_tt(const void *data, size_t n, char *buf, size_t bufsz) 
     return ok;
 }
 
+// Fallback for a climate whose own table cannot be assigned in this install (its palettes are not in the
+// EnvPalette pack as served -- the update's pack carries only the v7 palettes, so in a merged image most
+// ground regions' v2 tables are refused and only a few climates took the dark night): instead of leaving
+// that climate on the computed palette, where no night palette ever rules, it is given the first authored
+// table from this preference list whose palettes the pack does carry. The night then darkens there too;
+// the price is the mechanism's price, wider: the day also takes the fallback table's authored palettes
+// instead of the region's own. The main field's clear table first (its night palettes are the ones this
+// patch darkens by name), then the castle's, then the sky tables. A climate whose own table is present
+// never takes a fallback, and a mod-assigned climate is still left alone. The log names every fallback.
+static const char *const climate_fallback_tables[] = {
+    "Prequel_MainField_Bluesky", "MainField_HyruleCastle", "ZonaiSky_Bluesky",
+    "MainField_GerudoSky", "MainField_HebraSky", "Prequel_MainField_Cloudy",
+};
+
 // The surface and sky climates that ship with no time table, and the authored table for their region: the
 // assignment Hyrule Rebeautified's Bootup edits make, minus the climates that mod points at a depths table
 // (a static depths palette all day is that mod's own look, not a night) and plus SouthHateruHumidTempClimate,
@@ -663,7 +677,7 @@ static const struct { const char *climate, *table; } climate_tables[] = {
     {"ZoraTemperateClimate_Abnormal", "MainField_Lanayru"},
 };
 
-typedef struct { int assigned, already, refused, missing, skipped; } ClimateStats;
+typedef struct { int assigned, already, refused, missing, skipped, fallback; } ClimateStats;
 
 // Which climate_tables entries may be assigned in this install: a time table is only safe when every
 // palette it names is a member of the EnvPalette pack as served. The update's pack carries only the
@@ -671,7 +685,9 @@ typedef struct { int assigned, already, refused, missing, skipped; } ClimateStat
 // pack, which a merged image may not hold. Assigning such a table anyway leaves the engine with a
 // null palette to interpolate and it faults reading it (main+0x21c728c, the blend of the two palettes
 // around the current time). Set by dark_nights_bootup_build before the transform runs; NULL allows none.
-static const int *climate_allowed;
+// climate_choice is the table actually assigned per entry: its own when allowed, else the fallback
+// table (climate_fallback_tables) whose palettes are present, else NULL and the climate is skipped.
+static const char *const *climate_choice;
 
 // The Bootup archive p[0..n) rebuilt with the climates above given their time tables: malloc'd bytes in *out,
 // or NULL when the archive is not a SARC this code can walk or nothing was assigned (the caller then serves
@@ -714,12 +730,20 @@ static uint8_t *dark_nights_bootup_rebuild(const uint8_t *p, size_t n, size_t *o
             snprintf(member, sizeof member, "%s.game__wm__ResClimate.bgyml", climate_tables[k].climate);
             if (strcmp(base, member) || !strstr(name, "ResClimate/")) continue;
             seen[k] = 1;
-            if (!climate_allowed || !climate_allowed[k]) { st->skipped++; continue; }
+            const char *choice = climate_choice ? climate_choice[k] : NULL;
+            if (!choice) { st->skipped++; continue; }
             snprintf(tt, sizeof tt, "Work/WorldMgr/ResEnvPaletteTimeTable/%s.game__wm__ResEnvPaletteTimeTable.gyml",
-                     climate_tables[k].table);
+                     choice);
             int got = dark_nights_climate_assign(p + data_off + lo, (size_t)(hi - lo), tt, &repl[i], &repl_n[i]);
-            if (got > 0) st->assigned++;
-            else if (got == 0) st->already++;
+            if (got > 0) {
+                st->assigned++;
+                if (strcmp(choice, climate_tables[k].table)) {
+                    st->fallback++;
+                    rt_log("dark nights: %s has no palettes in the EnvPalette pack as served; "
+                           "fallback time table %s assigned so its night darkens too",
+                           climate_tables[k].climate, choice);
+                }
+            } else if (got == 0) st->already++;
             else st->refused++;
         }
     }
@@ -941,13 +965,14 @@ static uint8_t *bootup_transform(const char *rel, uint8_t *raw, size_t n, int le
     free(raw);
     if (!out) {
         rt_log("dark nights: %s: no climate given a time table (%d already assigned, %d refused, %d missing, "
-               "%d whose palettes the EnvPalette pack does not carry); the climates keep the palettes they had",
-               rel, st.already, st.refused, st.missing, st.skipped);
+               "%d with no table or fallback whose palettes the EnvPalette pack carries); the climates "
+               "keep the palettes they had", rel, st.already, st.refused, st.missing, st.skipped);
         return NULL;
     }
-    rt_log("dark nights: %s: %d climates given an authored time table (%d already assigned, %d refused, "
-           "%d missing, %d whose palettes the EnvPalette pack does not carry), so the night palettes rule "
-           "on the surface", rel, st.assigned, st.already, st.refused, st.missing, st.skipped);
+    rt_log("dark nights: %s: %d climates given an authored time table (%d of them a fallback table, %d "
+           "already assigned, %d refused, %d missing, %d with no table or fallback whose palettes the "
+           "EnvPalette pack carries), so the night palettes rule on the surface",
+           rel, st.assigned, st.fallback, st.already, st.refused, st.missing, st.skipped);
     return out;
 }
 
@@ -962,17 +987,18 @@ int dark_nights_pack_build(const char *rel, const void *in, size_t n, const void
 // the game's dictionary: malloc'd bytes in *out. 0 keeps the pack as served (every climate already assigned,
 // as with a palette mod installed, or the pack cannot be read), with the reason in the log. envpal and
 // timetable are the EnvPalette and EnvPaletteTimeTable packs as served: a climate is only assigned a table
-// whose palettes the EnvPalette pack actually carries (climate_allowed above); without either pack, none is.
+// whose palettes the EnvPalette pack actually carries (climate_choice above); without either pack, none is.
 int dark_nights_bootup_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
                              const void *envpal, size_t envpal_n, const void *timetable, size_t timetable_n,
                              void **out, size_t *out_n) {
     int allowed[sizeof climate_tables / sizeof *climate_tables] = {0};
+    const char *choice[sizeof climate_tables / sizeof *climate_tables] = {0};
     size_t dic_n = 0, env_n = 0, tt_n = 0;
     uint8_t *dic = pack_dict(zsdic, zsdic_n, &dic_n);
     uint8_t *env = dic && envpal ? pack_unpack(envpal, envpal_n, dic, dic_n, &env_n) : NULL;
     uint8_t *tt = dic && timetable ? pack_unpack(timetable, timetable_n, dic, dic_n, &tt_n) : NULL;
     char **env_names = env ? sarc_names(env, env_n) : NULL;
-    if (tt && env_names)
+    if (tt && env_names) {
         for (size_t k = 0; k < sizeof climate_tables / sizeof *climate_tables; k++) {
             char member[200];
             snprintf(member, sizeof member, "WorldMgr/ResEnvPaletteTimeTable/%s.game__wm__ResEnvPaletteTimeTable.bgyml",
@@ -980,16 +1006,34 @@ int dark_nights_bootup_build(const char *rel, const void *in, size_t n, const vo
             size_t at, size;
             if (sarc_member(tt, tt_n, member, &at, &size))
                 allowed[k] = dark_nights_table_palettes_present(tt + at, size, env_names);
+            if (allowed[k]) choice[k] = climate_tables[k].table;
         }
+        // The fallback table for the climates whose own is refused: the first preference whose palettes
+        // the pack carries (checked the same way, member by member). None present: no fallback, and
+        // those climates keep the computed palette as before.
+        const char *fallback = NULL;
+        for (size_t k = 0; k < sizeof climate_fallback_tables / sizeof *climate_fallback_tables && !fallback; k++) {
+            char member[200];
+            snprintf(member, sizeof member, "WorldMgr/ResEnvPaletteTimeTable/%s.game__wm__ResEnvPaletteTimeTable.bgyml",
+                     climate_fallback_tables[k]);
+            size_t at, size;
+            if (sarc_member(tt, tt_n, member, &at, &size) &&
+                dark_nights_table_palettes_present(tt + at, size, env_names))
+                fallback = climate_fallback_tables[k];
+        }
+        if (fallback)
+            for (size_t k = 0; k < sizeof climate_tables / sizeof *climate_tables; k++)
+                if (!choice[k]) choice[k] = fallback;
+    }
     if (env_names)
         for (size_t i = 0; env_names[i]; i++) free(env_names[i]);
     free(env_names);
     free(env);
     free(tt);
     free(dic);
-    climate_allowed = allowed;
+    climate_choice = choice;
     int ok = pack_build(rel, in, n, zsdic, zsdic_n, out, out_n, bootup_transform);
-    climate_allowed = NULL;
+    climate_choice = NULL;
     return ok;
 }
 

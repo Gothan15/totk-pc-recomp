@@ -60,6 +60,7 @@ TESTS = {
     'crit_path_test':           ('.venv', None, [], ''),
     'perf_summary_test':        ('.venv', None, [], ''),
     'perf_bench_test':          ('.venv', None, [], ''),
+    'fase4_visual_check':       ('.venv', None, [], 'source guards for the phase 4 visual items'),
     'pack_shader_cache_test':   ('.venv', None, [], ''),
     'spin_waits_test':          ('.venv', None, [], ''),
     'prof_report_test':         ('.venv', None, [], ''),

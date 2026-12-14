@@ -512,9 +512,66 @@ void xegtao_atrous() {
 
 #endif
 #if defined(XE_GTAO) || defined(SSDO)
-// The denoised AO buffer onto the scene colour, the last dispatch of the XeGTAO chain (and of SSDO's):
-// the main pass already darkened the scene by the contact shadows alone, so this multiplies in the
-// occlusion at the AO strength.
+// The enclosure cube's upward face does not vary across the workgroup, so its sixteen coverage taps are read
+// once and shared instead of every pixel fetching the same texels. Computed before any invocation can return,
+// under a push-constant condition every invocation takes together. The XeGTAO composite below needs it too,
+// now that the contact march rides that dispatch (see xegtao_composite); SSDO's main pass reads it as before.
+shared float enclosure_covered;
+shared float enclosure_centre;
+void enclosure_read() {
+    if (pc.depth.y > 0.5) {
+        if (gl_LocalInvocationIndex == 0u) {
+            float covered = 0.0;
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 4; j++) covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+            enclosure_covered = covered / 16.0;
+            enclosure_centre = texelFetch(up_face, ivec2(8, 8), 0).x;
+        }
+        barrier();
+    }
+}
+
+#ifdef XE_GTAO
+// The denoised AO buffer onto the scene colour, the last dispatch of the XeGTAO chain, and the contact
+// shadows with it: the march used to run in the main pass, which then loaded and stored the scene colour
+// only to multiply the contact factor in, and this dispatch loaded and stored it again for the occlusion.
+// One dispatch now does both darkenings in a single scene load/store, sharing the depth and the normal it
+// derives, and vk_contact.c can time this dispatch as the contact row of fx_times (the AO row keeps the
+// prefilter, the horizons and the a-trous stages). The buffer's occlusion already carries the ambient
+// share (the main pass baked it in, where the normal and the sun visibility are); strength, curve, fade,
+// hour, floor and bounce apply here, once, multiplied by the contact factor exactly as the two separate
+// stores multiplied before (one rounding in the scene format instead of two).
+void xegtao_composite() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    float ao = texelFetch(ao_in, px, 0).x;
+    float d = texelFetch(lin_depth, px, 0).x;
+    if (!(d > 0.0 && d < 0.999) || metres(d) > AO_FAR) return;   // the sky and past the AO domain keep neither
+    float z = metres(d);
+    float v = ao > 0.001 ? ao_visibility(ao, z) : 1.0;
+    float k = 1.0;
+    // The contact march, as the main pass ran it: sunlit pixels only, fading out by 80 m, held off where
+    // rock covers the enclosure cube's upward face, and never in the debug views (the host keeps those
+    // in place, without the buffer, so this dispatch does not run there).
+    if (pc.proj.w > 0.0 && pc.opt.x <= 0.5 && z < 80.0) {
+        vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
+        float vis = pc.opt.y > 0.5 ? textureLod(sun_vis, uv, 0.0).a : 0.0;
+        if (pc.depth.y > 0.5) vis *= 1.0 - smoothstep(0.25, 0.5, enclosure_covered);
+        if (vis > 0.0) {
+            vec3 p = view_pos(uv, z);
+            k = contact_factor(px, p, normal_at(px, p), vis);
+            if (k < 0.0) k = 1.0;   // turned away from the sun: no direct light to take away
+        }
+    }
+    if (k >= 0.999 && v >= 0.999) return;
+    vec4 c = imageLoad(scene, px);
+    imageStore(scene, px, vec4(c.rgb * k * ao_bounce(c.rgb, v), c.a));
+}
+#endif
+
+#ifdef SSDO
+// The denoised SSDO buffer onto the scene colour, the last dispatch of SSDO's chain: the main pass already
+// darkened the scene by the contact shadows alone, so this multiplies in the occlusion at the AO strength.
 void ao_composite() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
@@ -530,7 +587,6 @@ void ao_composite() {
     imageStore(scene, px, vec4(c.rgb * ao_bounce(c.rgb, v), c.a));
 }
 
-#ifdef SSDO
 // PPFX SSDO (screen-space directional occlusion by Pascal Matthaeus, Euda) at the BotW Awakened 0.9
 // preset's values, adapted to the game's linear depth and scene colour: 18 samples over a 48-pixel range
 // at 1080p (scaled by the picture height and the AO radius setting), angle threshold 0.11, amount 0.82,
@@ -674,11 +730,24 @@ float ambient_factor(ivec2 px, vec3 p, vec3 normal) {
 }
 #endif
 
-// The enclosure cube's upward face does not vary across the workgroup, so its sixteen coverage taps are read
-// once and shared instead of every pixel fetching the same texels. Computed before any invocation can return,
-// under a push-constant condition every invocation takes together.
+#if !defined(XE_GTAO) && !defined(SSDO)
+// The enclosure cube's upward face, shared per workgroup (the XeGTAO and SSDO variants declare these with
+// their composites above, which need them too).
 shared float enclosure_covered;
 shared float enclosure_centre;
+void enclosure_read() {
+    if (pc.depth.y > 0.5) {
+        if (gl_LocalInvocationIndex == 0u) {
+            float covered = 0.0;
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 4; j++) covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
+            enclosure_covered = covered / 16.0;
+            enclosure_centre = texelFetch(up_face, ivec2(8, 8), 0).x;
+        }
+        barrier();
+    }
+}
+#endif
 
 void main() {
 #ifdef SSDO
@@ -705,21 +774,13 @@ void main() {
         return;
     }
     if (pc.mip.x > 6.5) {
-        ao_composite();
+        enclosure_read();   // the contact march rides the composite: it needs the enclosure cover too
+        xegtao_composite();
         return;
     }
     bool xe_buffer = pc.mip.x > 4.5;   // the main pass writes its occlusion to the AO buffer instead of the scene
 #endif
-    if (pc.depth.y > 0.5) {
-        if (gl_LocalInvocationIndex == 0u) {
-            float covered = 0.0;
-            for (int i = 0; i < 4; i++)
-                for (int j = 0; j < 4; j++) covered += 1.0 - clamp(texelFetch(up_face, ivec2(i * 4 + 1, j * 4 + 1), 0).x, 0.0, 1.0);
-            enclosure_covered = covered / 16.0;
-            enclosure_centre = texelFetch(up_face, ivec2(8, 8), 0).x;
-        }
-        barrier();
-    }
+    enclosure_read();
 #ifdef XE_GTAO
     // All invocations must fill the shared tile, including those beyond the edge of a partial workgroup.
     bool xe_active = pc.opt.z > 0.0 && pc.opt.x <= 0.5;
@@ -792,7 +853,14 @@ void main() {
 #else
     vec3 normal = normal_at(px, p);
 #endif
+    // In buffer mode the contact march rides the composite dispatch instead (xegtao_composite), so the
+    // main pass neither marches nor touches the scene colour; in place (ultra, HBAO+, contact alone,
+    // debug) it runs here as before, sharing this dispatch's depth and normal with the AO.
+#ifdef XE_GTAO
+    float k = xe_buffer ? 1.0 : pc.proj.w > 0.0 ? contact_factor(px, p, normal, vis) : 1.0;
+#else
     float k = pc.proj.w > 0.0 ? contact_factor(px, p, normal, vis) : 1.0;
+#endif
     if (pc.opt.x > 0.5) {
         if (k >= 0.0) imageStore(scene, px, vec4(k, k, k, 1.0));
         return;
@@ -803,8 +871,9 @@ void main() {
     if (xe_buffer) {
         // The occlusion goes to the buffer for the a-trous stages and the composite, with the ambient share
         // baked in here where the normal and the visibility are (the denoise then softens the share across a
-        // shadow edge as it softens the occlusion, and its depth guide stops both at silhouettes); the scene
-        // takes only the contact factor here, so the two darkenings still multiply exactly once each.
+        // shadow edge as it softens the occlusion, and its depth guide stops both at silhouettes); the
+        // composite applies the contact factor with the occlusion, so the two darkenings still multiply
+        // exactly once each, in one scene load/store.
         imageStore(ao_out, px, vec4(xe * ambient_share(normal, vis)));
     } else {
         ao_occ = xe * ambient_share(normal, vis);
