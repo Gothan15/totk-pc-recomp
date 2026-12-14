@@ -451,9 +451,11 @@
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated
 # shaders (translator patches 0010 and 0017), so the shader cache is rebuilt once after an update. Read at start.
 # pcss = 0
-# Darker nights: off, light (0.7x) or strong (0.45x) brightness in the open world's night palettes: their light,
-# fog and cloud colours and intensities, as palette mods write them. Scripted palettes (cutscenes and events) keep
-# their authored look. Read at start.
+# Darker nights: off, light or strong. The shipped surface climates name no palette time table, so the authored
+# night palettes never rule there; like palette mods (Hyrule Rebeautified), this gives those climates their
+# region's time table and then darkens and neutralises the night palettes (light 0.7x, strong 0.45x, desaturated
+# with blue cut further, so the night is dark rather than blue). The day, too, takes the authored palettes.
+# Scripted palettes (cutscenes and events) keep their authored look. Read at start.
 # dark_nights = off
 
 # The temporal upscaler for the 3D scene: off (the game's own scaling and FXAA), dlss (NVIDIA DLSS, on NVIDIA RTX GPUs

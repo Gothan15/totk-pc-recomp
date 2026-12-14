@@ -1081,8 +1081,15 @@ static void camera_overlay(void) {
 }
 
 #define ENVPAL "Pack/EnvPalette.pack.zs"
-// The open world's night palettes with TOTK_DARK_NIGHTS (dark_nights.c): the base is the pack as served by
-// then (a mod's palette stays), else the RomFS original; the dictionary is the RomFS's own.
+#define BOOTUP "Pack/Bootup.Nin_NX_NVN.pack.zs"
+// Darker nights with TOTK_DARK_NIGHTS (dark_nights.c), in two halves: the Bootup pack with the surface and
+// sky climates that name no time table given one (without it the authored night palettes never rule on the
+// surface and darkening them does nothing), and the EnvPalette pack with those palettes darkened and
+// neutralised. The base of each is the pack as served by then (a mod's packs stay the base, and a climate a
+// mod already assigned keeps its table), else the RomFS original; the dictionary is the RomFS's own. This
+// runs before restbl_overlay: the rebuilt Bootup archive and its grown climate members need their resource
+// size entries raised there, which a generated overlay only gets as a mod's file or at the manifest's
+// priority, so the served Bootup is raised to that priority when no mod serves it.
 static void dark_nights_overlay(void) {
     static const char keeps[] = "the nights keep the game's brightness";
     const char *value = cfg_get("TOTK_DARK_NIGHTS");
@@ -1097,10 +1104,17 @@ static void dark_nights_overlay(void) {
     void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
     if (!dic) return;
     Overlay *base;
-    size_t n;
-    void *in = read_served(ENVPAL, &base, &n, keeps), *out = NULL;
-    size_t out_n = 0;
-    int ok = in && dark_nights_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
+    size_t n, out_n = 0;
+    void *in = read_served(BOOTUP, &base, &n, keeps), *out = NULL;
+    int ok = in && dark_nights_bootup_build(BOOTUP, in, n, dic, dn, &out, &out_n);
+    free(in);
+    if (ok && serve_generated(BOOTUP, base, out, out_n, "dark nights", "climate time tables", keeps))
+        for (size_t k = 0; k < noverlay; k++)
+            if (!strcmp(overlays[k].name, BOOTUP) && overlays[k].prio < 1) overlays[k].prio = 1;
+    in = read_served(ENVPAL, &base, &n, keeps);
+    out = NULL;
+    out_n = 0;
+    ok = in && dark_nights_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
     free(in);
     if (ok) serve_generated(ENVPAL, base, out, out_n, "dark nights", "darker night palettes", keeps);
     free(dic);
@@ -1379,11 +1393,11 @@ static void overlay_init(void) {
     overlay_contest();
     mods_overlay_log();
     layout_overlay(port_layout, out[0], out[1], wide);
+    dark_nights_overlay();   // before the size table: its rebuilt Bootup pack needs its entries raised there
     restbl_overlay();
     lw_count_end(LW_FILES);
     int actor_grown = heapdef_overlay();
     camera_overlay();
-    dark_nights_overlay();
     draw_distance_overlay(actor_grown);
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
