@@ -9,23 +9,27 @@
 // followed; the history is instead clamped to the current picture's 3x3 neighbourhood, which keeps
 // a moved edge from dragging a ghost behind it at the cost of the temporal smoothing there.
 // params.z is the history weight (0.5 with a usable history, 0 without one: the first frame, a size
-// change, a gap), and then this pass is a plain copy of the SMAA result.
+// change, a gap), and then this pass is a plain copy of the SMAA result. extra.x asks for this frame's
+// untinted SMAA result to be written to histOut in the same dispatch (T2x's next history, ping-ponged
+// against histTex by vk_smaa.c so no invocation reads a texel another is overwriting): that replaces
+// the separate full-screen copy of the blend output into the history image this pass used to need.
 // params.w turns on the debug split view (TOTK_AA_DEBUG): the left half shows the scene as it was
 // before anti-aliasing (origTex; in T2x that half still carries the jitter), the right half the
 // resolved picture, with the pixels anti-aliasing changed tinted magenta in proportion to the change
 // and a white divider column between the halves. The history vk_smaa.c keeps is the untinted SMAA
 // result, so turning the split view off needs no new history.
 #version 450
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 0) uniform sampler2D origTex;
 layout(set = 0, binding = 1) uniform sampler2D curTex;
 layout(set = 0, binding = 2) uniform sampler2D histTex;
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D colorOut;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D histOut;
 
 // rt_metrics: (1 / width, 1 / height, width, height), as the SMAA passes take it; params:
 // (history offset x, history offset y, history weight, debug split on).
-layout(push_constant) uniform ResolvePush { vec4 rt_metrics; vec4 params; };
+layout(push_constant) uniform ResolvePush { vec4 rt_metrics; vec4 params; vec4 extra; };   // extra.x: write histOut
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -66,4 +70,5 @@ void main() {
         if (px.x == size.x / 2) out_color = vec4(1.0);   // the divider column
     }
     imageStore(colorOut, px, out_color);
+    if (extra.x > 0.0) imageStore(histOut, px, cur);   // the untinted result, for the next frame's resolve
 }

@@ -7,7 +7,8 @@
 // is the colour intermediate and each tap is reduced to Clarity's luma first (blurring the colour and taking the
 // luma afterwards is the same sum); otherwise the input is already luma in .r. Tap distances are in full-size
 // pixels times Clarity's offset of 2, as in the original: step is that distance for an offset of 1, in UV.
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(constant_id = 0) const int LUMA_IN = 0;   // pc.luma_in, specialised per pipeline (vk_color.c)
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, r16f) uniform writeonly image2D dst;
 layout(push_constant) uniform P {
@@ -18,7 +19,7 @@ layout(push_constant) uniform P {
 
 float tap(vec2 uv) {
     vec4 c = texture(src, uv);
-    return pc.luma_in == 1 ? dot(c.rgb, vec3(0.32786885, 0.655737705, 0.0163934436)) : c.r;
+    return LUMA_IN == 1 ? dot(c.rgb, vec3(0.32786885, 0.655737705, 0.0163934436)) : c.r;
 }
 
 void main() {
