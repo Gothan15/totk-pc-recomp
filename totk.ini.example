@@ -439,6 +439,9 @@
 # mode, which takes effect after a restart.
 # ao_mode = ssao
 # ao_quality = high
+# Adaptive XeGTAO quality (0 = off, the default): while frame times stay long the preset steps down from
+# ao_quality (never above it, never below low) and steps back up with headroom, pausing between steps.
+# ao_adaptive = 0
 # ao_strength = 100
 # ao_radius = 100
 # A steady depth buffer for ReShade (Windows, a ReShade with full add-on support): 1 makes the game hand ReShade its

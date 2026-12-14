@@ -45,6 +45,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "input.h"   // menu_title_open: the title keeps the game's FXAA (vk_dlaa.c vk_dlaa_skip_draw)
 #include "platform/platform.h"
 #include "nvn_api.h"   // gfx_counters.frames, the age of the history
 #include "smaa_blend_spv.h"
@@ -59,7 +60,7 @@
 #include "vk_smaa.h"
 
 enum { PASS_EDGES, PASS_WEIGHTS, PASS_BLEND, PASS_RESOLVE, PASS_N };
-enum { IMG_EDGES, IMG_WEIGHTS, IMG_BLEND, IMG_HISTORY, IMG_RESOLVED, IMG_N };
+enum { IMG_EDGES, IMG_WEIGHTS, IMG_BLEND, IMG_HISTORY, IMG_HISTORY2, IMG_RESOLVED, IMG_N };
 enum { OLD_MAX = 8 };
 static struct {
     PlatMutex lk;
@@ -88,6 +89,7 @@ static struct {
     // result, drawn with jitter (hist_jx, hist_jy) into hist_image, hist_frame frames ago by
     // gfx_counters. Anything else -- a size or target change, a gap, SMAA 1x in between -- clears it.
     int hist_valid;
+    int hist_idx;                        // which of IMG_HISTORY/IMG_HISTORY2 holds it; the resolve ping-pongs
     float hist_jx, hist_jy;
     VkImage hist_image;
     uint64_t hist_frame;
@@ -125,7 +127,7 @@ int vk_smaa_fits(const VkExecTarget *t) {
 }
 
 static VkDescriptorSetLayout make_dsl(VkCtx *c, const VkDescriptorType *types, uint32_t n) {
-    VkDescriptorSetLayoutBinding b[4];   // the widest pass (weights, resolve) takes four
+    VkDescriptorSetLayoutBinding b[5];   // the widest pass (resolve) takes five
     for (uint32_t i = 0; i < n; i++)
         b[i] = (VkDescriptorSetLayoutBinding){.binding = i, .descriptorType = types[i], .descriptorCount = 1,
                                               .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT};
@@ -195,11 +197,11 @@ static int init(VkCtx *c) {
     static const VkDescriptorType resolve_t[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+                                                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
     if (!make_pass(c, PASS_EDGES, edges_t, 2, smaa_edges_spv, sizeof smaa_edges_spv, 16) ||
         !make_pass(c, PASS_WEIGHTS, weights_t, 4, smaa_weights_spv, sizeof smaa_weights_spv, 16) ||
         !make_pass(c, PASS_BLEND, blend_t, 3, smaa_blend_spv, sizeof smaa_blend_spv, 16) ||
-        !make_pass(c, PASS_RESOLVE, resolve_t, 4, smaa_resolve_spv, sizeof smaa_resolve_spv, 32))
+        !make_pass(c, PASS_RESOLVE, resolve_t, 5, smaa_resolve_spv, sizeof smaa_resolve_spv, 48))
         return 0;
     if (!make_image(c, VK_FORMAT_R8G8_UNORM, SMAA_AREA_TEX_W, SMAA_AREA_TEX_H,
                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &S.area_img, &S.area_alloc,
@@ -299,12 +301,11 @@ static int ensure_size(VkCtx *c, uint32_t w, uint32_t h) {
     }
     static const VkFormat formats[IMG_N] = {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
                                             VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
-                                            VK_FORMAT_R16G16B16A16_SFLOAT};
+                                            VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT};
     S.hist_valid = 0;   // a new size: the history is another picture's
     for (int i = 0; i < IMG_N; i++) {
         VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
         if (i == IMG_BLEND || i == IMG_RESOLVED) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        if (i == IMG_HISTORY) usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         if (!make_image(c, formats[i], w, h, usage, &S.img[i], &S.alloc[i], &S.view[i])) {
             S.img[0] = VK_NULL_HANDLE;
             return 0;
@@ -428,7 +429,10 @@ static void record(VkExec *ex, const VkExecTarget *t) {
                                   .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                   .pImageInfo = &ii[2]};
     dispatch(cb, PASS_BLEND, w, 3, pc, 16, gw, gh);
-    if (mode != 3 && !debug) {   // SMAA 1x alone: the blend output goes straight back over the scene
+    if ((mode != 3 || t2x_state < 0) && !debug) {
+        // SMAA 1x alone, or T2x stood down (an upscaler or frame generation owns the picture): the blend
+        // output goes straight back over the scene and no resolve runs -- running it with no temporal
+        // half to resolve was a second full-screen AA pass over the SMAA result for nothing.
         S.hist_valid = 0;
         copy_to_scene(cb, t, IMG_BLEND);
         vk_fx_times_end(cb, fx);
@@ -442,47 +446,37 @@ static void record(VkExec *ex, const VkExecTarget *t) {
     uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     int hist_ok = mode == 3 && S.hist_valid && S.hist_image == t->image && frame - S.hist_frame <= 3 &&
                   (t2x_state == 1 || S.hist_jx != 0.0f || S.hist_jy != 0.0f);
-    float rpc[8] = {pc[0], pc[1], pc[2], pc[3],
-                    hist_ok ? S.hist_jx - jx : 0.0f,   // the history sample offset, pixels (the shader)
-                    hist_ok ? S.hist_jy - jy : 0.0f, hist_ok ? 0.5f : 0.0f, debug ? 1.0f : 0.0f};
+    float rpc[12] = {pc[0], pc[1], pc[2], pc[3],
+                     hist_ok ? S.hist_jx - jx : 0.0f,   // the history sample offset, pixels (the shader)
+                     hist_ok ? S.hist_jy - jy : 0.0f, hist_ok ? 0.5f : 0.0f, debug ? 1.0f : 0.0f,
+                     mode == 3 ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};   // extra.x: keep this result as history
     image_barrier(cb, S.img[IMG_BLEND], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                   VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
     vk_fx_times_end(cb, fx);   // the smaa row ends with the three passes; the resolve is the aa row
     VkFxTime fx_aa = vk_fx_times_begin(cb, VK_FX_AA);
-    ii[0] = (VkDescriptorImageInfo){S.linear, scene, VK_IMAGE_LAYOUT_GENERAL};
-    ii[1] = (VkDescriptorImageInfo){S.linear, S.view[IMG_BLEND], VK_IMAGE_LAYOUT_GENERAL};
-    ii[2] = (VkDescriptorImageInfo){S.linear, S.view[IMG_HISTORY], VK_IMAGE_LAYOUT_GENERAL};
-    ii[3] = (VkDescriptorImageInfo){VK_NULL_HANDLE, S.view[IMG_RESOLVED], VK_IMAGE_LAYOUT_GENERAL};
-    for (int i = 0; i < 3; i++)
-        w[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = (uint32_t)i,
-                                      .descriptorCount = 1,
-                                      .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[i]};
-    w[3] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3,
-                                  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                  .pImageInfo = &ii[3]};
-    dispatch(cb, PASS_RESOLVE, w, 4, rpc, 32, gw, gh);
+    // The history ping-pongs: this resolve reads the image the last one wrote and writes this frame's
+    // untinted result into the other (smaa_resolve.comp histOut), in the same dispatch -- no separate
+    // copy of the blend output, and no invocation can read a history texel another is overwriting.
+    int hist_read = IMG_HISTORY + S.hist_idx, hist_write = IMG_HISTORY + (S.hist_idx ^ 1);
+    VkDescriptorImageInfo rii[5];
+    VkWriteDescriptorSet rw[5];
+    rii[0] = (VkDescriptorImageInfo){S.linear, scene, VK_IMAGE_LAYOUT_GENERAL};
+    rii[1] = (VkDescriptorImageInfo){S.linear, S.view[IMG_BLEND], VK_IMAGE_LAYOUT_GENERAL};
+    rii[2] = (VkDescriptorImageInfo){S.linear, S.view[hist_read], VK_IMAGE_LAYOUT_GENERAL};
+    rii[3] = (VkDescriptorImageInfo){VK_NULL_HANDLE, S.view[IMG_RESOLVED], VK_IMAGE_LAYOUT_GENERAL};
+    rii[4] = (VkDescriptorImageInfo){VK_NULL_HANDLE, S.view[hist_write], VK_IMAGE_LAYOUT_GENERAL};
+    for (int i = 0; i < 5; i++)
+        rw[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = (uint32_t)i,
+                                       .descriptorCount = 1,
+                                       .descriptorType = i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                                               : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                       .pImageInfo = &rii[i]};
+    dispatch(cb, PASS_RESOLVE, rw, 5, rpc, 48, (t->width + 15) / 16, gh);
     copy_to_scene(cb, t, IMG_RESOLVED);
     if (mode == 3) {
-        // This frame's untinted SMAA result becomes the history the next frame resolves against.
-        image_barrier(cb, S.img[IMG_BLEND], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                      VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        image_barrier(cb, S.img[IMG_HISTORY], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                      VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-        VkImageCopy cp = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                          .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                          .extent = {t->width, t->height, 1}};
-        vkCmdCopyImage(cb, S.img[IMG_BLEND], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, S.img[IMG_HISTORY],
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
-        image_barrier(cb, S.img[IMG_HISTORY], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
-                      VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        image_barrier(cb, S.img[IMG_BLEND], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
-                      VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
-                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        S.hist_idx ^= 1;
         S.hist_valid = 1, S.hist_jx = jx, S.hist_jy = jy, S.hist_image = t->image, S.hist_frame = frame;
         vk_dlaa_t2x_resolved();   // the jitter may move on to the opposite subsample (vk_dlaa.c)
     } else
@@ -502,8 +496,10 @@ void vk_smaa_run(VkExec *ex, const VkExecTarget *scene) {
 int vk_smaa_plan(const VkExec *ex, VkExecJob *j) {
     const VkExecTarget *lit;
     int up, fsr;
-    if (vk_smaa_mode() < 2 || !vk_smaa_ready() || !vk_dlaa_scene_ended(&lit, &up, &fsr) || up || fsr ||
-        !vk_smaa_fits(lit)) {
+    // The title keeps the game's own FXAA (vk_dlaa.c vk_dlaa_skip_draw forces the mode there): planning
+    // SMAA over it as well ran both anti-aliasings over the title picture in a chunked replay.
+    if (vk_smaa_mode() < 2 || menu_title_open() || !vk_smaa_ready() ||
+        !vk_dlaa_scene_ended(&lit, &up, &fsr) || up || fsr || !vk_smaa_fits(lit)) {
         S.seen = 0, S.pending = 0;
         return 0;
     }

@@ -1029,6 +1029,7 @@ static void tab_screen(float scale) {
     if (!strcmp(cfg_value("TOTK_AO_MODE"), "xegtao")) {
         static const UiTextId quality[] = {UI_MENU_AO_LOW, UI_MENU_AO_MEDIUM, UI_MENU_AO_HIGH, UI_MENU_AO_ULTRA};
         opt_choice("TOTK_AO_QUALITY", UI_MENU_AO_QUALITY, quality, 4, UI_MENU_AO_QUALITY_DESC);
+        opt_toggle("TOTK_AO_ADAPTIVE", UI_MENU_AO_ADAPTIVE, UI_MENU_AO_ADAPTIVE_DESC);
     }
     opt_slider("TOTK_AO_STRENGTH", UI_MENU_AO_STRENGTH, 0, 300, UI_MENU_AO_STRENGTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_AO_RADIUS", UI_MENU_AO_RADIUS, 25, 300, UI_MENU_AO_RADIUS_DESC, 5, "%.0f %%");
