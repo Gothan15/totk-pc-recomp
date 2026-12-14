@@ -1205,8 +1205,8 @@ def main(argv=None):
         if rc is not None:
             return rc
     fix_tcl_paths()
-    ui_saved_ui = recent.read_text_option('ui_lang')
-    lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
+    saved_ui = recent.read_text_option('ui_lang')
+    ui_lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
     self_update = args.self_update.resolve() if args.self_update else None
     if args.wait_pid and not game_exited(args.wait_pid):
         cat = Catalog(ui_lang)

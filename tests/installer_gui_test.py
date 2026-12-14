@@ -866,6 +866,22 @@ class MainTest(unittest.TestCase):
                 and isinstance(n.func, ast.Name) and n.func.id == 'App']
         self.assertEqual(len(apps), 1)
 
+    @unittest.skipIf(gui is None, 'no tkinter')
+    def test_main_passes_saved_ui_language_to_app(self):
+        # #136 renamed the second ui_lang assignment in main() to lang, so it died with
+        # NameError before App() and totk-setup.exe never opened; --selftest returns earlier.
+        layout = object()
+        root = unittest.mock.Mock()
+        with unittest.mock.patch.object(gui.layouts, 'find', return_value=layout), \
+             unittest.mock.patch.object(gui.recent, 'read_text_option', return_value='es'), \
+             unittest.mock.patch.object(gui.selfupdate, 'check_and_update', return_value=None), \
+             unittest.mock.patch.object(gui, 'fix_tcl_paths'), \
+             unittest.mock.patch.object(gui.tk, 'Tk', return_value=root), \
+             unittest.mock.patch.object(gui, 'App') as app:
+            self.assertEqual(gui.main([]), 0)
+        app.assert_called_once_with(root, 'es', layout, rebuild=None, self_update=None)
+        root.mainloop.assert_called_once_with()
+
 
 class SmokeTest(unittest.TestCase):
     def test_every_screen_in_both_languages(self):
