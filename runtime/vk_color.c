@@ -4,9 +4,10 @@
 // unchanged), read when the settings change; the menu's colour profiles only write these four. At the default values
 // nothing is recorded and the present is what it was. Design and preset values: STS78721's colour profiles (issue #136).
 //
-// Fork addition: the naturalfrio profile (COLOR_PRESET = naturalfrio) records the pass even at the default four
-// values and runs the Natural Frio chain of
-// shaders/color_grade.comp, whose Clarity needs a blurred luma of the picture after its Deband and Technicolor2.
+// Fork addition: the naturalfrio and natural profiles (COLOR_PRESET = naturalfrio | natural) record the pass even
+// at the default four values and run the colour chain of shaders/color_grade.comp (the same effects; naturalfrio
+// pushed blue, natural neutral), whose Clarity needs a blurred luma of the picture after its Deband and
+// Technicolor2.
 // That mode records in stages: the grade shader's stage 1 into an intermediate image, four separable blur passes
 // (shaders/color_blur.comp) at half, half, quarter and quarter size into r16f images, and the grade shader's
 // stage 2 from the intermediate and the blurred luma into the output. The other modes keep the single dispatch.
@@ -64,7 +65,7 @@ static struct {
     VkPipeline pipe;
     VkSampler sampler;
     VkSampler sampler_lin;         // the blur cascade samples with this one
-    VkDescriptorSetLayout bdsl;    // the blur cascade (the naturalfrio chain)
+    VkDescriptorSetLayout bdsl;    // the blur cascade (the grade chain)
     VkPipelineLayout blayout;
     VkPipeline bpipe;
     VkDescriptorSetLayout hdsl;    // the auto exposure histogram (shaders/color_hist.comp)
@@ -85,7 +86,7 @@ static struct {
     VmaAllocation alloc;
     VkImageView view;
     uint32_t w, h;
-    CImg mid, ba, bb, bc, bd;      // naturalfrio: the intermediate and the blurred luma at half, half, quarter, quarter
+    CImg mid, ba, bb, bc, bd;      // grade modes: the intermediate and the blurred luma at half, half, quarter, quarter
     int luma_valid;                // bd holds a finished blurred luma a generated present may reuse
     int luma_crop[4];              // the crop rectangle that luma was computed for
     unsigned luma_seen;            // cfg_version when it was computed (a settings change retires it)
@@ -95,7 +96,7 @@ static struct {
     int auto_exp;                  // histogram auto exposure on
     float auto_speed;              // adaptation rate, 1..100 from the setting
     float auto_comp;               // compensation in stops
-    int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 0 the plain adjustments
+    int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 2 natural, 0 the plain adjustments
     int plain;                     // the grade, the four values or auto exposure ask for the pass (not sharpening)
     float sharpen;                 // depth-aware sharpening amount 0..0.85 (TOTK_SHARPEN_DEPTH), present-read
     int sharpen_wanted;            // its intensity above 0 as of the last present (vk_color_frame): the planner's gate
@@ -265,7 +266,7 @@ static int adjusting(void) {
         C.adj[2] = (float)cfg_double("TOTK_COLOR_SATURATION") / 100.0f;
         C.adj[3] = (float)cfg_double("TOTK_COLOR_GAMMA");
         const char *p = cfg_value("TOTK_COLOR_PRESET");
-        C.grade = !strcmp(p, "naturalfrio") ? 1 : 0;
+        C.grade = !strcmp(p, "naturalfrio") ? 1 : !strcmp(p, "natural") ? 2 : 0;
         int was_auto = C.auto_exp;
         C.auto_exp = cfg_bool("TOTK_COLOR_AUTO_EXPOSURE");
         C.auto_speed = (float)cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED");
@@ -395,13 +396,18 @@ fail:
     return 0;
 }
 
-// Read a finished histogram and step the correction: log-average luma against a 0.30 target, the correction
-// clamped to a stop and a half either way, approached at the menu's speed (full swing in about 4 s at 1,
-// 0.2 s at 100). Bins below a black floor (centre under 2^-6) do not vote: a log average over every pixel
-// is dragged to the floor by shadows, letterbox-black and the night sky, so with the old one-stop clamp the
-// correction sat pinned at its bright end in scene after scene (night, cave and sunset alike) and never
-// visibly reacted to the scene. Diagnostics are bounded: one log line every 5 s with the numbers behind the
-// correction, and one when no usable histogram has arrived for 5 s, so a log says whether it acts.
+// Read a finished histogram and step the correction. The correction is deliberately partial: it closes only
+// 55 % of the distance from the log-average luma to a 0.38 target, ignores the first 0.12 stops of error
+// (deadband, so an ordinary scene is left alone), and clamps asymmetrically to -0.35..+1.0 stops. The old
+// form closed the whole distance to a 0.30 target with a symmetric stop-and-a-half clamp, so a bright field
+// (geometric-mean luma around 0.45-0.60 once the sky votes) was pulled down 0.6-1.0 stops and the picture
+// read far too dark; darkening is now capped at about a third of a stop while lifting a cave keeps a full
+// stop. With a grade profile the histogram still reads the game's picture but the correction lands after
+// the chain, which darkens shadows and mids a little, so the target rises 0.12 stops to compensate.
+// Approached at the menu's speed (full swing in about 4 s at 1, 0.2 s at 100). Bins below a black floor
+// (centre under 2^-6) do not vote: a log average over every pixel is dragged to the floor by shadows,
+// letterbox-black and the night sky. Diagnostics are bounded: one log line every 5 s with the numbers
+// behind the correction, and one when no usable histogram has arrived for 5 s, so a log says whether it acts.
 static void auto_adapt(unsigned slot) {
     if (!C.hist_pending[slot] || !C.hist_ptr[slot]) return;
     C.hist_pending[slot] = 0;
@@ -421,10 +427,11 @@ static void auto_adapt(unsigned slot) {
         return;
     }
     double avg = sum / count;                              // log2 of the geometric mean luma
-    double target = log2(0.30) + C.auto_comp;              // compensation in stops shifts the target
-    double want = target - avg;
-    if (want > 1.5) want = 1.5;
-    if (want < -1.5) want = -1.5;
+    double target = log2(0.38) + C.auto_comp + (C.grade ? 0.12 : 0.0);
+    double err = target - avg;                             // stops to the target, before the partial close
+    double want = fabs(err) <= 0.12 ? 0.0 : 0.55 * err;    // deadband, then close only part of the way
+    if (want > 1.0) want = 1.0;
+    if (want < -0.35) want = -0.35;
     double dt = C.auto_seen_ns ? (double)(now - C.auto_seen_ns) / 1e9 : 0.0;
     C.auto_seen_ns = now;
     if (dt <= 0.0 || dt > 1.0) dt = 1.0 / 60.0;
@@ -603,9 +610,9 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     }
     uint32_t w = (uint32_t)crop[2], h = (uint32_t)crop[3];
     // a generated present with a finished luma from the previous real frame at this crop skips the cascade
-    int reuse_luma = C.grade == 1 && generated && C.luma_valid && C.luma_seen == C.seen &&
+    int reuse_luma = C.grade != 0 && generated && C.luma_valid && C.luma_seen == C.seen &&
                      !memcmp(C.luma_crop, crop, sizeof C.luma_crop);
-    if (C.grade == 1) {
+    if (C.grade != 0) {
         uint32_t hw = w / 2 ? w / 2 : 1, hh = h / 2 ? h / 2 : 1, qw = w / 4 ? w / 4 : 1, qh = h / 4 ? h / 4 : 1;
         if (!ensure_cimg(c, &C.mid, w, h, VK_FORMAT_R16G16B16A16_SFLOAT) ||
             (!reuse_luma && (!ensure_cimg(c, &C.ba, hw, hh, VK_FORMAT_R16_SFLOAT) ||
@@ -623,7 +630,7 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
         barrier(cb, depth_img, VK_IMAGE_LAYOUT_GENERAL, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (do_hist) record_hist(cb, slot, C.src_view[slot], crop);
-    if (C.grade != 1) {
+    if (C.grade == 0) {
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler,
                      depth_view ? depth_view : C.src_view[slot], depth_view ? C.sharpen : 0.0f, depth_znear,
