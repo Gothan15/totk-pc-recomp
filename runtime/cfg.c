@@ -1752,9 +1752,11 @@ static void load_ini(void) {
 void cfg_init(void) {
     load_ini();
     if (cfg_bool("TOTK_DEBUG_ALL"))
-        rt_log("cfg: debug_all = 1: every performance diagnostic on (trace perf,gfx,sched,present, flight, "
+        rt_log("cfg: WARNING debug_all = 1: every performance diagnostic on (trace perf,gfx,sched,present, flight, "
                "pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace, addr_report); a key set "
-               "in the environment still wins");
+               "in the environment still wins. This costs frame time and fills the log: it is for one diagnostic "
+               "session, not for normal play or for measuring how fast the game runs. Set debug_all = 0 in "
+               "totk.ini [diagnostics] (Advanced tab) and restart for a normal session");
     if (!profile_of()) screen_default();
     if (profile_of())
         rt_log("cfg: device profile Steam Deck: defaults for the keys totk.ini does not set (TOTK_DEVICE_PROFILE=desktop "
