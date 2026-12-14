@@ -964,6 +964,9 @@ static void tab_screen(float scale) {
     static const UiTextId fg_drawn[] = {UI_MENU_FG_DRAWN_JOB, UI_MENU_FG_DRAWN_ISSUED};
     opt_choice("TOTK_FG_DRAWN", UI_MENU_FG_DRAWN, fg_drawn, 2, UI_MENU_FG_DRAWN_DESC);
     opt_toggle("TOTK_FG_OBJECTS", UI_MENU_FG_OBJECTS, UI_MENU_FG_OBJECTS_DESC);
+    static const UiTextId fg_pacing[] = {UI_MENU_FG_PACING_SYMMETRIC, UI_MENU_FG_PACING_LEGACY};
+    opt_choice("TOTK_FG_PACING", UI_MENU_FG_PACING, fg_pacing, 2, UI_MENU_FG_PACING_DESC);
+    opt_slider("TOTK_FG_MIN_DRAWN", UI_MENU_FG_MIN_DRAWN, 0, 60, UI_MENU_FG_MIN_DRAWN_DESC, 5, "%.0f fps");
     opt_group(UI_MENU_GRAPHICS);
     row_output_res();
     row_hud_width();

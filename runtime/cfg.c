@@ -161,7 +161,9 @@ static const char *const known[] = {
     "FG_DEBUG",
     "FG_DRAWN",
     "FG_DT",
+    "FG_MIN_DRAWN",
     "FG_OBJECTS",
+    "FG_PACING",
     "FG_SHOT",
     "FG_SHOT_DIR",
     "FG_TEST",
@@ -230,6 +232,7 @@ static const char *const known[] = {
     "HDR_UI_NITS",
     "HEAP_LAZY",
     "HIGHFPS_FIX",
+    "HITCH_SPREAD",
     "HORSE_SPUR_CHIME_FIX",
     "HOST_CHECKPOINT",
     "HUD_WIDTH",
@@ -480,6 +483,7 @@ static const char *const known[] = {
     "WALK_KEY",
     "WALK_SCALE",
     "WATER_REFLECTIONS",
+    "WB_ASYNC",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FAST",
@@ -506,6 +510,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"FG_DT", "frame rate"},
     {"FG_DRAWN", "frame rate"},
     {"FG_OBJECTS", "frame rate"},
+    {"FG_PACING", "frame rate"},
+    {"FG_MIN_DRAWN", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
     {"AI_TURN_FIX", "frame rate"},
@@ -755,6 +761,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"WB_EAGER", "diagnostics"},
     {"WB_FAST", "diagnostics"},
     {"WB_GRASS_LAG", "diagnostics"},
+    {"WB_ASYNC", "diagnostics"},
+    {"HITCH_SPREAD", "diagnostics"},
     {"MV_SURVEY", "diagnostics"},
     {"PLUGIN_TRACE", "diagnostics"},
     {"GAMEPLAY_TWEAKS_ENABLED", "gameplay tweaks"},
@@ -862,6 +870,8 @@ static const CfgMeta metas[] = {
     {"FG_DT", "raw", "raw|ema|step", RESTART},   // vk_fg.cpp dt_pick, vk_dlaa.c fsr_evaluate
     {"FG_DRAWN", "job", "job|issued", RESTART},   // vk_backend.c present_main
     {"FG_OBJECTS", "1", "0|1", RESTART},   // vk_dlaa.c: per-object motion vectors for frame generation
+    {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
+    {"FG_MIN_DRAWN", "50", "0..60", LIVE},   // vk_fg.cpp vk_fg_wanted: suspend FG below this drawn rate (0: never)
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
@@ -1048,6 +1058,8 @@ static const CfgMeta metas[] = {
     {"WB_FAST", "1", "0|1", RESTART},
     {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texture.c: previous grass cut map; 0 keeps only the newest copy
     {"WB_EAGER", "1", "0|1|check", RESTART},   // vk_texture.c: part of sync_ahead; 0 and check for comparing
+    {"WB_ASYNC", "0", "0|1", RESTART},   // vk_texture.c write_back_n: parallel part copies, joined before return
+    {"HITCH_SPREAD", "1", "0|1", RESTART},   // vk_memory.c freeze_pass: ~1 ms freeze budget per submission
     {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: VK_AMD_buffer_marker only
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
