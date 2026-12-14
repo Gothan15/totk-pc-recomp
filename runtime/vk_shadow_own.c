@@ -25,7 +25,7 @@
 // shadow lag the world by that movement, faded out by age; and captures only re-record in the submission
 // that captured them (the descriptor copies live in that submission's scratch, as the per-object
 // motion's do), so if the cascades and the composite ever land in different submissions the refresh is
-// dropped and counted in the log instead of recorded stale. Clearing shadow_far_patch by hand returns
+// dropped and counted in the log instead of recorded stale. Setting shadow_far_patch to none returns
 // to counting casters only, which is the escape hatch if a caster family turns out to read its
 // projection rows instead of the view-projection.
 #include <math.h>
@@ -109,8 +109,12 @@ static struct {
 
 static void own_parse_patch(const char *raw, OwnPatch *p) {
     memset(p, 0, sizeof *p);
-    if (!raw || !*raw) return;
+    // An empty value is a leftover from before the v1:48 default existed (the 2026-12-14 log ran
+    // own_plus with it and recorded nothing): it means the default, so Own/Own+ in the menu can
+    // never silently count casters only. The explicit escape hatch is shadow_far_patch = none.
+    if (!raw || !*raw) raw = "v1:48";
     snprintf(p->raw, sizeof p->raw, "%s", raw);
+    if (!strcmp(raw, "none") || !strcmp(raw, "off")) return;
     // v<slot>:<offset>[:<bytes>][:t] or f<slot>:...; the census's slot numbering.
     char stage = 0, tail[16] = "";
     int slot = -1;
@@ -154,7 +158,7 @@ void vk_shadow_own_frame(void) {
                level == 2 ? "own_plus" : "own", OWN[0].near_m, OWN[0].far_m, OWN[1].near_m, OWN[1].far_m,
                OWN_SIZE, OWN_PERIOD[level][0], OWN_PERIOD[level][1],
                patch.set ? "casters re-drawn with the matrix patch from shadow_far_patch"
-                         : "no matrix patch configured (shadow_far_patch empty): casters counted only, "
+                         : "no matrix patch configured (shadow_far_patch = none): casters counted only, "
                            "the map is not recorded");
         S.logged_nopatch = patch.set;
     }
@@ -424,7 +428,7 @@ void vk_shadow_own_exec(VkExec *ex, const VkExecJob *j) {
     if (!patch_set) {
         if (!S.logged_nopatch) {
             S.logged_nopatch = 1;
-            rt_log("shadow_far: no matrix patch configured (shadow_far_patch empty): the far casters are "
+            rt_log("shadow_far: no matrix patch configured (shadow_far_patch = none): the far casters are "
                    "counted only and the own map is not recorded");
         }
         return;
