@@ -93,9 +93,9 @@ float contact_factor(ivec2 px, vec3 p, vec3 normal, float vis) {
     // the march grows with distance, as one pixel covers more ground; thickness keeps thin blades from hiding the sky
     float len = pc.light.w * clamp(z / 10.0, 0.4, 3.0);
     float thick = 0.15 + z * 0.01;
-    // Past about 25 m one pixel covers more ground and the contact detail is coarser, so eight longer steps
-    // carry the march; nearer than that the finer sixteen-step march keeps thin contact detail.
-    int steps = z > 25.0 ? 8 : 16;
+    // Past about 25 m one pixel covers more ground and the contact detail is coarser, so six longer steps
+    // carry the march; nearer than that the finer twelve-step march keeps thin contact detail.
+    int steps = z > 25.0 ? 6 : 12;
     float step_len = len / float(steps), t = step_len * (0.25 + ign(vec2(px)));
     float occ = 0.0;
     for (int i = 0; i < steps; i++, t += step_len) {

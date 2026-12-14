@@ -377,7 +377,8 @@ static void init_new(Tex *e) {
 // TOTK_SHADOW_SCALE (1 to 4): the game's shadow maps are made this many times larger on each side. TotK renders its
 // sun cascades into a 960x960 DEPTH16 2D array of 4 layers and its static shadows into 1440x1440 and 720x720 arrays of 2,
 // whatever the output resolution, and shrinks the cascades under load (872, 848, 800, 480 and so on). Those are made
-// larger here: render passes into them scale the game's viewports and scissors (vk_exec.c resolve_rt, pass_scale),
+// larger here (only the 4-layer sun cascades; the 2-layer static maps keep their size, scaling them
+// bought VRAM and bandwidth cost for no sun-shadow quality): render passes into them scale the game's viewports and scissors (vk_exec.c resolve_rt, pass_scale),
 // copies scale their regions (vk_exec_xfer.c sub_resolve), and shaders sample them with normalised coordinates, so the
 // game sees nothing of it. A map whose storage the CPU writes (mirrored) or that aliases pool memory keeps its size,
 // as its texels must match the guest layout.
@@ -387,6 +388,12 @@ static int shadow_scale(void) {
         int s = cfg_int("TOTK_SHADOW_SCALE");
         s = s < 1 ? 1 : s > 4 ? 4 : s;
         rt_log("vk: shadow map scale %d", s);
+        // shadow_res already fixes the cascade size the game asks for; multiplying it again here is how
+        // 2048 x 2 quietly became 4096 cascades (4x the pixels of 2048, near-invisible at 1080p).
+        int res = atoi(cfg_value("TOTK_SHADOW_RES"));
+        if (res > 0 && res * s > 2048)
+            rt_log("vk: warning: shadow_res %d x shadow_scale %d = %d effective shadow maps; "
+                   "1024 x 2 gives 2048 for a quarter of the pixels", res, s, res * s);
         scale = s;
     }
     return scale;
@@ -395,7 +402,7 @@ static int shadow_scale(void) {
 static int shadow_scale_of(const nvn_texdesc *d, const TexVkFormat *f, uint32_t samples, int mirrored) {
     int scale = shadow_scale();
     if (scale == 1 || mirrored || samples > 1 || d->format != NVN_FORMAT_DEPTH16 || !f->depth) return 1;
-    if (d->target != NVN_TEXTURE_TARGET_2D_ARRAY || d->width != d->height || d->width < 256 || d->depth < 2 || d->depth > 4)
+    if (d->target != NVN_TEXTURE_TARGET_2D_ARRAY || d->width != d->height || d->width < 256 || d->depth != 4)
         return 1;
     uint32_t most = vk_ctx()->props.limits.maxImageDimension2D;
     return d->width * (uint32_t)scale <= most ? scale : 1;
