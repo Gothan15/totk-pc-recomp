@@ -41,7 +41,19 @@
 // every present (the frame counter, generated presents included), strongest in shadows and midtones and
 // easing off in highlights, as film grain reads. Neither runs on an HDR10 output, where the PQ encode takes
 // this pass's place. Their GPU time rides this pass's fx_times entry.
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 16, local_size_y = 8) in;
+// Which parts of the chain run is a specialization constant per pipeline (vk_color.c grade_pipe), not a
+// push-constant branch: a stage-1 pipeline carries no Clarity, Tonemap, sharpening or grain code at all,
+// and a plain adjustments pipeline carries none of the grade chain, so each dispatch runs only its own
+// effects instead of the whole file's register pressure. The values mirror the push constants below,
+// which stay for the amounts; the picture is the same either way.
+layout(constant_id = 0) const int GRADE = 0;     // pc.grade
+layout(constant_id = 1) const int STAGE = 0;     // pc.stage
+layout(constant_id = 2) const int SHARPEN = 0;   // pc.sharpen > 0
+layout(constant_id = 3) const int CA = 0;        // pc.ca > 0
+layout(constant_id = 4) const int GRAIN = 0;     // pc.grain > 0
+layout(constant_id = 5) const int DITHER = 0;    // pc.dither > 0
+layout(constant_id = 6) const int EXPOSURE = 0;  // pc.exposure != 0
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
 layout(binding = 2) uniform sampler2D blursrc;   // grade mode 1, stage 2: the blurred luma (r16f, quarter size)
@@ -131,7 +143,8 @@ vec3 deband(vec3 ori, ivec2 p) {
     vec2 puv = (vec2(p) + 0.5) / vec2(pc.size);   // picture-relative, for the seed and the dither grid below
     // the references are sampled in src's own coordinates: the crop rectangle at pc.offset of an image that
     // may be larger than the crop, so a picture-relative uv would read a scaled, shifted neighbourhood
-    vec2 uv = (vec2(pc.offset + p) + 0.5) / vec2(textureSize(src, 0));
+    vec2 src_size = vec2(textureSize(src, 0));
+    vec2 uv = (vec2(pc.offset + p) + 0.5) / src_size;
     vec3 m = vec3(puv + 1.0, 1.0);
     float h = deband_permute(deband_permute(deband_permute(m.x) + m.y) + m.z);
     float dir = fract(deband_permute(h) / 41.0) * 6.2831853;
@@ -139,7 +152,7 @@ vec3 deband(vec3 ori, ivec2 p) {
     vec2 pt = vec2(0.0);
     for (int i = 1; i <= 2; ++i) {
         float dist = fract(h / 41.0) * 24.0 * float(i);
-        pt = dist / vec2(textureSize(src, 0));
+        pt = dist / src_size;
         h = deband_permute(h);
     }
     vec3 ref[4];
@@ -152,7 +165,7 @@ vec3 deband(vec3 ori, ivec2 p) {
     for (int j = 0; j < 4; ++j) k += abs(ref[j] - mean);
     k = k * 0.2 / max(mean, vec3(1e-6));
     vec3 sd = vec3(0.0);
-    for (int j = 0; j < 4; ++j) sd += pow(ref[j] - ori, vec3(2.0));
+    for (int j = 0; j < 4; ++j) { vec3 d = ref[j] - ori; sd += d * d; }   // the square pow(x, 2) spelled
     sd = sqrt(sd * 0.25);
     // the original's map is per channel: Weber (k <= 0.040 * iterations) and standard deviation
     // (sd <= 0.007 * iterations) both have to pass, per channel
@@ -206,8 +219,12 @@ vec3 sharpen_depth(vec3 c, ivec2 p) {
     // edge mask keeps flat and noisy texture (grass, distant ground) out, a soft threshold drops the rest,
     // and the result is clamped inside the neighbours' own range with no widening, so no new extrema and
     // no halo pair to flicker from frame to frame. Depth still weights the blur and fades the amount.
-    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
-    float lc = clamp(texture(depthsrc, uv).r, 0.0, 1.0);
+    // The depth binding's sampler is nearest (vk_color.c record_grade), so a texelFetch at the scaled
+    // coordinate returns the very texel texture() would, without the filtering path: thirteen of them
+    // a pixel here. The depth image may be smaller than the picture (a render scale, an upscaler).
+    vec2 dscale = vec2(textureSize(depthsrc, 0)) / vec2(pc.size);
+    ivec2 dlast = textureSize(depthsrc, 0) - 1;
+    float lc = clamp(texelFetch(depthsrc, clamp(ivec2((vec2(p) + 0.5) * dscale), ivec2(0), dlast), 0).r, 0.0, 1.0);
     if (lc >= 0.999) return c;   // the sky and everything at the far plane: nothing to sharpen, only noise
     float dc = pc.znear + lc * (pc.zfar - pc.znear);   // metres
     float amount = pc.sharpen * mix(1.0, 0.10, smoothstep(15.0, 120.0, dc));
@@ -223,7 +240,8 @@ vec3 sharpen_depth(vec3 c, ivec2 p) {
             ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), pc.size - 1);
             vec3 n = texelFetch(src, q + pc.offset, 0).rgb;
             lo = min(lo, n), hi = max(hi, n);
-            float ln = clamp(texture(depthsrc, (vec2(q) + 0.5) / vec2(pc.size)).r, 0.0, 1.0);
+            float ln = clamp(texelFetch(depthsrc, clamp(ivec2((vec2(q) + 0.5) * dscale), ivec2(0), dlast), 0).r,
+                             0.0, 1.0);
             float dn = pc.znear + ln * (pc.zfar - pc.znear);
             float rel = abs(dn - dc) / max(dc, 1.0);
             float dw = 1.0 / (1.0 + (rel / 0.04) * (rel / 0.04));   // across a depth edge: another surface
@@ -297,37 +315,36 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
     // the aberration splits the fetch itself, on the final stage only (stage 1's intermediate stays plain)
-    vec3 c = pc.ca > 0.0 && !(pc.grade != 0 && pc.stage == 1) ? fetch_ca(p)
-                                                               : texelFetch(src, p + pc.offset, 0).rgb;
-    if (pc.grade != 0 && pc.stage == 1) {
+    vec3 c = CA != 0 && !(GRADE != 0 && STAGE == 1) ? fetch_ca(p) : texelFetch(src, p + pc.offset, 0).rgb;
+    if (GRADE != 0 && STAGE == 1) {
         // First half: Deband, then Technicolor2. Natural Frio keeps the preset's ColorStrength and Saturation;
         // Natural balances the strength across channels and keeps more of the colour (see the file head).
         c = deband(c, p);
-        c = pc.grade == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.80)
+        c = GRADE == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.80)
                           : technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
         imageStore(dst, p, vec4(c, 1.0));
         return;
     }
-    if (pc.sharpen > 0.0) c = sharpen_depth(c, p);   // the final stage only (stage 1 returned above)
-    if (pc.grade != 0 && pc.stage == 2) {
+    if (SHARPEN != 0) c = sharpen_depth(c, p);   // the final stage only (stage 1 returned above)
+    if (GRADE != 0 && STAGE == 2) {
         // Second half: Clarity over the blurred luma, then Tonemap (Saturation -0.05) and LiftGammaGain -- the
         // preset's values for Natural Frio, neutral lift/gamma and a barely warm gain for Natural -- then the
         // four adjustments and the vignette.
         c = clarity(c, clarity_blurred_luma(p));
         c = sweetfx_tonemap(c, -0.05);
-        c = pc.grade == 2 ? lift_gamma_gain(c, vec3(0.985), vec3(0.985), vec3(1.01, 1.0, 0.99))
+        c = GRADE == 2 ? lift_gamma_gain(c, vec3(0.985), vec3(0.985), vec3(1.01, 1.0, 0.99))
                           : lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995),
                                             vec3(0.985, 1.0, 1.045));
     }
     // the auto exposure correction first, then the four adjustments
-    if (pc.exposure != 0.0) c *= exp2(pc.exposure);
+    if (EXPOSURE != 0) c *= exp2(pc.exposure);
     c += pc.adj.x;
     c = (c - 0.5) * pc.adj.y + 0.5;
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, pc.adj.z);
     c = max(c, vec3(0.0));
     if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
-    if (pc.grade != 0) c = vignette(c, p);
-    if (pc.grain > 0.0) c = film_grain(c, p);   // last, over the finished picture
-    if (pc.dither > 0.0) c = shadow_dither(c, p);   // then the dark-night shadow dither, before quantising
+    if (GRADE != 0) c = vignette(c, p);
+    if (GRAIN != 0) c = film_grain(c, p);   // last, over the finished picture
+    if (DITHER != 0) c = shadow_dither(c, p);   // then the dark-night shadow dither, before quantising
     imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
 }

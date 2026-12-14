@@ -28,10 +28,15 @@
 //      the reflections do. The setting switches while the game runs; switched on in play with no storage usage
 //      on the scene images, the work image serves until a restart. The work images only grow, as the
 //      reflections' do.
-// No temporal history: the radial integral is smooth from frame to frame, so there is nothing to accumulate and
-// nothing to ghost. Frames with no usable light (no direction in the block, the light behind the camera, no
-// lighting target this frame, night underground where the visibility is 0) record nothing, and with the setting
-// off the picture is the game's, untouched: the fallback is the original render.
+// No temporal history of the picture: the radial integral is smooth from frame to frame, so there is nothing
+// to accumulate and nothing to ghost. The strength alone is smoothed across frames (vk_godrays_exec): the
+// gates that used to cut the shafts in one frame -- the light crossing behind the camera, its position
+// leaving the gathered range -- now have hysteresis (a stricter threshold to switch on than to stay on) and
+// the fade eases toward its target, faster in than out, so a light hovering on a gate edge fades instead of
+// blinking. Frames with no usable light (no direction in the block, the light behind the camera, no
+// lighting target this frame, night underground where the visibility is 0) record nothing once the fade has
+// eased out, and with the setting off the picture is the game's, untouched: the fallback is the original
+// render.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,11 +67,16 @@ static struct {
         VkImageView mask_view, shafts_view, out_view;
     } work;
     uint64_t runs;
+    int gate_on;                         // the hysteresis state of the light gates (vk_godrays_exec)
+    float fade;                          // the smoothed strength the accumulation is scaled by
+    float sun_u, sun_v;                  // the last usable light position, held while the fade eases out
+    uint64_t fade_ns;                    // kern_now_ns of the last fade step
 } S = {.ok = -1};
 
 void vk_godrays_frame(void) {
     const char *v = cfg_value("TOTK_GOD_RAYS");
     S.level = !strcmp(v, "light") ? 1 : !strcmp(v, "strong") ? 2 : 0;
+    if (!S.level) S.gate_on = 0, S.fade = 0.0f, S.fade_ns = 0;   // off is off at once, no fade-out tail
 }
 
 int vk_godrays_wanted(void) { return S.ok != 0 && S.level > 0; }
@@ -236,13 +246,40 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
     const VkExecTarget *scene = &j->scene, *depth = &j->depth, *sun = &j->sun;
     if (!scene->img || !depth->img || !sun->img) return;   // no lighting target this frame: no visibility, no shafts
     float lx = j->pc[4], ly = j->pc[5], lz = j->pc[6];
-    if ((lx == 0.0f && ly == 0.0f && lz == 0.0f) || lz >= -0.02f) return;   // no light known, or it is behind the camera
-    float inv = -lz;
-    float sun_u = 0.5f + 0.5f * lx * j->pc[0] / inv, sun_v = 0.5f - 0.5f * ly * j->pc[1] / inv;
-    if (sun_u < -2.0f || sun_u > 3.0f || sun_v < -2.0f || sun_v > 3.0f) return;   // far off-axis: nothing to gather
-    float fade = inv / 0.25f * j->fx_fade;   // and the menu fade (vk_contact.c)
-    if (fade > 1.0f) fade = 1.0f;
-    if (fade < 0.02f) return;   // the light too far off-axis for the shafts to show (the lz gate above is stricter)
+    // The light gates, with hysteresis and a smoothed fade. Switching on asks more of the light than
+    // staying on (further in front of the camera, closer to the gathered range), so a light sitting on
+    // either edge holds its state; the fade then eases toward the gate's target -- in over about a
+    // tenth of a second, out over a third -- instead of the shafts popping with the gate. While it
+    // eases out the last usable light position is held, so the shafts shrink where they were.
+    float target = 0.0f;
+    if (lx != 0.0f || ly != 0.0f || lz != 0.0f) {
+        float inv = -lz > 0.02f ? -lz : 0.02f;
+        float u = 0.5f + 0.5f * lx * j->pc[0] / inv, v = 0.5f - 0.5f * ly * j->pc[1] / inv;
+        float edge = S.gate_on ? 2.0f : 1.5f;   // the gathered range: [-edge, 1 + edge] on both axes
+        int inside = u >= -edge && u <= 1.0f + edge && v >= -edge && v <= 1.0f + edge;
+        if (S.gate_on ? (lz < -0.02f && inside) : (lz < -0.06f && inside)) {
+            S.gate_on = 1;
+            S.sun_u = u, S.sun_v = v;
+            target = -lz / 0.25f * j->fx_fade;   // off-axis falloff, and the menu fade (vk_contact.c)
+            if (target > 1.0f) target = 1.0f;
+        } else
+            S.gate_on = 0;
+    } else
+        S.gate_on = 0;
+    uint64_t now = kern_now_ns();
+    float dt = S.fade_ns && now > S.fade_ns ? (float)(now - S.fade_ns) / 1e9f : 0.0f;
+    S.fade_ns = now;
+    if (dt <= 0.0f || dt > 0.5f)
+        S.fade = target;   // the first frame, or back from a load or a menu: no stale tail to ease
+    else {
+        float tau = target > S.fade ? 0.12f : 0.35f;   // in faster than out
+        S.fade += (target - S.fade) * (1.0f - expf(-dt / tau));
+    }
+    float sun_u = S.sun_u, sun_v = S.sun_v, fade = S.fade;
+    if (fade < 0.01f) {   // eased out (or never on): nothing to gather
+        if (target <= 0.0f) S.fade = 0.0f;
+        return;
+    }
     uint32_t w = scene->width, h = scene->height;
     if (!work_for(ex, w, h)) {
         rt_log("god rays: off: no memory for a %ux%u scene", w, h);
