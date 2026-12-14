@@ -1669,7 +1669,7 @@ static void idle_worker(void *arg) {
     plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
     double t0 = (double)plat_now_ms();
     GfxWarmEnt *e = NULL;
-    size_t n = gfx_shader_warm_list(&e), cached = 0, translated = 0, unavailable = 0, lazy = 0;
+    size_t n = gfx_shader_warm_list(&e), cached = 0, translated = 0, failed = 0, unavailable = 0, lazy = 0;
     for (size_t i = 0; i < n; i++) {
         if (e[i].prio > 2 && e[i].stage != GFX_STAGE_CS) {
             lazy++;
@@ -1679,15 +1679,28 @@ static void idle_worker(void *arg) {
             cached++;
             continue;
         }
-        if (gfx_shader_load_input(e[i].iid, 1)) translated++;
-        else unavailable++;
-        plat_sleep_ms(2);
+        // Only a variant that really went to a translator earns the sleep below. One whose stored inputs are gone
+        // (a mod or game version no longer installed) fails its file opens at once, and sleeping after each of
+        // those held this thread, and its wakeups, for seconds over work that never reached a translator. The two
+        // outcomes are counted apart for the same reason: "failed" alone read as 355 broken translations where
+        // none had been attempted. The failure count is the pool's, so a translation failing in play at the same
+        // moment can land in it; the split is a diagnostic, not an account.
+        uint64_t fail0 = (uint64_t)n_failures;
+        if (gfx_shader_load_input(e[i].iid, 1)) {
+            translated++;
+            plat_sleep_ms(2);
+        } else if ((uint64_t)n_failures != fail0) {
+            failed++;
+            plat_sleep_ms(2);
+        } else {
+            unavailable++;
+        }
     }
     free(e);
-    if (translated || unavailable)
+    if (translated || failed || unavailable)
         rt_log("gfx_shader: idle prewarm: %zu recorded and prepared variants, %zu already cached, %zu translated in "
-               "the background, %zu failed, %zu prepared left to play, in %.0f ms",
-               n, cached, translated, unavailable, lazy, (double)plat_now_ms() - t0);
+               "the background, %zu failed, %zu without stored inputs, %zu prepared left to play, in %.0f ms",
+               n, cached, translated, failed, unavailable, lazy, (double)plat_now_ms() - t0);
 }
 
 static volatile int32_t idle_started;

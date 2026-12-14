@@ -122,6 +122,7 @@ static struct {
     uint64_t sun_frame;                // gfx_counters.frames when sun was taken: it serves that frame only
     int sun_missing;                   // the last march had no sun visibility
     unsigned sun_frames, sun_lines;    // marches since the visibility was last found or lost; log lines written
+    unsigned sun_transitions;          // found/lost changes over the run: the summary line every 1000 of them
     float sun_ramp;                    // contact strength scale after the visibility returns: 0, then +1/4 per march
     uint64_t light_miss_frame;         // the last lighting-like pass is_lighting turned down, for the loss log line
     unsigned light_miss_ncolor, light_miss_w, light_miss_h, light_miss_level;
@@ -699,11 +700,19 @@ static int ao_buf_for(VkExec *ex, uint32_t w, uint32_t h) {
     return 1;
 }
 
-// The half-resolution lighting pass after the G-buffer: eight targets at half the scene's size, the first RGBA8.
+// The half-resolution lighting pass after the G-buffer: eight targets at half the scene's size, the first RGBA8. In a
+// chunked replay the scan resolves the targets without creating entries (vk_exec.c resolve_target, peek), and the first
+// target's entry may not exist yet when the scan reaches the pass: it then carries its texture record with no image and
+// no format, on alternate frames of a ping-pong pair. The shape alone (eight targets at half the scene's size, a
+// texture in slot 0) names the pass then too, and the record is kept so the chunk that records the march can resolve
+// the image (vk_exec.c run_job, vk_contact_exec); dropping it there lost the visibility every other frame, and with it
+// the contact shadows, the god rays and the own far shadows that read the same target.
 static int is_lighting(const VkExec *ex) {
     const VkExecTarget *t = &ex->color[0];
-    return C.scene.image && ex->pass_ncolor == 8 && t->image && t->img && !t->level &&
-           t->format == VK_FORMAT_R8G8B8A8_UNORM && ex->pass_w * 2 == C.scene.width && ex->pass_h * 2 == C.scene.height;
+    return C.scene.image && ex->pass_ncolor == 8 && t->tex && !t->level &&
+           ex->pass_w * 2 == C.scene.width && ex->pass_h * 2 == C.scene.height &&
+           ((t->image && t->img && t->format == VK_FORMAT_R8G8B8A8_UNORM) ||
+            (!t->image && !t->img && t->format == VK_FORMAT_UNDEFINED));
 }
 
 // The game's enclosure cube: one 16x16 R16F target, a layer of a six-layer image, the pass's only target.
@@ -746,7 +755,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             // The march takes it (below), so the next frame's first G-buffer pass starts without one. A frame whose
             // march did not run leaves it behind: the frame stamp drops it, because its texture record and pin may be
             // freed once the submissions of that frame are done (vk_texture.c destroy_tex, nvn_pins_sweep).
-            int same = C.sun.img && C.sun_frame == frame_now() && C.scene.image == scene->image &&
+            int same = C.sun.tex && C.sun_frame == frame_now() && C.scene.image == scene->image &&
                        C.depth.image == depth->image;
             C.scene = *scene, C.depth = *depth;
             // The reflections' classes and normal are this pass's targets 0 and 3, at the scene's size. They were
@@ -860,7 +869,13 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // lighting pass went unrecognised on alternate frames the AO flickered off with it. The log says when the
     // visibility goes missing and when it comes back, and what the frame offered in its place.
     if ((sun != VK_NULL_HANDLE) == C.sun_missing) {
-        if (C.sun_lines < 200 && (C.strength || vk_godrays_wanted())) {
+        C.sun_transitions++;
+        // The first changes in full, then one summary every 1000: an alternating loss used to spend the whole
+        // 200-line allowance in 200 frames and then go silent for the rest of the run, however long it lasted.
+        if (C.sun_transitions % 1000 == 0 && (C.strength || vk_godrays_wanted()))
+            rt_log("vk: contact shadows: sun visibility found or lost %u times so far (now %s, after %u frames)",
+                   C.sun_transitions, sun ? "back" : "missing", C.sun_frames);
+        else if (C.sun_lines < 200 && (C.strength || vk_godrays_wanted())) {
             C.sun_lines++;
             if (sun) {
                 rt_log("vk: contact shadows: sun visibility back after %u frames", C.sun_frames);
@@ -881,9 +896,11 @@ static void march(VkExec *ex, const VkExecJob *j) {
         C.sun_missing = !sun, C.sun_frames = 0;
     }
     C.sun_frames++;
-    // The contact strength ramps back over four marches when the visibility returns, so an alternating loss fades
-    // the shadows instead of popping them; a march with no visibility holds it at 0.
-    C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : 0.0f;
+    // The contact strength ramps back over four marches when the visibility returns, so a loss fades the shadows
+    // instead of popping them. A march with no visibility only halves the ramp: one missing frame in a run of good
+    // ones used to restart it from 0, which pinned an alternating loss at a quarter strength on its good frames.
+    // A lasting loss still reaches 0 in a few marches, and while it lasts the shader reads no visibility anyway.
+    C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : C.sun_ramp * 0.5f;
     if (!sun && j->pc[14] <= 0.0f) return;   // no AO to serve either: nothing for this dispatch to do
     VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
                                                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
@@ -975,7 +992,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
     pcv[12] = pcv[3] > 0.0f ? (float)C.debug : 0.0f;
-    pcv[3] *= C.sun_ramp;   // 0 with no sun visibility: the dispatch then serves the AO alone
+    pcv[3] *= C.sun_ramp;   // with no sun visibility pcv[13] is 0 and the shader darkens nothing: AO alone
     pcv[13] = sun ? 1.0f : 0.0f;
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
     pcv[18] = variant != 0 ? (float)j->scene.width / (float)C.mip.w : 1.0f;   // the scene in the chain's top left
@@ -1086,6 +1103,19 @@ static void march(VkExec *ex, const VkExecJob *j) {
 }
 
 void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
+    // A lighting target the scan could not resolve (is_lighting) arrives as its texture record alone: resolve the
+    // image here, where the march is recorded, and keep it only when it is the RGBA8 target the shape promised.
+    VkExecJob job = *j;
+    if (!job.sun.img && job.sun.tex) {
+        const VkTexImage *img = vk_texture_get(job.sun.tex);
+        if (img && img->format == VK_FORMAT_R8G8B8A8_UNORM && img->type == VK_IMAGE_TYPE_2D) {
+            job.sun.img = img, job.sun.image = img->image, job.sun.format = img->format;
+            job.sun.width = img->width, job.sun.height = img->height;
+        } else {
+            job.sun = (VkExecTarget){0};
+        }
+    }
+    j = &job;
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
