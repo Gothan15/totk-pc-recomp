@@ -796,10 +796,14 @@ static void row_shadow_range(void) {
 }
 
 static void row_grass_range(void) {
-    static const char *const vals[] = {"50", "100", "150", "200", "300", "400"};
-    static const char *const names[] = {"31 m (0.5x)", "62 m (1x)",  "94 m (1.5x)",
-                                        "125 m (2x)",  "188 m (3x)", "250 m (4x)"};
-    opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 6, UI_MENU_GRASS_RANGE_DESC);
+    // 240 % is the recommended point at 16:9: blades ask x1.55 (sqrt(2.4)), which is exactly the reach
+    // the game's LOD clamp allows (view factor about 0.381 over its 0.2454 floor), so the map's area --
+    // textures and heap -- is 36 % of the 400 % setting's for the same blade reach. Past it the extra
+    // area buys map detail and the far ring, not blades (runtime/resolution.c logs the same warning).
+    static const char *const vals[] = {"50", "100", "150", "200", "240", "300", "400"};
+    static const char *const names[] = {"31 m (0.5x)",  "62 m (1x)",   "94 m (1.5x)", "125 m (2x)",
+                                        "150 m (2.4x)", "188 m (3x)",  "250 m (4x)"};
+    opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 7, UI_MENU_GRASS_RANGE_DESC);
 }
 
 static void row_dark_nights(void) {
@@ -1020,6 +1024,8 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
     static const UiTextId vol_fog[] = {UI_MENU_VOL_FOG_VANILLA, UI_MENU_VOL_FOG_LIGHT, UI_MENU_VOL_FOG_STRONG};
     opt_choice("TOTK_VOL_FOG", UI_MENU_VOL_FOG, vol_fog, 3, UI_MENU_VOL_FOG_DESC);
+    static const UiTextId vol_clouds[] = {UI_MENU_OFF, UI_MENU_VOL_CLOUDS_LIGHT};
+    opt_choice("TOTK_VOL_CLOUDS", UI_MENU_VOL_CLOUDS, vol_clouds, 2, UI_MENU_VOL_CLOUDS_DESC);
     row_grass_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     static const UiTextId water_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_WATER_REFLECTIONS_NATURAL,

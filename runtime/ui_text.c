@@ -225,6 +225,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG] = "Volumetric fog",
     [UI_MENU_VOL_FOG_DESC] = "Our own volumetric fog replacing the game's: the native distance fog, height fog and volume mask are turned off in the open-world palettes and a raymarched fog takes their place, pooling in low ground, drifting in banks, tinted by the scene's light and lit toward the sun or moon, covering the horizon where geometry stops. Caves keep their authored fog. Light is restrained, Strong banks thicker. With light shafts also on, the fog's sun glow eases off so the light is not doubled. Read at start, because the palettes load once.\nPerformance: a raymarch at half resolution; expect a few tenths of a millisecond of GPU in Light, more in Strong. Vanilla is free.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Light", [UI_MENU_VOL_FOG_STRONG] = "Strong",
+    [UI_MENU_VOL_CLOUDS] = "Volumetric clouds (light)",
+    [UI_MENU_VOL_CLOUDS_DESC] = "A light band of volumetric clouds in the same half-resolution march as the volumetric fog: a deck above the camera and a thinner sea below it, broken into drifting puffs with sky between them. It works with the fog vanilla (the game's fog untouched) or together with our fog. A bank in front of the sun cuts the light shafts, as a real cloud would. Applies at once.\nPerformance: off by default; in Light expect a few tenths of a millisecond of GPU at 1080p (the nubes row of fx times when the fog is vanilla; under 1 ms is the target). Off is free.",
+    [UI_MENU_VOL_CLOUDS_LIGHT] = "Light",
 
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
@@ -233,10 +236,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Grass map range",
     [UI_MENU_GRASS_RANGE_DESC] = "Size of the near grass map around the camera (the game's: 62.5 m). Higher keeps the "
                                  "map's detail further out; its textures and heap grow with the area, so it costs "
-                                 "memory and GPU time. How far the blades themselves reach is the next row. Takes "
-                                 "effect at the next start.\nPerformance: cost grows with the area (squared); raising it a lot costs CPU, GPU and heap memory.",
+                                 "memory and GPU time. The blades reach the square root of this (400 % asks x2), "
+                                 "but the game's own LOD clamp caps them near x1.55 at 16:9, so 240 % (150 m) is "
+                                 "the recommended point: the same blade reach for 36 % of the 400 % map area. "
+                                 "Past it you pay area for map detail and the far ring, not for blades. Takes "
+                                 "effect at the next start.\nPerformance: cost grows with the area (squared); 240 % is the sweet spot, 400 % costs CPU, GPU and heap for no more blades.",
     [UI_MENU_DARK_NIGHTS] = "Darker nights",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Real dark nights for the open world: gives the surface climates the authored palette time tables palette mods use, then darkens and neutralises the night palettes so the night is dark rather than blue. The day, too, takes the authored palettes. Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Real dark nights for the open world: gives the surface climates the authored palette time tables palette mods use, then darkens and neutralises the night palettes so the night is dark rather than blue. The day, too, takes the authored palettes. Where a region's own palettes are not in the pack as served, a fallback authored table is assigned instead so that climate's night darkens too (the log names each one). Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
     [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
@@ -5517,8 +5523,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Alcance del mapa de hierba",
     [UI_MENU_GRASS_RANGE_DESC] = "Tamaño del mapa cercano de hierba alrededor de la cámara (en el juego: 62,5 m). "
                                  "Más mantiene el detalle del mapa más lejos; sus texturas y su memoria crecen con "
-                                 "el área, así que cuesta memoria y tiempo de GPU. Hasta dónde llegan las briznas "
-                                 "es la fila siguiente. Se aplica en el próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); subirlo mucho cuesta CPU, GPU y memoria del montón.",
+                                 "el área, así que cuesta memoria y tiempo de GPU. Las briznas llegan a la raíz "
+                                 "cuadrada de esto (400 % pide x2), pero el clamp LOD del propio juego las capa "
+                                 "cerca de x1,55 a 16:9, así que 240 % (150 m) es el punto recomendado: el mismo "
+                                 "alcance de briznas por el 36 % del área del mapa al 400 %. Más allá pagas área "
+                                 "por detalle del mapa y el anillo lejano, no por briznas. Se aplica en el "
+                                 "próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); 240 % es el punto dulce, 400 % cuesta CPU, GPU y memoria sin más briznas.",
     [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
     [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
                                        "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
@@ -5537,9 +5547,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG] = "Niebla volumétrica",
     [UI_MENU_VOL_FOG_DESC] = "Niebla volumétrica propia en lugar de la del juego: la niebla de distancia, la de altura y la máscara de volumen nativas se apagan en las paletas del mundo abierto y una niebla por raymarching ocupa su sitio, acumulándose en las zonas bajas, a la deriva en bancos, teñida por la luz de la escena e iluminada hacia el sol o la luna, y cubriendo el horizonte donde la geometría se acaba. Las cuevas conservan su niebla de autor. Ligera es contenida, Fuerte forma bancos más espesos. Con los haces de luz también encendidos, el resplandor solar de la niebla se suaviza para no duplicar la luz. Se lee al arrancar, porque las paletas se cargan una vez.\nRendimiento: un raymarch a media resolución; unos pocos décimas de milisegundo de GPU en Ligera, más en Fuerte. Vanilla no cuesta nada.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
+    [UI_MENU_VOL_CLOUDS] = "Nubes volumétricas (ligeras)",
+    [UI_MENU_VOL_CLOUDS_DESC] = "Una banda ligera de nubes volumétricas en el mismo raymarch a media resolución que la niebla volumétrica: una capa sobre la cámara y un mar más fino bajo ella, rotas en cúmulos a la deriva con cielo entre ellos. Funciona con la niebla vanilla (la del juego intacta) o junto a nuestra niebla. Un banco delante del sol corta los haces de luz, como una nube de verdad. Se aplica al momento.\nRendimiento: apagado por defecto; en Ligera espera unas décimas de milisegundo de GPU a 1080p (la fila nubes de fx times con la niebla vanilla; el objetivo es menos de 1 ms). Apagado no cuesta nada.",
+    [UI_MENU_VOL_CLOUDS_LIGHT] = "Ligeras",
 
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Donde las paletas propias de una región no están en el pack servido, se asigna una tabla de autor de reserva para que la noche de ese clima también oscurezca (el log nombra cada uno). Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
     [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",

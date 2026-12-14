@@ -32,7 +32,8 @@ static void host_grass_lod(Cpu *c) {
         rt_log("grass: view LOD factor f=%.4f observed, page factor %.3f, product %.4f (clamp %.4f); blade reach "
                "x%.2f effective%s",
                view, page, product, GRASS_LOD_CLAMP, effective,
-               product > GRASS_LOD_CLAMP ? "" : ", the clamp is capping the requested reach");
+               product > GRASS_LOD_CLAMP ? "" : ", the clamp is capping the requested reach "
+               "(grass_range 240 % asks exactly this reach for 36 % of the 400 % map area)");
     }
     float scaled = view * page;
     memcpy(&c->v[3], &scaled, sizeof scaled);

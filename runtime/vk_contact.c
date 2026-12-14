@@ -986,7 +986,12 @@ static void march(VkExec *ex, const VkExecJob *j) {
                    j->scene.width, j->scene.height);
         }
     }
-    VkFxTime fx = vk_fx_times_begin(ex->cb, variant != 0 ? VK_FX_AO : VK_FX_CONTACT);   // split timers: AO dispatch vs contact-only
+    // Split timers: the AO chain (prefilter, horizons, a-trous) in the ao row; in buffer mode the
+    // composite dispatch, which carries the contact march, gets its own contacto span below, so the
+    // contact cost is measured instead of hiding inside the AO total. In place (ultra, HBAO+) the two
+    // share one dispatch and the span is the ao row when an AO mode runs, contacto when it does not.
+    VkFxTime fx = vk_fx_times_begin(ex->cb, variant != 0 || j->pc[14] > 0.0f ? VK_FX_AO : VK_FX_CONTACT);
+    VkFxTime fx_contact = {-1, -1, 0};
     // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_exec.c barrier_to): the
     // G-buffer's linear depth and scene colour are such images once a draw sampled them in their own pass, and the march
     // binds them in GENERAL. A memory barrier alone left them in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT.
@@ -1158,6 +1163,8 @@ static void march(VkExec *ex, const VkExecJob *j) {
             ex->recorded += 4;
             cur = 1 - cur;
         }
+        vk_fx_times_end(cb, fx);   // the ao span ends where the contact-carrying composite begins
+        fx_contact = vk_fx_times_begin(cb, VK_FX_CONTACT);
         float comp[28];
         memcpy(comp, pcv, sizeof comp);
         comp[12] = 0.0f;
@@ -1172,7 +1179,8 @@ static void march(VkExec *ex, const VkExecJob *j) {
     }
     vk_texture_storage_written(j->scene.img);   // the march wrote the scene colour: a fence write-back snapshot made before is stale
     mem_barrier(cb);   // and what follows sees the darkened colour
-    vk_fx_times_end(cb, fx);
+    vk_fx_times_end(cb, fx);           // already ended in buffer mode: ending again records nothing
+    vk_fx_times_end(cb, fx_contact);
     ex->recorded += 6;
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }
