@@ -25,6 +25,14 @@ layout(push_constant) uniform Params {
     vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
 } pc;
 
+// The scene colour already holds the game's fog, so darkening it whole darkens the fog too and distant
+// occluded ground reads as dark silhouettes through haze. Fading the occlusion out with distance puts the
+// fog back on top in effect: near detail keeps full AO, the far field returns to the fogged colour.
+float fog_fade(float z) { return 1.0 - smoothstep(30.0, 80.0, z); }
+// Soft occlusion curve: weak occlusion barely darkens, strong occlusion still grounds the contact. A plain
+// linear multiply is what makes AO read as grey dirt on bright ground.
+float ao_curve(float ao) { return ao * ao * (3.0 - 2.0 * ao); }
+
 float metres(float d) {   // the linear depth target's value as the distance in front of the camera
     return pc.depth.x + d * (pc.proj.z - pc.depth.x);
 }
@@ -467,7 +475,7 @@ void xegtao_composite() {
     if (ao <= 0.001) return;
     float d = texelFetch(lin_depth, px, 0).x;
     if (!(d > 0.0 && d < 0.999) || metres(d) > 80.0) return;   // the sky and the far field keep no AO
-    float k = 1.0 - min(1.0, pc.opt.z * ao);
+    float k = 1.0 - min(1.0, pc.opt.z * ao_curve(ao)) * fog_fade(metres(d));
     if (k >= 0.999) return;
     vec4 c = imageLoad(scene, px);
     imageStore(scene, px, vec4(c.rgb * k, c.a));
@@ -514,8 +522,8 @@ float ambient_factor(ivec2 px, vec3 p, vec3 normal) {
     detail += obscurance(px + ivec2(0, -1), p, normal, radius_sq);
     detail += obscurance(px + ivec2(0, 1), p, normal, radius_sq);
     float occlusion = clamp(2.0 * coarse / float(DIRECTIONS * STEPS) + 0.25 * detail / 4.0, 0.0, 1.0);
-    float fade = smoothstep(1.0, 4.0, projected.y) * (1.0 - smoothstep(40.0, 80.0, -p.z));
-    return 1.0 - min(1.0, pc.opt.z * occlusion) * fade;
+    float fade = smoothstep(1.0, 4.0, projected.y) * fog_fade(-p.z);
+    return 1.0 - min(1.0, pc.opt.z * ao_curve(occlusion)) * fade;
 }
 #endif
 
@@ -634,7 +642,7 @@ void main() {
         // contact factor here, so the two darkenings still multiply exactly once each.
         imageStore(ao_out, px, vec4(xe));
     } else {
-        k *= 1.0 - min(1.0, pc.opt.z * xe);
+        k *= 1.0 - min(1.0, pc.opt.z * ao_curve(xe)) * fog_fade(z);
     }
 #else
     if (pc.opt.z > 0.0) k *= ambient_factor(px, p, normal);
