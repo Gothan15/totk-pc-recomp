@@ -214,6 +214,36 @@ class FormTest(unittest.TestCase):
         values.update(kw)
         return Form(**values)
 
+    def install_folder(self, state_text=None):
+        dest = self.dir / 'game'
+        (dest / 'romfs').mkdir(parents=True, exist_ok=True)
+        (dest / 'exefs').mkdir(exist_ok=True)
+        (dest / 'romfs' / 'romfs.bin').write_bytes(b'romfs')
+        (dest / 'romfs' / 'index.json').write_text('{}')
+        (dest / 'exefs' / 'main').write_bytes(b'main')
+        (dest / 'totk.ini').write_text('[game]\n')
+        if state_text is not None:
+            (dest / 'totk-install.json').write_text(state_text)
+        return dest
+
+    def test_interrupted_update_is_recognised(self):
+        dest = self.install_folder('{"format": 1, "release": "1.0", "steps": {}, '
+                                   '"run": {"release": "1.1", "mode": "update", "step": "compile"}}')
+        form = self.form(dest=str(dest), base='', update='', keys='', lang='')
+        self.assertTrue(form.update_mode())
+        self.assertEqual(form.interrupted()['step'], 'compile')
+        self.assertEqual(form.problems(), [])   # continuing needs only the folder
+
+    def test_install_without_a_readable_record_is_recovered_not_refused(self):
+        for state_text in (None, '{corrupt'):
+            with self.subTest(state_text=state_text):
+                dest = self.install_folder(state_text)
+                form = self.form(dest=str(dest), base='', update='', keys='', lang='')
+                self.assertTrue(form.update_mode())
+                self.assertEqual(form.installed_state(), {})
+                self.assertEqual(form.problems(), [])
+                (dest / 'totk-install.json').unlink(missing_ok=True)
+
     def test_complete_form(self):
         self.assertEqual(self.form().problems(), [])
 

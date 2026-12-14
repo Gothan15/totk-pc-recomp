@@ -49,6 +49,7 @@ else:
     winreg = None
 
 from . import ini, screens
+from . import state as statefile
 from . import layout as layouts
 from .layout import EXE, SUPPORTED, version_tag
 from .runner import InstallError, Step
@@ -520,6 +521,98 @@ def shared_fonts_ready(dest):
     return (folder / 'manifest.json').is_file() and all((folder / name).is_file() for name in SHARED_FONT_FILES)
 
 
+def manifest_complete(folder):
+    """Whether a romfs-patches folder holds every file its manifest.tsv names, at the recorded size and
+    SHA-256 (tools/make_romfs_patches.py writes path, size, sha256, original sha256 per file). Existence of
+    the manifest alone is the cheap check; this is the full one an interrupted or corrupted update is
+    recovered with, so a folder left half written or damaged on disk is drawn again instead of kept."""
+    folder = Path(folder)
+    try:
+        lines = (folder / 'manifest.tsv').read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    entries = 0
+    for line in lines:
+        if not line or line.startswith('#'):
+            continue
+        fields = line.split('\t')
+        if len(fields) < 3:
+            return False
+        rel, size, digest = fields[:3]
+        path = folder / rel
+        # A manifest naming a path outside its folder is corruption, not a file to go and hash.
+        if Path(rel).is_absolute() or '..' in Path(rel).parts or not path.is_file():
+            return False
+        try:
+            if path.stat().st_size != int(size) or file_sha256(path) != digest:
+                return False
+        except (OSError, ValueError):
+            return False
+        entries += 1
+    return entries > 0
+
+
+def pack_valid(path):
+    """Whether shader-cache.pack is a whole pack: magic, an index that fits the file, and every entry's data
+    inside it (tools/pack_shader_cache.py layout). A pack truncated by a stopped run or damaged on disk fails
+    here, so the shaders are prepared and packed again instead of the setup counting them as ready."""
+    import struct
+    try:
+        size = Path(path).stat().st_size
+        with open(path, 'rb') as f:
+            head = f.read(16)
+            if len(head) != 16 or head[:8] != b'TKSPACK1':
+                return False
+            count = struct.unpack_from('<I', head, 8)[0]
+            if count == 0 or count > (1 << 24) or 16 + 48 * count > size:
+                return False
+            index = f.read(48 * count)
+    except OSError:
+        return False
+    if len(index) != 48 * count:
+        return False
+    for i in range(count):
+        _name, kind, length, offset = struct.unpack_from('<32sIIQ', index, 48 * i)
+        if kind not in (1, 2, 3, 4) or offset + length > size:
+            return False
+    return True
+
+
+looks_like_install = statefile.looks_like_install
+
+
+def installed_version(dest):
+    """The game update version an install folder's exefs/main hashes to, or None when it matches none of the
+    supported ones (a damaged or foreign extraction)."""
+    main = Path(dest) / 'exefs' / 'main'
+    if not main.is_file():
+        return None
+    digest = file_sha256(main)
+    for expected in extract.load_expected().values():
+        if expected['version'] and expected['exefs_sha256']['main'] == digest:
+            return expected['display_version']
+    return None
+
+
+def extraction_adoptable(dest):
+    """The version of an extraction already in dest that verifies cheaply (ExeFS hashes, RomFS index and
+    size), or None. The full RomFS hash is checked when it is adopted (Extract.run), so a corrupted image is
+    never counted as extracted: it asks for the game files and extracts again."""
+    version = installed_version(dest)
+    if not version:
+        return None
+    expected = extract.load_expected()[version]
+    romfs = Path(dest) / 'romfs'
+    if extract.exefs_problems(Path(dest) / 'exefs', expected) or not extract.romfs_verified(romfs, expected):
+        return None
+    try:
+        if (romfs / 'romfs.bin').stat().st_size != expected['romfs']['size']:
+            return None
+    except OSError:
+        return None
+    return version
+
+
 # ---- 1. check
 
 UPDATE_TITLE_ID = '0100F2C0115B6800'
@@ -564,7 +657,10 @@ class Check(Step):
         # (RecompLauncher writes its settings there before the first setup run): Cleanup's ini.write keeps its lines.
         own = (ctx.temp, *ctx.temp.parents, dest / 'totk.ini')
         if ctx.mode == 'install' and dest.is_dir() and any(p not in own for p in dest.iterdir()):
-            raise InstallError('check.dest_not_empty', path=str(dest))
+            if not looks_like_install(dest):
+                raise InstallError('check.dest_not_empty', path=str(dest))
+            rep.log(f'recovery: {dest} holds an installation without a readable totk-install.json; '
+                    f'its extraction is verified and the rest is rebuilt from zero')
         lang = requested_lang(ctx)
         if not lang:
             raise InstallError('check.lang_missing')
@@ -603,11 +699,32 @@ class Check(Step):
         rep.progress('check', 'verify', force=True)
         ctx.verify_kept('check')
         ncas = 0
+        ctx.extract_adopted = None
         if ctx.will_run('extract'):
-            rep.progress('check', 'inputs', force=True)
-            ncas = self.inputs(ctx)
+            supplied = [getattr(ctx.options, name, None) for name in ('base', 'update', 'keys')]
+            if not any(supplied):
+                # No game files chosen: an extraction already in the folder that verifies is adopted, so
+                # recovering an installation whose record was lost or corrupted needs no NSP or keys. One
+                # that does not verify falls through to inputs(), which asks for the files.
+                ctx.extract_adopted = extraction_adoptable(dest)
+            if ctx.extract_adopted:
+                rep.log(f'recovery: the extraction in {dest} is game {ctx.extract_adopted} and verifies; '
+                        f'it is kept and the full RomFS hash is checked in the extract step')
+                if ctx.extract_adopted != game_version(ctx):
+                    # The keys were fingerprinted for the recorded (or default) version: plan again for the
+                    # version actually installed, as versions() does for another update file.
+                    ctx.state['version'] = ctx.extract_adopted
+                    ctx.keys = {}
+                    for cached in ('prepare_subkeys', 'shapes_wanted'):
+                        if hasattr(ctx, cached):
+                            delattr(ctx, cached)
+                    ctx.plan(ctx.forced | {'extract', 'lift', 'compile', 'prepare'})
+                ctx.state['version'] = ctx.extract_adopted
+            else:
+                rep.progress('check', 'inputs', force=True)
+                ncas = self.inputs(ctx)
         self.space(ctx, ncas)
-        if ctx.will_run('extract'):
+        if ctx.will_run('extract') and not ctx.extract_adopted:
             rep.progress('check', 'versions', force=True)
             self.versions(ctx)
         return {}
@@ -850,7 +967,7 @@ class Check(Step):
 
     def space(self, ctx, ncas):
         dest_need = temp_need = 0
-        if ctx.will_run('extract'):
+        if ctx.will_run('extract') and not getattr(ctx, 'extract_adopted', None):
             # the update is identified after this estimate: the larger RomFS of the supported ones
             dest_need += max(extract.load_expected()[v]['romfs']['size'] for v in SUPPORTED) + ncas
             romfs = ctx.dest / 'romfs' / 'romfs.bin'
@@ -908,6 +1025,9 @@ class Check(Step):
             ctx.reporter.log(f'check: update {found} (recorded {game_version(ctx)})')
             ctx.state['version'] = found
             ctx.keys = {}
+            for cached in ('prepare_subkeys', 'shapes_wanted'):
+                if hasattr(ctx, cached):
+                    delattr(ctx, cached)
             ctx.plan(ctx.forced | {'extract', 'lift', 'compile', 'prepare'})
         ctx.state['version'] = found
 
@@ -934,6 +1054,25 @@ class Kit(Step):
             return False
         found = layouts.release_layout(kit)
         return found.release == ctx.layout.release and not found.missing(getattr(ctx, 'cpu', 'v3'))
+
+    def verify(self, ctx, record):
+        """The kit is a copy of this release folder: every copied item must hash the same. A kit left half
+        copied by an interrupted update, or damaged on disk, is copied again instead of the later steps
+        running their tools from it. Running from the kit itself (the game's rebuild) can only check that
+        what it needs is there, which current() already did."""
+        if not layouts.uses_kit(ctx.layout):
+            return True
+        kit = layouts.kit_folder(ctx.dest)
+        if ctx.layout.root.resolve() == kit.resolve():
+            return self.current(ctx, record)
+        for name in layouts.KIT_ITEMS:
+            src, dst = ctx.layout.root / name, kit / name
+            if not src.exists():
+                continue
+            if not dst.exists() or fingerprint(src) != fingerprint(dst):
+                ctx.reporter.log(f'verify: build-kit/{name} differs from this setup')
+                return False
+        return True
 
     def run(self, ctx):
         layout, rep = ctx.layout, ctx.reporter
@@ -1060,7 +1199,14 @@ class Fonts(Step):
         if requested_lang(ctx) in FONT_LANGUAGES:
             if requested_lang(ctx) == 'auto' and not getattr(ctx.options, 'firmware', None):
                 return True
-            return shared_fonts_ready(ctx.dest)
+            if not shared_fonts_ready(ctx.dest):
+                return False
+            folder = ctx.dest / SHARED_FONTS
+            try:
+                json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+                return all((folder / name).stat().st_size > 0 for name in SHARED_FONT_FILES)
+            except (OSError, ValueError):
+                return False
         return True
 
     def run(self, ctx):
@@ -1177,6 +1323,17 @@ class Extract(Step):
     def run(self, ctx):
         o, dest, rep = ctx.options, ctx.dest, ctx.reporter
         expected = expected_update(ctx)
+        if getattr(ctx, 'extract_adopted', None):
+            # Adopting the extraction already in the folder (its record was lost or corrupted, or the run
+            # that made it was interrupted before recording it): the full RomFS hash decides, never the
+            # index alone. A mismatch is corruption the setup cannot repair without the game files.
+            image = dest / 'romfs' / 'romfs.bin'
+            digest = file_sha256(image, lambda d, t: rep.progress('extract', 'verify_romfs', d, t, 'bytes'))
+            if digest != expected['romfs']['sha256']:
+                raise InstallError('state.extraction_corrupt', path=str(image))
+            rep.log(f'extract: adopted the verified {game_version(ctx)} extraction already in {dest}')
+            st = image.stat()
+            return {'romfs_size': st.st_size, 'romfs_mtime_ns': st.st_mtime_ns, 'adopted': True}
         keys = Path(o.keys)
         inputs = {}
         for name, path in (('base', Path(o.base)), ('update', Path(o.update))):
@@ -1421,8 +1578,13 @@ class Lift(Step):
     def current(self, ctx, record):
         gen = ctx.temp / 'gen'
         stamp = gen / STAMP
-        return ((gen / 'layout.json').is_file() and stamp.is_file() and stamp.read_text().strip() == ctx.keys['lift']
-                and not plugins_stale(ctx))
+        try:
+            layout_ok = isinstance(json.loads((gen / 'layout.json').read_text(encoding='utf-8')), list)
+            return (layout_ok and (gen / 'layout.h').is_file() and stamp.is_file()
+                    and stamp.read_text(encoding='utf-8').strip() == ctx.keys['lift']
+                    and not plugins_stale(ctx))
+        except (OSError, ValueError):
+            return False   # a gen/ left half written by a stopped lift lifts again
 
     def run(self, ctx):
         # gen/ of the last run stays: gen.py lifts again only the chunks whose inputs changed
@@ -1659,6 +1821,21 @@ class Compile(Step):
             return False
         return file_sha256(exe) == record.get('exe_sha256')
 
+    def verify(self, ctx, record):
+        """The exe, the RomFS index and the DLLs beside it, by hash: a compile step interrupted while copying
+        them over, or a file damaged since, compiles again instead of the game starting from a mixture."""
+        if not self.current(ctx, record):
+            return False
+        index = ctx.dest / 'romfs-index.bin'
+        if record.get('romfs_index_sha256') and file_sha256(index) != record['romfs_index_sha256']:
+            return False
+        recorded = record.get('dll_sha256') or {}
+        for dll in ctx.layout.dlls:
+            want = recorded.get(dll.name) or (file_sha256(dll) if dll.is_file() else None)
+            if want and file_sha256(ctx.dest / dll.name) != want:
+                return False
+        return True
+
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
         build = ctx.temp / 'build'
@@ -1687,7 +1864,9 @@ class Compile(Step):
         replace_file(build / 'romfs-index.bin', dest / 'romfs-index.bin')
         for dll in layout.dlls:
             replace_file(dll, dest / dll.name)
-        return {'exe_sha256': file_sha256(dest / exe.name), 'cpu': cpu}
+        return {'exe_sha256': file_sha256(dest / exe.name), 'cpu': cpu,
+                'romfs_index_sha256': file_sha256(dest / 'romfs-index.bin'),
+                'dll_sha256': {dll.name: file_sha256(dest / dll.name) for dll in layout.dlls}}
 
 
 # ---- 6. prepare
@@ -1763,7 +1942,20 @@ class Prepare(Step):
                 and xlate.is_file() and file_sha256(xlate) == record.get('xlate_sha256'))
 
     def verify(self, ctx, record):
-        return self.current(ctx, record)
+        """Every patch folder complete by its manifest, the shader pack whole, the prepared record there.
+        A prepare interrupted while redrawing the prompt folders or packing the cache, or a file damaged
+        since, prepares again; the optional prompt folders only count when their last draw did not already
+        fail and warn (patches_failed), so a known failure is not retried on every update."""
+        if not self.current(ctx, record):
+            return False
+        dest = ctx.dest
+        if not manifest_complete(dest / 'romfs-patches'):
+            return False
+        if not record.get('patches_failed') and not all(
+                manifest_complete(dest / f'romfs-patches-{style}') for style in screens.PAD_PROMPTS):
+            return False
+        return (pack_valid(dest / 'shader-cache' / 'shader-cache.pack')
+                and (dest / 'shader-prepared.bin').stat().st_size > 0)
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
@@ -1793,8 +1985,11 @@ class Prepare(Step):
         else:
             remove(xlate.with_suffix('.id'))
 
-        patches_current = (record.get('patches_key') == patches_key and not record.get('patches_failed')
-                           and (dest / 'romfs-patches' / 'manifest.tsv').is_file())
+        patches_current = (record.get('patches_key') == patches_key
+                           and manifest_complete(dest / 'romfs-patches')
+                           and (record.get('patches_failed') or all(
+                               manifest_complete(dest / f'romfs-patches-{style}')
+                               for style in screens.PAD_PROMPTS)))
         patches_failed = bool(record.get('patches_failed')) if patches_current else False
         if patches_current:
             rep.log('prepare: RomFS patches current; not redrawn')
@@ -1829,7 +2024,7 @@ class Prepare(Step):
 
         shaders_current = (record.get('shader_key') == shader_key
                            and (dest / 'shader-prepared.bin').is_file()
-                           and (dest / 'shader-cache' / 'shader-cache.pack').is_file())
+                           and pack_valid(dest / 'shader-cache' / 'shader-cache.pack'))
         if shaders_current:
             # No seed walk, no translation check of every prepared variant, no driver warm-up of them and no pack
             # rewrite: those run only when the extraction, the list, the tools or the translator identity change.
@@ -1910,6 +2105,11 @@ class PcPrompts(Step):
 
     def current(self, ctx, record):
         return record.get('failed') or (ctx.dest / 'romfs-patches-pc' / 'manifest.tsv').is_file()
+
+    def verify(self, ctx, record):
+        # Complete by manifest, or it draws again: an interrupted draw removed the folder first, and a
+        # recorded failure is retried when an update or a recovery verifies what was kept.
+        return manifest_complete(ctx.dest / 'romfs-patches-pc')
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
@@ -2005,6 +2205,10 @@ class Shapes(Step):
         return not record.get('failed') and all((ctx.dest / name / 'manifest.tsv').is_file()
                                                for name in record.get('folders', []))
 
+    def verify(self, ctx, record):
+        return not record.get('failed') and all(manifest_complete(ctx.dest / name)
+                                                for name in record.get('folders', []))
+
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
         sizes, style = self.wanted(ctx)
@@ -2091,6 +2295,14 @@ class Dlss(Step):
             return (ctx.dest / DLSS_DLL).is_file()
         return True
 
+    def verify(self, ctx, record):
+        if record.get('failed'):
+            return False   # a failed download is retried when an update or a recovery verifies what was kept
+        if record.get('installed'):
+            target = ctx.dest / DLSS_DLL
+            return target.is_file() and file_sha256(target) == DLSS_SHA256
+        return self.current(ctx, record)
+
     def run(self, ctx):
         if not getattr(ctx.options, 'dlss', False):
             return {}
@@ -2169,6 +2381,14 @@ class Fsr(Step):
             # A differing library still belongs to the player; only a missing pinned member needs repair.
             return any(file_sha256(path) != sha for path, sha in present) or len(present) == len(FSR_FILES)
         return not record.get('installed') or all((ctx.dest / name).is_file() for name, _, _ in FSR_FILES)
+
+    def verify(self, ctx, record):
+        if record.get('failed'):
+            return False
+        if record.get('installed'):
+            return all((ctx.dest / name).is_file() and file_sha256(ctx.dest / name) == sha
+                       for name, _, sha in FSR_FILES)
+        return self.current(ctx, record)
 
     def run(self, ctx):
         if not getattr(ctx.options, 'fsr', False):

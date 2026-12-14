@@ -53,11 +53,9 @@ static void fail(void)
    folder, so the verified python zip waits in actualizacion\ with an aplicar.json marker, and this
    launcher — the one program of the folder that runs before python and exits as soon as it starts —
    applies it: tar.exe (in every Windows since 10 1803) unpacks it over the folder, the staged
-   manifiesto-nuevo.json takes manifiesto.json's place, and the marker goes away. The manifiesto
-   moves only after the unpacking succeeded in this run: when the zip or the staged manifiesto is
-   missing or corrupt, or the unpacking fails, everything stays, python starts with the old folder,
-   and installer/selfupdate.py detects the incomplete update and resumes or redoes it instead of
-   counting it as installed. */
+   manifiesto-nuevo.json takes manifiesto.json's place, and the marker goes away. When the unpacking
+   fails the zip, the manifest and the marker all stay, python starts with the old folder, and the
+   next start tries again. */
 static void apply_staged(const wchar_t *folder)
 {
     wchar_t staging[PATH_CHARS], marker[PATH_CHARS], zip[PATH_CHARS], nuevo[PATH_CHARS],
@@ -65,14 +63,8 @@ static void apply_staged(const wchar_t *folder)
     if (swprintf(staging, PATH_CHARS, L"%ls\\actualizacion", folder) < 0) return;
     if (swprintf(marker, PATH_CHARS, L"%ls\\aplicar.json", staging) < 0 ||
         GetFileAttributesW(marker) == INVALID_FILE_ATTRIBUTES) return;
-    /* Both halves must be there before anything is touched: a marker without its zip or its
-       staged manifiesto is a cancelled or corrupt update, not an installed one. */
-    if (swprintf(zip, PATH_CHARS, L"%ls\\TotK-Setup-python.zip", staging) < 0 ||
-        GetFileAttributesW(zip) == INVALID_FILE_ATTRIBUTES) return;
-    if (swprintf(nuevo, PATH_CHARS, L"%ls\\manifiesto-nuevo.json", staging) < 0 ||
-        swprintf(destino, PATH_CHARS, L"%ls\\manifiesto.json", folder) < 0 ||
-        GetFileAttributesW(nuevo) == INVALID_FILE_ATTRIBUTES) return;
-    {
+    if (swprintf(zip, PATH_CHARS, L"%ls\\TotK-Setup-python.zip", staging) >= 0 &&
+        GetFileAttributesW(zip) != INVALID_FILE_ATTRIBUTES) {
         int applied = 0;
         if (GetSystemWindowsDirectoryW(tar, PATH_CHARS) &&
             swprintf(tar + wcslen(tar), PATH_CHARS - wcslen(tar), L"\\System32\\tar.exe") >= 0 &&
@@ -91,11 +83,12 @@ static void apply_staged(const wchar_t *folder)
             }
         }
         if (!applied) return;   /* the zip stays for the next start, and the manifest with it */
+        DeleteFileW(zip);
     }
-    /* Only now may the update count as installed. If the manifiesto cannot move, the zip and the
-       marker stay so the next start applies the same verified zip again. */
-    if (!MoveFileExW(nuevo, destino, MOVEFILE_REPLACE_EXISTING)) return;
-    DeleteFileW(zip);
+    if (swprintf(nuevo, PATH_CHARS, L"%ls\\manifiesto-nuevo.json", staging) >= 0 &&
+        swprintf(destino, PATH_CHARS, L"%ls\\manifiesto.json", folder) >= 0 &&
+        GetFileAttributesW(nuevo) != INVALID_FILE_ATTRIBUTES)
+        MoveFileExW(nuevo, destino, MOVEFILE_REPLACE_EXISTING);
     DeleteFileW(marker);
 }
 

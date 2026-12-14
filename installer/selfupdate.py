@@ -5,14 +5,8 @@ A release publishes, beside the full zip as always, one zip per component — 'p
 size and each component's content hash. The window runs this module before it opens (installer/gui.py):
 it compares the folder's own manifiesto.json with the newest release of its own branch and downloads,
 verifies and unpacks only the components whose content hash changed. Nothing is applied until every
-download has verified. A cancelled or failed update is not forgotten and never counted as installed:
-the staging folder keeps a journal (estado.json), the verified component zips and any partial
-download (.part), and manifiesto.json is only replaced once every component has been applied (or,
-for python, staged for the launcher). The next start detects the journal and resumes — partial
-downloads continue with an HTTP Range request, verified zips are not downloaded again, and an
-interrupted application is simply applied again from those zips. Anything that does not verify
-(a journal for another release, a corrupt or oversized partial, a zip whose hash mismatches) is
-discarded and that component, or the whole update, starts again from zero.
+download has verified, so a cancelled or failed update leaves the folder exactly as it was, and the
+next start tries again.
 
 Channels: rerun and dev publish as GitHub prereleases and main as the stable Latest, so
 /releases/latest is main alone and must never update a rerun/dev setup across branches. The
@@ -40,7 +34,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -52,7 +45,6 @@ API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases?per_page=10
 CANALES = ('rerun', 'dev', 'main')   # the release branches; main is stable, the rest prerelease
 COMPONENTES = ('python', 'compilador', 'codigo')
 STAGING = 'actualizacion'      # the staging folder inside the setup folder
-JOURNAL = 'estado.json'        # in staging: which update was in progress, and in which phase
 OK, RESTART = 'ok', 'restart'   # check_and_update's answers: open the window, or relaunch the setup
 TIMEOUT = 30                    # seconds without an answer before a read gives up
 
@@ -174,137 +166,18 @@ def _manifiesto(texto):
         return None
 
 
-def _escribir_atomico(path, texto):
-    """Write texto to path through a temporary name, so a cancel or a crash never leaves half a
-    manifiesto or journal under the real name."""
-    tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(texto, encoding='utf-8', newline='\n')
-    os.replace(tmp, path)
-
-
-def _journal_guardar(staging, tag, fase, cambiados):
-    datos = {'formato': 1, 'tag': tag, 'fase': fase,
-             'componentes': {c['nombre']: {k: c[k] for k in ('archivo', 'sha256', 'bytes', 'contenido')}
-                             for c in cambiados}}
-    _escribir_atomico(staging / JOURNAL, json.dumps(datos, indent=1, ensure_ascii=False) + '\n')
-
-
-def _journal_valido(staging, tag, cambiados):
-    """True when staging's journal is this very update (same release, same changed components with
-    the same hashes), so what it holds may be resumed. A missing journal is not corruption — a
-    staging folder from before journals, or one the launcher half-applied, is inspected file by
-    file instead — but a journal that is unreadable or names another update condemns the folder."""
-    try:
-        texto = (staging / JOURNAL).read_text(encoding='utf-8')
-    except OSError:
-        return None
-    try:
-        datos = json.loads(texto)
-        esperado = {c['nombre']: {k: c[k] for k in ('archivo', 'sha256', 'bytes', 'contenido')}
-                    for c in cambiados}
-        return datos.get('formato') == 1 and datos.get('tag') == tag \
-            and datos.get('componentes') == esperado
-    except (ValueError, AttributeError):
-        return False
-
-
-def _zip_valido(path, componente):
-    try:
-        return path.stat().st_size == componente['bytes'] and _sha256(path) == componente['sha256']
-    except OSError:
-        return False
-
-
-def _preparar_staging(root, tag, cambiados):
-    """The staging folder ready for this update, keeping whatever a cancelled or failed earlier
-    attempt left that still verifies: a whole zip that hashes right is kept, a partial download
-    (.part) no bigger than its zip is kept to resume, and everything else — another release's
-    journal, a corrupt zip, an oversized partial, stray markers — is discarded so that part
-    starts from zero. Returns the folder."""
-    staging = root / STAGING
-    if staging.is_dir() and _journal_valido(staging, tag, cambiados) is False:
-        _log(root, 'actualizacion incompleta de otra version o con el diario corrupto: '
-                   'se descarta y se empieza de cero')
-        shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(exist_ok=True)
-    esperados = {}
-    for c in cambiados:
-        esperados[c['archivo']] = c
-        esperados[c['archivo'] + '.part'] = c
-    for entrada in list(staging.iterdir()):
-        componente = esperados.get(entrada.name)
-        if componente is None:
-            # aplicar.json / manifiesto-nuevo.json of an attempt whose python zip is gone or whose
-            # release was superseded, and any other stray: the marker must never bless an update
-            # this run has not verified, so it goes; it is rewritten when python is staged again.
-            if entrada.is_dir():
-                shutil.rmtree(entrada, ignore_errors=True)
-            else:
-                entrada.unlink(missing_ok=True)
-        elif entrada.name.endswith('.part'):
-            if entrada.stat().st_size > componente['bytes']:
-                _log(root, f'descarga parcial de {componente["archivo"]} corrupta '
-                           f'(mas grande que el zip): se empieza de cero')
-                entrada.unlink(missing_ok=True)
-        elif not _zip_valido(entrada, componente):
-            _log(root, f'zip de {componente["archivo"]} corrupto en la carpeta de actualizacion: '
-                       'se descarta y se descarga de cero')
-            entrada.unlink(missing_ok=True)
-            (staging / (componente['archivo'] + '.part')).unlink(missing_ok=True)
-    return staging
-
-
-def _descargar(url, destino, progreso, hechos, total, esperado=None):
+def _descargar(url, destino, progreso, hechos, total):
     """Stream url into destino, counting its bytes into the window's progress (hechos of total so
-    far, across every component). The bytes land in destino's .part first: a cancel keeps the
-    partial, the next attempt resumes it with a Range request (a server that ignores the range
-    restarts that file, and the progress with it), and only a complete download takes destino's
-    name. False when the window's Cancel was pressed; a truncated stream raises, leaving the
-    partial in place to resume."""
-    parte = destino.with_name(destino.name + '.part')
-    for intento in range(2):
-        ya = parte.stat().st_size if parte.is_file() else 0
-        if esperado is not None and ya > esperado:
-            parte.unlink(missing_ok=True)
-            ya = 0
-        peticion = _peticion(url)
-        if ya:
-            peticion.add_header('Range', f'bytes={ya}-')
-        try:
-            respuesta = urllib.request.urlopen(peticion, timeout=TIMEOUT)
-        except urllib.error.HTTPError as e:
-            if e.code == 416 and ya and esperado is not None and ya == esperado:
-                os.replace(parte, destino)   # the partial was already the whole file
+    far, across every component). False when the window's Cancel was pressed."""
+    with urllib.request.urlopen(_peticion(url), timeout=TIMEOUT) as r, open(destino, 'wb') as f:
+        while True:
+            bloque = r.read(1 << 18)
+            if not bloque:
                 return True
-            if e.code == 416 and ya and intento == 0:
-                parte.unlink(missing_ok=True)   # the server will not resume this partial: from zero
-                continue
-            raise
-        with respuesta:
-            estado = getattr(respuesta, 'status', 200)
-            cabecera = respuesta.headers.get('Content-Range', '') if respuesta.headers else ''
-            if ya and not (estado == 206 and cabecera.startswith(f'bytes {ya}-')):
-                ya = 0   # the range was ignored or answered for another offset: this file from zero
-            hechos[0] += ya
-            escritos = ya
-            with open(parte, 'ab' if ya else 'wb') as f:
-                while True:
-                    bloque = respuesta.read(1 << 18)
-                    if not bloque:
-                        break
-                    f.write(bloque)
-                    escritos += len(bloque)
-                    hechos[0] += len(bloque)
-                    if esperado is not None and escritos > esperado:
-                        raise ValueError(f'la descarga de {destino.name} es mas grande que el zip')
-                    if not progreso.avance(hechos[0], total):
-                        return False
-        if esperado is not None and parte.stat().st_size != esperado:
-            raise ConnectionError(f'la descarga de {destino.name} quedo incompleta '
-                                  f'({parte.stat().st_size} de {esperado} bytes)')
-        os.replace(parte, destino)
-        return True
-    return False
+            f.write(bloque)
+            hechos[0] += len(bloque)
+            if not progreso.avance(hechos[0], total):
+                return False
 
 
 def _sha256(path):
@@ -315,20 +188,15 @@ def _sha256(path):
     return h.hexdigest()
 
 
-def _extraer(zip_path, root, progreso=None):
+def _extraer(zip_path, root):
     """Unpack a component zip over the setup folder. Every entry must stay inside it: a name that
-    escapes (absolute, or with a '..' part) refuses the whole component before anything is written.
-    The window's Cancel is honoured between entries: it raises _Cancelado with some files already
-    replaced, which is safe only because manifiesto.json has not moved yet and the journal plus
-    the kept zip make the next start apply the whole component again."""
+    escapes (absolute, or with a '..' part) refuses the whole component before anything is written."""
     with zipfile.ZipFile(zip_path) as z:
         for info in z.infolist():
             partes = Path(info.filename).parts
             if Path(info.filename).is_absolute() or '..' in partes or not partes:
                 raise ValueError(f'entrada fuera de la carpeta: {info.filename}')
         for info in z.infolist():
-            if progreso is not None and progreso.cancelado:
-                raise _Cancelado
             destino = root.joinpath(*Path(info.filename).parts)
             if info.is_dir():
                 destino.mkdir(parents=True, exist_ok=True)
@@ -377,9 +245,8 @@ class VentanaProgreso:
         return not self.cancelado
 
     def fallo(self, texto):
-        """A failed update: say so and wait for Continue — manifiesto.json still names the old
-        release and the verified progress stays staged for the next start, but the player should
-        know the update did not finish."""
+        """A failed update: say so and wait for Continue — the folder is untouched and the window
+        opens as it is, but the player should know the update did not happen."""
         self.accion.config(text=texto)
         self.boton.config(text=self.cat('upd.continue'), command=self._seguir)
         self.esperando = True
@@ -419,23 +286,15 @@ def check_and_update(layout, lang='en', ventana=True, pre_release=None):
     root = Path(layout.root)
     if layout.dev or os.environ.get('TOTK_NO_AUTOUPDATE'):
         return OK
-    staging = root / STAGING
-    if (staging / JOURNAL).is_file() or (staging / 'aplicar.json').is_file():
-        # An earlier attempt was cancelled, failed or interrupted: it is resumed or redone below,
-        # never counted as installed — manifiesto.json only moves at the very end of an update.
-        _log(root, 'actualizacion incompleta detectada en la carpeta de actualizacion: '
-                   'se recupera o se empieza de cero, no se da por instalada')
     try:
         texto_local = (root / 'manifiesto.json').read_text(encoding='utf-8')
     except OSError:
-        texto_local = ''
-    local = _manifiesto(texto_local) if texto_local else None
+        _log(root, 'sin manifiesto.json: carpeta anterior a los componentes, no se comprueba')
+        return OK   # a folder from before the components: nothing to compare against
+    local = _manifiesto(texto_local)
     if local is None:
-        # A missing or corrupt manifiesto no longer ends the check forever: with the branch proved
-        # by the VERSION commit, every component counts as changed and the update rewrites it.
-        # Without that proof it still fails closed below, as a folder from before the components.
-        _log(root, 'manifiesto.json ausente o no valido: se intentara repararlo desde cero '
-                   'si el commit de VERSION prueba la rama')
+        _log(root, 'manifiesto.json no valido: no se comprueba')
+        return OK
     canal = _canal(texto_local)
     origen_canal = 'manifiesto' if canal else None
     guardado = recent.read_pre_release() if pre_release is None else pre_release
@@ -471,15 +330,8 @@ def check_and_update(layout, lang='en', ventana=True, pre_release=None):
         _log(root, f'candidata {release.get("tag_name")}: su manifiesto dice canal '
                    f'{canal_remoto}, no {canal}; rechazada')
         return OK   # the candidate's manifiesto must agree, or be the opted-in prerelease branch
-    cambiados = [remoto[n] for n in COMPONENTES
-                 if local is None or remoto[n]['contenido'] != local[n]['contenido']]
+    cambiados = [remoto[n] for n in COMPONENTES if remoto[n]['contenido'] != local[n]['contenido']]
     if not cambiados:
-        if staging.is_dir():
-            # manifiesto.json already names this release, so a staging folder left behind is the
-            # remains of the update that installed it (the launcher moved the manifiesto and died
-            # before cleaning up, or python was staged and applied): it is finished, not pending.
-            shutil.rmtree(staging, ignore_errors=True)
-            _log(root, 'restos de la actualizacion ya instalada retirados')
         _log(root, f'canal {canal} ({origen_canal}), pre-release '
                    f'{"si" if pre_release else "no"}: al dia con {release.get("tag_name")}')
         return OK
@@ -505,85 +357,45 @@ def check_and_update(layout, lang='en', ventana=True, pre_release=None):
             progreso = VentanaProgreso(cat, release.get('tag_name', ''))
         except Exception:
             progreso = _SinVentana()   # no window could open: update in silence rather than not at all
+    staging = root / STAGING
     try:
-        staging = _preparar_staging(root, release.get('tag_name'), cambiados)
-        _journal_guardar(staging, release.get('tag_name'), 'descargando', cambiados)
+        staging.mkdir(exist_ok=True)
         total = sum(c['bytes'] for c in cambiados)
         hechos = [0]
         for c in cambiados:
+            progreso.fase(cat('upd.downloading', name=c['archivo'],
+                              amount=amount(cat, hechos[0], total, 'bytes')))
             destino = staging / c['archivo']
-            if _zip_valido(destino, c):
-                hechos[0] += c['bytes']   # recovered from the cancelled attempt: not downloaded again
-                _log(root, f'{c["archivo"]} ya estaba descargado y verifica: se recupera')
-                continue
-            base = hechos[0]
-            for intento in range(2):
-                hechos[0] = base
-                if not progreso.fase(cat('upd.downloading', name=c['archivo'],
-                                         amount=amount(cat, hechos[0], total, 'bytes'))):
-                    raise _Cancelado
-                try:
-                    descargado = _descargar(assets[c['archivo']], destino, progreso, hechos, total,
-                                            esperado=c['bytes'])
-                except ValueError:
-                    if intento:
-                        raise
-                    _log(root, f'la descarga de {c["archivo"]} es mas grande que el zip: '
-                               'se descarta y se descarga de cero')
-                    (staging / (c['archivo'] + '.part')).unlink(missing_ok=True)
-                    continue
-                if not descargado:
-                    raise _Cancelado
-                if _zip_valido(destino, c):
-                    break
-                # A complete download that does not hash right is corrupt — a resumed partial with
-                # a wrong prefix lands here too: discard it and take this component from zero once.
-                _log(root, f'la descarga de {c["archivo"]} no verifica: se descarta y se '
-                           'descarga de cero')
-                destino.unlink(missing_ok=True)
-                (staging / (c['archivo'] + '.part')).unlink(missing_ok=True)
-                if intento:
-                    raise ValueError(f"la descarga de {c['archivo']} no verifica")
-        _journal_guardar(staging, release.get('tag_name'), 'aplicando', cambiados)
-        if not progreso.fase(cat('upd.applying')):
-            raise _Cancelado
+            if not _descargar(assets[c['archivo']], destino, progreso, hechos, total):
+                raise _Cancelado
+            if destino.stat().st_size != c['bytes'] or _sha256(destino) != c['sha256']:
+                raise ValueError(f"la descarga de {c['archivo']} no verifica")
+        progreso.fase(cat('upd.applying'))
         queda_python = False
         for c in cambiados:
             if c['nombre'] == 'python':
                 queda_python = True   # staged: the launcher applies it before python starts
                 continue
-            try:
-                _extraer(staging / c['archivo'], root, progreso)
-            except (zipfile.BadZipFile, ValueError):
-                # The zip verified by hash yet will not unpack: it is corrupt in a way the hash
-                # cannot see, so it goes and the next start downloads it from zero and reapplies.
-                (staging / c['archivo']).unlink(missing_ok=True)
-                _journal_guardar(staging, release.get('tag_name'), 'descargando', cambiados)
-                raise
-            # The zip stays until manifiesto.json moves: a cancel or crash from here on reapplies
-            # from it instead of downloading again, and never counts as installed meanwhile.
+            _extraer(staging / c['archivo'], root)
+            (staging / c['archivo']).unlink()
         if queda_python:
-            _escribir_atomico(staging / 'manifiesto-nuevo.json', texto_remoto)
-            _journal_guardar(staging, release.get('tag_name'), 'esperando-python', cambiados)
-            _escribir_atomico(staging / 'aplicar.json', '{}\n')   # the marker goes last
+            (staging / 'manifiesto-nuevo.json').write_text(texto_remoto, encoding='utf-8', newline='\n')
+            (staging / 'aplicar.json').write_text('{}\n', encoding='utf-8', newline='\n')
             progreso.cerrar()
             _log(root, 'componente python en espera: el lanzador lo aplica al reiniciar')
             return RESTART
-        _escribir_atomico(root / 'manifiesto.json', texto_remoto)
-        shutil.rmtree(staging, ignore_errors=True)
+        (root / 'manifiesto.json').write_text(texto_remoto, encoding='utf-8', newline='\n')
         progreso.cerrar()
         _log(root, f'actualizado a {release.get("tag_name")}')
         return OK
     except _Cancelado:
-        # The journal, the verified zips and the partial download stay: the next start resumes
-        # where this one stopped, and manifiesto.json still names the old release.
+        shutil.rmtree(staging, ignore_errors=True)
         progreso.cerrar()
-        _log(root, 'actualizacion cancelada por el usuario: el progreso queda guardado '
-                   'para recuperarlo al abrir de nuevo, sin darla por instalada')
+        _log(root, 'actualizacion cancelada por el usuario')
         return OK
     except Exception as e:
-        _log(root, f'actualizacion fallida: {type(e).__name__} {e}; el progreso verificado '
-                   'queda guardado para el proximo intento, sin darla por instalada')
+        shutil.rmtree(staging, ignore_errors=True)
+        _log(root, f'actualizacion fallida: {type(e).__name__} {e}')
         progreso.fallo(cat('upd.failed'))
         return OK
 

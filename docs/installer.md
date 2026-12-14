@@ -154,7 +154,19 @@ loads the saves 1.4.3 wrote.
 11. **Clean up** the temp folder, except the generated C and the objects (about 1.3 GB), and write
    `build-cache/rebuild.txt` in the install folder.
 
-A cancelled or failed setup resumes from the last finished step (`totk-install.json`).
+A cancelled, failed or killed setup resumes from the last finished step (`totk-install.json`). While a run is
+going it journals itself in that file (`run`: the release it is updating to, the step running, the steps finished),
+written before each step touches the folder; the recorded `release` moves only when a run finishes whole, in the
+same write that clears the journal. A half-updated folder is therefore never counted as installed: the next setup
+on it detects the journal, keeps the finished steps, verifies every kept step's output in full (the RomFS hash,
+the build kit against the setup's files, the exe/index/DLL hashes, every patch folder against its manifest, the
+shader pack's index) and redoes from zero any step whose output was left half written or has since corrupted.
+The window says so on the form when the chosen folder holds such a journal. A folder whose `totk-install.json`
+was lost or corrupted but whose files are an installation (`romfs/`, `exefs/`, the game) is recognised by them:
+the unreadable record is moved aside (`totk-install.json.corrupt-<time>`, never deleted), the extraction is
+adopted only when its full RomFS hash verifies (no game files or keys needed then; one that does not verify asks
+for them and extracts again), and everything else is rebuilt from zero, keeping `mods/`, `profile/` and
+`totk.ini`. A record a newer installer wrote is never touched.
 
 ## Rebuilding for the mods
 
@@ -209,7 +221,11 @@ python -m installer --base FILE --update FILE --keys FILE --lang CODE --dest DIR
   Chinese text, and only when `shared-fonts/` is not already in the install folder.
 - stdout: one JSON event per line, types `start`, `plan`, `step` (started, done, skipped), `progress` (step, phase,
   done/total/unit), `space` (bytes needed and free on the install disk and the temp disk), `warning`, `error`, `end` (`installer/events.py`). Messages are ids with parameters;
-  `installer/text/en.json` holds their English text. The human-readable log goes to `<temp>/logs/`.
+  `installer/text/en.json` holds their English text. The human-readable log goes to `<temp>/logs/` and reads as
+  sentences, not JSON: the setup release and folders, the recorded state it found (release, game version, steps
+  recorded, an interrupted run's journal, a rebuilt record), the plan with the reason each step runs or is
+  skipped, every full verification of kept output and its result, each step with its seconds, and a closing
+  summary of what ran and whether the recorded release moved or the folder was left half updated for the next run.
 - Exit codes: 0 done, 1 failed, 2 bad command line, 3 cancelled. The window cancels with Ctrl+Break to the
   installer's process group.
 - Each step records a key over its inputs (runner.py). A step with the recorded key and intact output is skipped, so

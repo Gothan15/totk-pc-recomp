@@ -3,6 +3,7 @@
 Every event has "type" and "t" (seconds since the start). Types:
 
     start     release, mode (install, resume, update), dest, log, steps (the step ids in order)
+    plan      run (step ids that run), skip ({step id: reason})
     step      step, state: started | done (seconds) | skipped (reason: current, not_needed)
     progress  step, phase, and done/total/unit (bytes, chunks, objects, shaders) when the amount is known
     space     dest, need, free (bytes on the install disk; with the temp folder on the same disk need includes it),
@@ -72,8 +73,23 @@ class Reporter:
         return event
 
     def describe(self, e):
+        """One log line for an event: the log file is what a failed or interrupted install is read from, so
+        every event reads as a sentence there instead of a JSON object."""
         c = self.catalog
         kind = e['type']
+        if kind == 'start':
+            return (f'start: {e.get("mode")} to release {e.get("release")} on {e.get("dest")} '
+                    f'(log {e.get("log")}); steps {", ".join(e.get("steps") or [])}')
+        if kind == 'plan':
+            skip = ', '.join(f'{step} ({reason})' for step, reason in (e.get('skip') or {}).items())
+            return f'plan: run {", ".join(e.get("run") or []) or "nothing"}; skip {skip or "nothing"}'
+        if kind == 'space':
+            gib = lambda n: f'{(n or 0) / 2**30:.1f} GiB'  # noqa: E731
+            return (f'space: install folder needs {gib(e.get("need"))} of {gib(e.get("free"))} free on '
+                    f'{e.get("dest")}; temp needs {gib(e.get("temp_need"))} of {gib(e.get("temp_free"))} free '
+                    f'on {e.get("temp")}' + (' (same disk)' if e.get('same_disk') else ''))
+        if kind == 'end':
+            return f'end: {e.get("result")} in {e.get("seconds")} s'
         if kind == 'step':
             name = render(c, 'step.' + e['step'])
             extra = f' ({e["seconds"]:.1f} s)' if 'seconds' in e else f' ({e["reason"]})' if 'reason' in e else ''
