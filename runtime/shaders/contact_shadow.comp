@@ -23,15 +23,58 @@ layout(push_constant) uniform Params {
     vec4 opt;     // contact debug mode, sun visibility bound, AO strength (0..3), AO radius in metres
     vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
     vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
+    vec4 env;     // AO environment (vk_contact.c march): x: strength by main-light elevation (the hour), y: sun-visibility ramp, z/w: the current palette's FogStart/FogEnd in metres when the host knows them, else 0/0
 } pc;
 
-// The scene colour already holds the game's fog, so darkening it whole darkens the fog too and distant
-// occluded ground reads as dark silhouettes through haze. Fading the occlusion out with distance puts the
-// fog back on top in effect: near detail keeps full AO, the far field returns to the fogged colour.
-float fog_fade(float z) { return 1.0 - smoothstep(30.0, 80.0, z); }
+// Natural AO. The scene colour already holds the game's fog, so darkening it whole darkens the fog too and
+// distant occluded ground reads as dark silhouettes through haze. One distance fade, in one place, puts the
+// fog back on top in effect: full AO to 45 m, easing to a 20% floor at 160 m (past the 125 m grass range, so
+// the grass edge carries no AO ring), holding that floor to 240 m and tapering to nothing at the 360 m domain
+// end so the domain itself draws no ring either. XeGTAO's own 40-80 m fade is gone: two fades multiplied made
+// the steep band this replaces. The fallback is calibrated on the palettes the game ships (Hyrule
+// Rebeautified's EnvPalette: most MainField and sky palettes FogStart 0 / FogEnd 300, Frost and Cloudy
+// -20/400, CavePalette 100-180, shrines 15/80): at 125 m the overworld fog is already about 40% of the
+// colour, so the AO there is down to about a third. When the host can name the current palette's real
+// FogStart/FogEnd (pc.env.zw, not exposed to this pass today: the palette interpolation lives in the guest
+// and no row of the composite's uniform block is identified as fog), the fade follows that fog instead:
+// 20% floor plus 80% of the unfogged share.
+const float AO_FAR = 360.0;   // the AO domain's end in metres: tile, a-trous, composite and main pass all stop here
+float ao_distance_fade(float z) {
+    float fade;
+    if (pc.env.w > pc.env.z + 1.0) {
+        float fog = clamp((z - pc.env.z) / (pc.env.w - pc.env.z), 0.0, 1.0);
+        fade = 0.20 + 0.80 * (1.0 - fog);
+    } else {
+        fade = mix(0.20, 1.0, 1.0 - smoothstep(45.0, 160.0, z));
+    }
+    return fade * (1.0 - smoothstep(240.0, AO_FAR, z));
+}
 // Soft occlusion curve: weak occlusion barely darkens, strong occlusion still grounds the contact. A plain
 // linear multiply is what makes AO read as grey dirt on bright ground.
 float ao_curve(float ao) { return ao * ao * (3.0 - 2.0 * ao); }
+// AO occludes ambient light only. Where the sun reaches a surface turned toward it, most of its colour is
+// direct light the occlusion must not take away, so the occlusion is scaled down by up to 70% there; in
+// shadow, turned away, underground or with no visibility bound it keeps its full weight. pc.env.y ramps the
+// term in with the returning visibility, as the contact strength ramps, so a lost lighting pass does not pop.
+float ambient_share(vec3 normal, float vis) {
+    return 1.0 - 0.7 * clamp(vis, 0.0, 1.0) * max(dot(normal, pc.light.xyz), 0.0) * clamp(pc.env.y, 0.0, 1.0);
+}
+// Occlusion amount to visibility: strength, curve, the one distance fade and the hour factor, with the
+// darkening capped at 60% so the visibility floor is 0.40 however strong the setting: past that AO crushes
+// caves and night shade to black instead of grounding them.
+float ao_visibility(float occ, float z) {
+    float amount = clamp(pc.opt.z * ao_curve(clamp(occ, 0.0, 1.0)) * ao_distance_fade(z) * pc.env.x, 0.0, 0.60);
+    return 1.0 - amount;
+}
+// Fake multi-bounce: light bouncing between nearby surfaces lifts the occlusion where the surface is bright.
+// The scene colour stands in for the albedo (it also holds the lighting and the fog, so bright fog lifts the
+// AO too, which is the same direction the fog fade pushes). The geometric series of bounces,
+// v * (1 + a(1-v) + a^2(1-v)^2 + ...) = v / (1 - a(1-v)), per channel, with the albedo capped and scaled so
+// the lift stays a lift and never a glow.
+vec3 ao_bounce(vec3 scene_rgb, float v) {
+    vec3 albedo = clamp(scene_rgb, 0.0, 1.0) * 0.85;
+    return v / (1.0 - 0.7 * albedo * (1.0 - v));
+}
 
 float metres(float d) {   // the linear depth target's value as the distance in front of the camera
     return pc.depth.x + d * (pc.proj.z - pc.depth.x);
@@ -314,7 +357,7 @@ float xegtao_sample(ivec2 px, vec3 p, vec3 normal) {
     }
     if (open_visibility < 0.001) return 0.0;
     float ao = 1.0 - max(0.03, pow(clamp(visibility / open_visibility, 0.0, 1.0), 2.2));
-    return ao * smoothstep(1.0, 4.0, projected.y) * (1.0 - smoothstep(40.0, 80.0, -p.z));
+    return ao * smoothstep(1.0, 4.0, projected.y);   // the projected-size fade only: distance is ao_distance_fade's, once, at the composite
 }
 
 // One 3x3 denoise step at tile texel i, reading the raw occlusion (stage 0) or the first stage's result
@@ -381,7 +424,7 @@ float xegtao_tile() {
         xe_occlusion[i] = 0.0;
         xe_depths[i] = 0.0;
         xe_normals[i] = vec3(0.0);
-        if (d > 0.0 && d < 0.999 && z <= 80.0) {
+        if (d > 0.0 && d < 0.999 && z <= AO_FAR) {
             vec3 p = view_pos((vec2(px) + 0.5) * pc.size.zw, z);
             // One read feeds the normal and the edge weights: from the shared ring where it was loaded,
             // left, right, up, down as neighbour_depths returns them.
@@ -428,8 +471,8 @@ void xegtao_atrous() {
         return;
     }
     float zc = metres(d);
-    if (zc > 80.0) {
-        // Past the AO's own fade the main pass wrote 0 and the composite refuses the pixel anyway; averaging
+    if (zc > AO_FAR) {
+        // Past the AO domain the main pass wrote 0 and the composite refuses the pixel anyway; averaging
         // its neighbours in here only fed the next stage taps the composite would discard. Zero, as the sky.
         imageStore(ao_out, px, vec4(0.0));
         return;
@@ -474,11 +517,13 @@ void xegtao_composite() {
     float ao = texelFetch(ao_in, px, 0).x;
     if (ao <= 0.001) return;
     float d = texelFetch(lin_depth, px, 0).x;
-    if (!(d > 0.0 && d < 0.999) || metres(d) > 80.0) return;   // the sky and the far field keep no AO
-    float k = 1.0 - min(1.0, pc.opt.z * ao_curve(ao)) * fog_fade(metres(d));
-    if (k >= 0.999) return;
+    if (!(d > 0.0 && d < 0.999) || metres(d) > AO_FAR) return;   // the sky and past the AO domain keep no AO
+    // The buffer's occlusion already carries the ambient share (the main pass baked it in, where the normal
+    // and the sun visibility are); strength, curve, fade, hour, floor and bounce apply here, once.
+    float v = ao_visibility(ao, metres(d));
+    if (v >= 0.999) return;
     vec4 c = imageLoad(scene, px);
-    imageStore(scene, px, vec4(c.rgb * k, c.a));
+    imageStore(scene, px, vec4(c.rgb * ao_bounce(c.rgb, v), c.a));
 }
 #else
 // HBAO+ style obscurance: distance-weighted normal elevation over 32 radial depth taps and four detail taps.
@@ -493,11 +538,13 @@ float obscurance(ivec2 q, vec3 p, vec3 normal, float radius_sq) {
     return max(elevation - 0.08, 0.0) * (1.0 - dist_sq / radius_sq);
 }
 
+// The occlusion amount alone (0: open, 1: fully occluded), as XeGTAO's sample returns: strength, curve, the
+// one distance fade, the ambient share, the hour, the floor and the bounce all apply in main, once.
 float ambient_factor(ivec2 px, vec3 p, vec3 normal) {
-    if (!(dot(normal, normal) > 0.5)) return 1.0;
+    if (!(dot(normal, normal) > 0.5)) return 0.0;
     float radius = pc.opt.w;
     vec2 projected = 0.5 * pc.size.xy * pc.proj.xy * radius / -p.z;
-    if (projected.y <= 1.0) return 1.0;
+    if (projected.y <= 1.0) return 0.0;
     vec2 extent = min(projected, vec2(96.0));
     float radius_sq = radius * radius;
     // Neighbouring pixels use different directions within each 4x4 block.
@@ -522,8 +569,7 @@ float ambient_factor(ivec2 px, vec3 p, vec3 normal) {
     detail += obscurance(px + ivec2(0, -1), p, normal, radius_sq);
     detail += obscurance(px + ivec2(0, 1), p, normal, radius_sq);
     float occlusion = clamp(2.0 * coarse / float(DIRECTIONS * STEPS) + 0.25 * detail / 4.0, 0.0, 1.0);
-    float fade = smoothstep(1.0, 4.0, projected.y) * fog_fade(-p.z);
-    return 1.0 - min(1.0, pc.opt.z * ao_curve(occlusion)) * fade;
+    return occlusion * smoothstep(1.0, 4.0, projected.y);   // projected-size fade only, as XeGTAO's sample
 }
 #endif
 
@@ -569,7 +615,7 @@ void main() {
     float z = 0.0;
 #ifdef XE_GTAO
     // The tile already read this pixel's depth and kept it in metres, 0 exactly where the tests below would
-    // return (no surface, or past 80 m), so an active XeGTAO pass reuses that instead of fetching it again.
+    // return (no surface, or past the AO domain), so an active XeGTAO pass reuses that instead of fetching it again.
     z = xe_active ? xe_depths[int(gl_LocalInvocationID.y + 2) * TILE_X + int(gl_LocalInvocationID.x + 2)] : 0.0;
     if (xe_active) {
         if (!(z > 0.0)) {
@@ -587,7 +633,7 @@ void main() {
             return;
         }
         z = metres(d);
-        if (z > 80.0) {
+        if (z > AO_FAR) {
 #ifdef XE_GTAO
             if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
 #endif
@@ -598,7 +644,7 @@ void main() {
     // The contact shadow only attenuates pixels that receive direct sunlight. With no lighting pass bound this
     // frame (pc.opt.y == 0) the visibility is 0, not 1: the pass still runs for the AO, which does not need the
     // sun, and a visibility of 1 would darken every pixel whose march meets the roof or rock overhead.
-    float vis = pc.proj.w > 0.0 && pc.opt.y > 0.5 ? textureLod(sun_vis, uv, 0.0).a : 0.0;
+    float vis = pc.opt.y > 0.5 ? textureLod(sun_vis, uv, 0.0).a : 0.0;   // read even with the contact shadows off: the AO ambient share needs it
     // Some caves get a sun visibility of 1 all the same (the Rauru Settlement Ruins well), so where rock covers
     // most of the enclosure cube's upward face within reach, the visibility fades out before the march uses it.
     if (pc.depth.y > 0.5) {
@@ -615,12 +661,13 @@ void main() {
         imageStore(scene, px, vec4(vis, vis, vis, 1.0));
         return;
     }
-    if (pc.opt.z == 0.0 && vis <= 0.0 && pc.opt.x < 0.5) {
+    if (pc.opt.z == 0.0 && (vis <= 0.0 || pc.proj.w == 0.0) && pc.opt.x < 0.5) {   // no AO, and no contact shadow can darken
 #ifdef XE_GTAO
         if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
 #endif
         return;
     }
+    if (pc.opt.z == 0.0 && z > 80.0 && pc.opt.x < 0.5) return;   // contact shadows alone fade out by 80 m: no normal to derive past it
     vec3 p = view_pos(uv, z);
 #ifdef XE_GTAO
     // The tile already derived this pixel's normal from the same depths; reaching here means the centre depth
@@ -636,18 +683,22 @@ void main() {
         return;
     }
     if (k < 0.0) k = 1.0;
+    float ao_occ = 0.0;
 #ifdef XE_GTAO
     if (xe_buffer) {
-        // The occlusion goes to the buffer for the a-trous stages and the composite; the scene takes only the
-        // contact factor here, so the two darkenings still multiply exactly once each.
-        imageStore(ao_out, px, vec4(xe));
+        // The occlusion goes to the buffer for the a-trous stages and the composite, with the ambient share
+        // baked in here where the normal and the visibility are (the denoise then softens the share across a
+        // shadow edge as it softens the occlusion, and its depth guide stops both at silhouettes); the scene
+        // takes only the contact factor here, so the two darkenings still multiply exactly once each.
+        imageStore(ao_out, px, vec4(xe * ambient_share(normal, vis)));
     } else {
-        k *= 1.0 - min(1.0, pc.opt.z * ao_curve(xe)) * fog_fade(z);
+        ao_occ = xe * ambient_share(normal, vis);
     }
 #else
-    if (pc.opt.z > 0.0) k *= ambient_factor(px, p, normal);
+    if (pc.opt.z > 0.0) ao_occ = ambient_factor(px, p, normal) * ambient_share(normal, vis);
 #endif
-    if (k >= 0.999) return;
+    float v = pc.opt.z > 0.0 ? ao_visibility(ao_occ, z) : 1.0;
+    if (k >= 0.999 && v >= 0.999) return;
     vec4 c = imageLoad(scene, px);
-    imageStore(scene, px, vec4(c.rgb * k, c.a));
+    imageStore(scene, px, vec4(c.rgb * k * ao_bounce(c.rgb, v), c.a));
 }
