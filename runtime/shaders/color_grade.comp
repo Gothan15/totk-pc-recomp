@@ -13,9 +13,13 @@
 // Mode 2 (Natural) runs the same chain with the blue push taken out: Technicolor2's colour strength was
 // (0.075, 0, 0.220) and LiftGammaGain's gain (0.985, 1, 1.045) with blue-favouring lift and gamma, which put a
 // neutral grey's blue/red ratio at 1.30 in shadow, 1.16 at quarter tone and 1.07 near white -- a blue ink over
-// everything, worst in the dark. Natural uses strength (0.05, 0.02, 0.06) at higher saturation and neutral
-// lift/gamma with gain (1.01, 1, 0.99), landing that ratio at about 0.98 across the ramp: the same deband,
-// clarity, filmic curve and vignette, without the cold tint.
+// everything, worst in the dark. Natural uses strength (0.05, 0.02, 0.06) and neutral lift/gamma with gain
+// (1.01, 1, 0.99), landing that ratio at about 0.98 across the ramp: the same deband, clarity, filmic curve
+// and vignette, without the cold tint. Its contrast is real contrast, not a saturation trick: the global
+// saturation cuts the chain carried (Technicolor2's 0.80 mix toward grey, Tonemap's -0.05) are gone or
+// nearly so, and natural_contrast below adds a firm black point and a midtone S-curve on the luma alone
+// (the colour ratios ride the scale, so hues do not move), with saturation added selectively in the
+// midtones only, where the eye reads it, and none in the shadows or highlights.
 // and Vignette. Deband (by Niklas Haas, ReShade port by JPulowski) and Clarity (by Ioxa) are spatial, so this mode
 // runs in two stages around the blur cascade of runtime/shaders/color_blur.comp: stage 1 writes Deband and
 // Technicolor2 to an intermediate image, the cascade blurs that image's luma (the last vertical pass included, at
@@ -117,6 +121,25 @@ vec3 sweetfx_tonemap(vec3 c, float saturation) {
     vec3 diffcolor = c - vec3(dot(c, vec3(1.0 / 3.0)));
     c = (c + diffcolor * saturation) / (1.0 + diffcolor * saturation);
     return c;
+}
+
+// Natural's real contrast (grade mode 2, stage 2, after LiftGammaGain): a firm black point, a midtone
+// S-curve and selective saturation, replacing the global saturation cuts as the source of punch. The
+// curve l + 0.32*l*(1-l)*(2l-1) fixes 0, 0.5 and 1, steepens the midtones (slope about 1.16 at l = 0.5,
+// checked in tests/fase4_visual_check.py) and eases into both ends without clipping either; the black
+// point multiplies by smoothstep(0, 0.04, l), so the first few codes go to true black instead of the
+// lifted grey the chain's lift left, while quarter tones are untouched. It is applied as a scale on the
+// colour (curved / luma), so channel ratios -- hue and relative saturation -- are preserved; only the
+// selective term changes saturation, by up to +8 % at mid grey and nothing at black or white
+// (4*l*(1-l) is 1 at l = 0.5 and 0 at both ends).
+vec3 natural_contrast(vec3 c) {
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float l = clamp(luma, 0.0, 1.0);
+    float mid = 4.0 * l * (1.0 - l);
+    c = mix(vec3(luma), c, 1.0 + 0.08 * mid);   // selective saturation: midtones only, no global push
+    float curved = l + 0.32 * l * (1.0 - l) * (2.0 * l - 1.0);
+    curved *= smoothstep(0.0, 0.04, l);          // firm black point
+    return c * (curved / max(luma, 1e-4));
 }
 
 // SweetFX LiftGammaGain.
@@ -360,7 +383,7 @@ void main() {
         // Natural balances the strength across channels and keeps more of the colour (see the file head).
         c = deband(c, p);
         c = GRADE == 3 ? technicolor2(c, vec3(0.094118, 0.007843, 0.184314), 0.704)
-            : GRADE == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.80)
+            : GRADE == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.92)   // near-no global saturation cut: natural_contrast does the selective part
                          : technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
         imageStore(dst, p, vec4(c, 1.0));
         return;
@@ -371,11 +394,12 @@ void main() {
         // preset's values for Natural Frio, neutral lift/gamma and a barely warm gain for Natural -- then the
         // four adjustments and the vignette.
         c = clarity(c, clarity_blurred_luma(p));
-        c = sweetfx_tonemap(c, GRADE == 3 ? 0.132 : -0.05);
+        c = sweetfx_tonemap(c, GRADE == 3 ? 0.132 : GRADE == 2 ? 0.0 : -0.05);   // Natural: no global saturation term here either
         c = GRADE == 3 ? lift_gamma_gain(c, vec3(0.978), vec3(0.982, 0.972, 0.978), vec3(0.992, 1.0, 1.0))
             : GRADE == 2 ? lift_gamma_gain(c, vec3(0.985), vec3(0.985), vec3(1.01, 1.0, 0.99))
                          : lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995),
                                            vec3(0.985, 1.0, 1.045));
+        if (GRADE == 2) c = natural_contrast(c);   // firm black, midtone S, selective saturation
         if (GRADE == 3) {   // AmbientLight and the rest run in stage 3, over this intermediate
             imageStore(dst, p, vec4(c, 1.0));
             return;

@@ -652,6 +652,24 @@ static void res_grass_range(void) {
         rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; this game version has no "
                "blade-distance site, so the blades stay at the game's reach (TOTK_GRASS_RANGE=%d)",
                f[0], pct, t[0], t[0], t[1], t[1], pct);
+    // The clamp arithmetic, said once at start so the setting is not read as broken: on 1.4.3 the blade
+    // reach is capped by the game's LOD clamp (the product of the view factor, about 0.381 at 16:9, and
+    // the page factor is floored at 0.2454, so blades reach at most x1.55 however far the map goes;
+    // runtime/grass_lod.c logs the factor this session actually sees). 240 % asks exactly x1.55, so it
+    // is the recommended point: past it the map's textures and heap keep growing with the area -- 400 %
+    // is 2.8x the area of 240 % -- for map detail and the far ring only, not for blades. Nothing is
+    // capped here: the value set is the value used, this is the recommendation and its reason. Beating
+    // the clamp itself needs the clamp's own sites in the game code (the multiply sites are before it,
+    // recomp/patches-v143.txt), which are not located; until they are, x1.55 is the ceiling.
+    if (RT_V143 && pct > 240)
+        rt_log("resolution: grass_range %d %% is past the recommended 240 %%: blades ask x%.2f but the "
+               "game's LOD clamp caps them near x1.55 at 16:9 (about 97 m of blades), while the map "
+               "area is %.1fx the 240 %% setting's; 240 %% keeps the same blade reach for 36 %% of the "
+               "400 %% area. Nothing is capped: the extra area still buys map detail and the far ring",
+               pct, blade / 100.0f, (float)pct * (float)pct / (240.0f * 240.0f));
+    else if (RT_V143 && pct == 240)
+        rt_log("resolution: grass_range 240 %% is the recommended point at 16:9: blades x1.55, the most "
+               "the game's LOD clamp allows, for 36 %% of the 400 %% map area");
 }
 
 void res_init(void) {
