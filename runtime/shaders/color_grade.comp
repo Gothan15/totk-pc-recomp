@@ -3,8 +3,15 @@
 // image the FSR 1 pass or the blit then scales to the window. Brightness, contrast around mid-grey, saturation against
 // Rec. 709 luma, then a power curve: the order and ranges of STS78721's colour profiles (issue #136).
 //
-// Fork addition (grade mode 1, COLOR_PRESET = naturalfrio): the BotW Awakened-lite 0.9 preset with the Natural Frio
-// values, ported effect for effect in the preset's own order: Deband, Technicolor2, Clarity, Tonemap, LiftGammaGain
+// Fork addition (grade modes 1 and 2, COLOR_PRESET = naturalfrio and natural): mode 1 is the BotW Awakened-lite
+// 0.9 preset with the Natural Frio
+// values, ported effect for effect in the preset's own order: Deband, Technicolor2, Clarity, Tonemap, LiftGammaGain.
+// Mode 2 (Natural) runs the same chain with the blue push taken out: Technicolor2's colour strength was
+// (0.075, 0, 0.220) and LiftGammaGain's gain (0.985, 1, 1.045) with blue-favouring lift and gamma, which put a
+// neutral grey's blue/red ratio at 1.30 in shadow, 1.16 at quarter tone and 1.07 near white -- a blue ink over
+// everything, worst in the dark. Natural uses strength (0.05, 0.02, 0.06) at higher saturation and neutral
+// lift/gamma with gain (1.01, 1, 0.99), landing that ratio at about 0.98 across the ramp: the same deband,
+// clarity, filmic curve and vignette, without the cold tint.
 // and Vignette. Deband (by Niklas Haas, ReShade port by JPulowski) and Clarity (by Ioxa) are spatial, so this mode
 // runs in two stages around the blur cascade of runtime/shaders/color_blur.comp: stage 1 writes Deband and
 // Technicolor2 to an intermediate image, the cascade blurs that image's luma (the last vertical pass included, at
@@ -30,8 +37,8 @@ layout(push_constant) uniform P {
     ivec2 offset;   // the crop rectangle's corner in src
     ivec2 size;     // its size, the size of dst
     vec4 adj;       // brightness (added), contrast, saturation, gamma (exponent)
-    int grade;      // 1: run the Natural Frio chain around the adjustments
-    int stage;      // grade mode 1 only: 1 = Deband + Technicolor2 into the intermediate, 2 = the rest from it
+    int grade;      // 1: Natural Frio chain, 2: Natural (same chain, neutral balance), 0: adjustments only
+    int stage;      // grade modes only: 1 = Deband + Technicolor2 into the intermediate, 2 = the rest from it
     float exposure; // auto exposure correction in stops (0 when off)
     float sharpen;  // depth-aware sharpening amount, 0..0.85 (0 when off or no depth was captured)
     float znear;    // the linear depth's near plane in metres (0: it reads as distance / zfar)
@@ -211,20 +218,25 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
     vec3 c = texelFetch(src, p + pc.offset, 0).rgb;
-    if (pc.grade == 1 && pc.stage == 1) {
-        // Natural Frio, first half: Deband, then Technicolor2 with the preset's ColorStrength and Saturation.
+    if (pc.grade != 0 && pc.stage == 1) {
+        // First half: Deband, then Technicolor2. Natural Frio keeps the preset's ColorStrength and Saturation;
+        // Natural balances the strength across channels and keeps more of the colour (see the file head).
         c = deband(c, p);
-        c = technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
+        c = pc.grade == 2 ? technicolor2(c, vec3(0.05, 0.02, 0.06), 0.80)
+                          : technicolor2(c, vec3(0.074510, 0.0, 0.219608), 0.62);
         imageStore(dst, p, vec4(c, 1.0));
         return;
     }
     if (pc.sharpen > 0.0) c = sharpen_depth(c, p);   // the final stage only (stage 1 returned above)
-    if (pc.grade == 1 && pc.stage == 2) {
-        // Natural Frio, second half: Clarity over the blurred luma, then Tonemap (Saturation -0.05) and
-        // LiftGammaGain with the preset's values, the four adjustments, and the vignette.
+    if (pc.grade != 0 && pc.stage == 2) {
+        // Second half: Clarity over the blurred luma, then Tonemap (Saturation -0.05) and LiftGammaGain -- the
+        // preset's values for Natural Frio, neutral lift/gamma and a barely warm gain for Natural -- then the
+        // four adjustments and the vignette.
         c = clarity(c, clarity_blurred_luma(p));
         c = sweetfx_tonemap(c, -0.05);
-        c = lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995), vec3(0.985, 1.0, 1.045));
+        c = pc.grade == 2 ? lift_gamma_gain(c, vec3(0.985), vec3(0.985), vec3(1.01, 1.0, 0.99))
+                          : lift_gamma_gain(c, vec3(0.972, 0.975, 0.990), vec3(0.982, 0.970, 0.995),
+                                            vec3(0.985, 1.0, 1.045));
     }
     // the auto exposure correction first, then the four adjustments
     if (pc.exposure != 0.0) c *= exp2(pc.exposure);
@@ -233,6 +245,6 @@ void main() {
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, pc.adj.z);
     c = max(c, vec3(0.0));
     if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
-    if (pc.grade == 1) c = vignette(c, p);
+    if (pc.grade != 0) c = vignette(c, p);
     imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
 }

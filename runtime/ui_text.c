@@ -144,11 +144,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_PRESET] = "Colour profile",
     [UI_MENU_COLOR_PRESET_DESC] = "Sets the four values below. Vivid: more contrast and saturation, shadows opened a "
                                   "little (made for OLED screens). Clarity: a little more contrast, saturation and "
-                                  "brightness. Moving a value makes the profile Custom. The HUD changes with the picture; "
+                                  "brightness. Natural runs a neutral colour correction (deband, clarity, a gentle filmic curve); Natural Cold is the same chain pushed blue, coldest in the shadows. Moving a value makes the profile Custom. The HUD changes with the picture; "
                                   "this menu does not.\nPerformance: the colour pass measured about 0.92 ms of GPU time per real frame; the sliders below add no cost.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
-    [UI_MENU_COLOR_NATURALFRIO] = "Natural Cold",
+    [UI_MENU_COLOR_NATURALFRIO] = "Natural Cold", [UI_MENU_COLOR_NATURAL] = "Natural",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every colour; 0 leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_CONTRAST] = "Contrast",
     [UI_MENU_COLOR_CONTRAST_DESC] = "Spreads colours away from mid-grey (above 100 %) or towards it; 100 % leaves them.\nPerformance: negligible impact.",
@@ -157,7 +157,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_AUTO_EXP] = "Auto exposure",
-    [UI_MENU_COLOR_AUTO_EXP_DESC] = "A GPU histogram of each frame steers the exposure towards a steady average brightness, so caves and bright fields even out.\nPerformance: about 0.1-0.3 ms of GPU time with the grade; turning it off frees a little.",
+    [UI_MENU_COLOR_AUTO_EXP_DESC] = "A GPU histogram of each frame eases the exposure part-way towards a steady average brightness: dark places lift, bright fields barely darken, and the scene keeps its own mood.\nPerformance: about 0.1-0.3 ms of GPU time with the grade; turning it off frees a little.",
     [UI_MENU_COLOR_AUTO_SPEED] = "Auto exposure speed",
     [UI_MENU_COLOR_AUTO_SPEED_DESC] = "How fast the auto exposure adapts when the scene brightness changes.\nPerformance: no impact.",
     [UI_MENU_COLOR_AUTO_COMP] = "Auto exposure compensation",
@@ -5431,13 +5431,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_PRESET] = "Perfil de color",
     [UI_MENU_COLOR_PRESET_DESC] = "Fija los cuatro valores de abajo. Vivo: más contraste y saturación, sombras algo "
                                   "más abiertas (pensado para pantallas OLED). Claridad: algo más de contraste, "
-                                  "saturación y brillo. Cambiar un valor pasa el perfil a Personalizado. El HUD "
+                                  "saturación y brillo. Natural aplica una corrección de color neutra (deband, claridad, curva fílmica suave); Natural Frío es la misma cadena empujada al azul, sobre todo en las sombras. Cambiar un valor pasa el perfil a Personalizado. El HUD "
                                   "cambia con la imagen; este menú no.\nRendimiento: el pase de color midió unos 0,92 ms de GPU por fotograma real; los ajustes de abajo no añaden coste.",
     [UI_MENU_COLOR_DEFAULT] = "El del juego",
     [UI_MENU_COLOR_VIVID] = "Vivo (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Claridad",
     [UI_MENU_COLOR_CUSTOM] = "Personalizado",
-    [UI_MENU_COLOR_NATURALFRIO] = "Natural Frío",
+    [UI_MENU_COLOR_NATURALFRIO] = "Natural Frío", [UI_MENU_COLOR_NATURAL] = "Natural",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brillo",
     [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Se suma a cada color; 0 lo deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_CONTRAST] = "Contraste",
@@ -5449,7 +5449,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "Por debajo de 1 aclara los tonos oscuros y medios, por encima de 1 los oscurece; 1 "
                                  "los deja igual.\nRendimiento: impacto despreciable.",
     [UI_MENU_COLOR_AUTO_EXP] = "Exposición automática",
-    [UI_MENU_COLOR_AUTO_EXP_DESC] = "Un histograma GPU de cada fotograma lleva la exposición a un brillo medio estable, para igualar cuevas y campos luminosos.\nRendimiento: unos 0,1-0,3 ms de GPU con el grade; apagarla libera un poco.",
+    [UI_MENU_COLOR_AUTO_EXP_DESC] = "Un histograma GPU de cada fotograma acerca la exposición solo en parte a un brillo medio estable: los sitios oscuros se aclaran, los campos luminosos apenas se oscurecen y la escena conserva su ambiente.\nRendimiento: unos 0,1-0,3 ms de GPU con el grade; apagarla libera un poco.",
     [UI_MENU_COLOR_AUTO_SPEED] = "Velocidad de exposición automática",
     [UI_MENU_COLOR_AUTO_SPEED_DESC] = "Lo rápido que se adapta la exposición automática al cambiar el brillo de la escena.\nRendimiento: sin impacto.",
     [UI_MENU_COLOR_AUTO_COMP] = "Compensación de exposición automática",

@@ -363,15 +363,17 @@
 # aniso = game
 # Colour adjustment of the picture, HUD included, before it is scaled to the window: brightness (-30 to 30, added in %),
 # contrast and saturation (70 to 150 and 50 to 200 %), gamma (0.8 to 1.2, below 1 brightens dark tones). At 0, 100,
-# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom, naturalfrio):
-# the first four set the values, naturalfrio runs its own colour chain around them.
+# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom, naturalfrio, natural):
+# the first four set the values; naturalfrio and natural run their own colour chain around them (the same
+# deband/clarity/filmic chain, naturalfrio pushed blue and natural neutral).
 # Changes while the game runs take effect at once.
 # color_preset = default
 # color_brightness = 0
 # color_contrast = 100
 # color_saturation = 100
 # color_gamma = 1
-# Auto exposure steers the picture's exposure from a GPU histogram: speed 1 to 100, compensation
+# Auto exposure eases the picture's exposure part-way towards a steady average from a GPU histogram (dark
+# places lift up to a stop, bright fields darken at most a third of a stop): speed 1 to 100, compensation
 # -100 to 100 hundredths of a stop. All live, off by default.
 # color_auto_exposure = 0
 # color_auto_exposure_speed = 50
