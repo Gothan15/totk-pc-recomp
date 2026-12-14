@@ -1025,6 +1025,7 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 4, UI_MENU_AA_DESC);
     if (!strcmp(cfg_value("TOTK_FXAA"), "smaa") || !strcmp(cfg_value("TOTK_FXAA"), "smaa_t2x"))
         opt_toggle("TOTK_AA_DEBUG", UI_MENU_AA_DEBUG, UI_MENU_AA_DEBUG_DESC);
+    opt_slider("TOTK_SHARPEN_DEPTH", UI_MENU_SHARPEN_DEPTH, 0, 100, UI_MENU_SHARPEN_DEPTH_DESC, 5, "%.0f %%");
     opt_toggle("TOTK_RESHADE_DEPTH", UI_MENU_RESHADE_DEPTH, UI_MENU_RESHADE_DEPTH_DESC);
     rows_color();
     opt_group(UI_MENU_HDR_GROUP);

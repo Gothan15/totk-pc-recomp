@@ -744,7 +744,7 @@ static uint64_t frame_now(void) {
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int ssr = vk_ssr_wanted();
     if (!ssr && !vk_godrays_wanted() && !vk_shadow_own_wanted() &&
-        !vk_reshade_depth_on() && !C.strength &&
+        !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
         return 0;
@@ -833,8 +833,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !ssr && !vk_godrays_wanted() &&
-        !vk_shadow_own_wanted())
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() &&
+        !ssr && !vk_godrays_wanted() && !vk_shadow_own_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -1102,6 +1102,9 @@ static void march(VkExec *ex, const VkExecJob *j) {
 }
 
 void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
+    // The depth-aware sharpening's depth copy (vk_color.c), at the same point reshade_depth reads the depth:
+    // the linear depth is final for the frame here, and the present colour pass sharpens with it.
+    if (vk_sharpen_depth_wanted()) vk_color_depth_record(ex, j);
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).

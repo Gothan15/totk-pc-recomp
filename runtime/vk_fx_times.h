@@ -1,7 +1,8 @@
 // GPU timestamps for the host effects (TOTK_FX_TIMES=1, default off): contact shadows/AO, the own far
 // shadows (vk_shadow_far.c), SSR, god rays,
-// SMAA, the AA temporal resolve/debug split (vk_smaa.c) and the present colour pass (the game's picture and
-// frame generation's generated picture separately).
+// SMAA, the AA temporal resolve/debug split (vk_smaa.c), the depth capture of the depth-aware sharpening
+// (vk_color.c; its sharpening itself rides the colour pass below) and the present colour pass (the game's
+// picture and frame generation's generated picture separately).
 // A begin/end pair brackets the commands an effect records; the results are read back later, without waiting,
 // and a summary line (mean/max per effect) is logged about every ten seconds. With the knob off, begin returns
 // an invalid token at once and records nothing: no queries and no extra barriers.
@@ -16,6 +17,7 @@ enum {
     VK_FX_GODRAYS,
     VK_FX_SMAA,
     VK_FX_AA,   // the SMAA T2x resolve and the AA debug split, after the SMAA passes
+    VK_FX_SHARPEN_DEPTH,   // the linear-depth copy the depth-aware sharpening reads (vk_color.c)
     VK_FX_COLOR_REAL,
     VK_FX_COLOR_GENERATED,
     VK_FX_N

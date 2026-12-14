@@ -406,6 +406,7 @@ static const char *const known[] = {
     "SHADOW_SCALE",
     "SHADOW_SNAP",
     "SHARED_FONTS",
+    "SHARPEN_DEPTH",
     "SHARPNESS",
     "SHOTS",
     "SHOTS_DIR",
@@ -523,6 +524,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"UPSCALER", "display"},
     {"HUD_WIDTH", "display"},
     {"SHARPNESS", "display"},
+    {"SHARPEN_DEPTH", "display"},
     {"DRAW_DISTANCE", "display"},
     {"DYNAMIC_RES", "display"},
     {"ASPECT", "display"},
@@ -784,6 +786,7 @@ static const CfgMeta metas[] = {
     {"DYNAMIC_RES", "1", "0|1", LIVE},   // resolution.c res_dynres_live
     {"UPSCALER", "fsr", "fsr|bilinear", LIVE},
     {"SHARPNESS", "80", "0..100", LIVE},
+    {"SHARPEN_DEPTH", "0", "0..100", LIVE},   // vk_color.c: depth-aware sharpening on the present colour pass
     {"SCENE_UPSCALER", "off", "off|dlss|fsr3|fsr4", RESTART},
     {"DLAA", "0", "0|1", RESTART},
     {"DLSS", "dlaa", "dlaa|quality|balanced|performance|ultra_performance", LIVE},

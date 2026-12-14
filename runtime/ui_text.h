@@ -384,6 +384,7 @@ typedef enum {
     UI_MENU_AMIIBO_HOLD_DESC,
     // The Herencia overlay (ui/menu.cpp): the search box, the live-setting pill and the footer shortcuts.
     UI_MENU_SEARCH, UI_MENU_APPLIES_NOW, UI_MENU_SHORTCUTS,
+    UI_MENU_SHARPEN_DEPTH, UI_MENU_SHARPEN_DEPTH_DESC,
     UI_TEXT_COUNT
 } UiTextId;
 

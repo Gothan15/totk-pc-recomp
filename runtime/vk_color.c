@@ -15,6 +15,18 @@
 // its cascade does not run; the real frame's present, recorded and submitted after it on the same queue, is the one
 // that rewrites the luma images, and its first cascade barrier orders that after the generated picture's reads.
 //
+// Depth-aware sharpening (TOTK_SHARPEN_DEPTH, 0..100, 0 = off, live): the same pass sharpens the source
+// colour before the adjustments, by an amount the scene depth sets (shaders/color_grade.comp sharpen_depth:
+// full near and in the middle ground, a quarter far away, none on the sky, no halo across depth edges). The
+// depth is the G-buffer's R32F linear depth copied at the lighting composite (vk_color_depth_record, from
+// vk_contact_exec, the point reshade_depth reads it), into an image of this file's own the present samples by
+// picture coordinate; a frame with no fresh copy (a movie, the first frames) is left unsharpened, and the
+// title and game menus keep the gate below, so they are never sharpened. The HUD shares the scene's depth:
+// only the shader's halo limit keeps its text in check. With frame generation the generated picture sharpens
+// with the latest captured depth, as its colour interpolates from that frame. On an HDR10 swapchain the PQ
+// encode (vk_hdr.c) takes this pass's place and the sharpening does not run. Its GPU time is the depth copy
+// (fx_times nitidez profundidad) plus a few taps inside the colour pass's own timing.
+//
 // One compute pass (shaders/color_grade.comp) reads the crop rectangle of the game's image and writes an RGBA16F image
 // of its size, which present_image then hands to FSR or the blit in place of the game's image. The HUD is part of that
 // picture and is adjusted with it; the in-game menu is drawn later, straight into the swapchain image, and is not.
@@ -31,6 +43,8 @@
 #include "color_grade_spv.h"
 #include "host.h"
 #include "input.h"
+#include "platform/platform.h"
+#include "vk_exec.h"
 #include "vk_fx_times.h"
 
 #define SLOTS 8
@@ -82,6 +96,19 @@ static struct {
     float auto_speed;              // adaptation rate, 1..100 from the setting
     float auto_comp;               // compensation in stops
     int grade;                     // COLOR_PRESET at the last read: 1 naturalfrio, 0 the plain adjustments
+    int plain;                     // the grade, the four values or auto exposure ask for the pass (not sharpening)
+    float sharpen;                 // depth-aware sharpening amount 0..0.85 (TOTK_SHARPEN_DEPTH), present-read
+    int sharpen_wanted;            // its intensity above 0 as of the last present (vk_color_frame): the planner's gate
+    PlatMutex depth_lock;          // the depth image below: written by the replay, read by the present
+    VkImage depth_img;             // the captured linear depth (R32F, the G-buffer's size), GENERAL between frames
+    VmaAllocation depth_alloc;
+    VkImageView depth_view;
+    uint32_t depth_w, depth_h;
+    float depth_znear, depth_zfar; // its near and far planes in metres, as the capture read them
+    uint64_t depth_ns;             // kern_now_ns of the last capture (atomic); 0: none yet
+    int depth_logged;              // the capture's size was logged (again on a size change)
+    struct { VkImage img; VmaAllocation alloc; VkImageView view; } depth_old[8];   // retired on a size change:
+    int depth_nold;                // a present may still read one, so they live until the device goes
 } C = {.seen = ~0u};
 
 static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipelineLayout layout, VkPipeline *pipe) {
@@ -101,16 +128,18 @@ static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipel
 static int init(VkCtx *c) {
     C.tried = 1;
     C.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[3] = {
+    VkDescriptorSetLayoutBinding b[4] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 3, .pBindings = b};
+                                           .bindingCount = 4, .pBindings = b};
     VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 56};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
@@ -245,9 +274,23 @@ static int adjusting(void) {
         if (C.auto_exp != was_auto)
             rt_log("color: auto exposure %s (speed %.0f, compensation %+.2f stops); its correction is logged "
                    "every 5 s while it adapts", C.auto_exp ? "on" : "off", C.auto_speed, C.auto_comp);
+        float was_sharpen = C.sharpen;
+        double sh = cfg_double("TOTK_SHARPEN_DEPTH");
+        C.sharpen = (float)(sh < 0.0 ? 0.0 : sh > 100.0 ? 100.0 : sh) / 100.0f * 0.85f;
+        if ((C.sharpen > 0.0f) != (was_sharpen > 0.0f))
+            rt_log("color: depth-aware sharpening %s (intensity %.0f)", C.sharpen > 0.0f ? "on" : "off",
+                   C.sharpen / 0.85f * 100.0f);
     }
-    return C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp;
+    C.plain = C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp;
+    return C.plain || C.sharpen > 0.0f;
 }
+
+// The sharpening's setting as of the last present, for vk_contact.c's planner (vk_ssr_frame's pattern): the
+// capture is planned in replay order, a frame behind the menu change at worst, and the present reads the
+// intensity itself in adjusting() above.
+void vk_color_frame(void) { C.sharpen_wanted = cfg_double("TOTK_SHARPEN_DEPTH") > 0.0; }
+
+int vk_sharpen_depth_wanted(void) { return C.sharpen_wanted; }
 
 static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkPipelineStageFlags2 ss, VkAccessFlags2 sa,
                     VkPipelineStageFlags2 ds, VkAccessFlags2 da) {
@@ -264,24 +307,40 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkPipel
 static const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 // One dispatch of the grade shader: src sampled at binding 0, dst stored at binding 1, the blurred luma at
-// binding 2 (the source view again when the mode does not use it).
+// binding 2 and the captured depth at binding 3 (the source view again when a mode does not use one).
+// sharpen is the depth-aware amount for this dispatch (0: none, and the depth binding is not read).
 static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView dst_view, VkImageView blur_view,
-                         VkSampler blur_sampler, const int crop[4], int stage) {
+                         VkSampler blur_sampler, VkImageView depth_view, float sharpen, float znear, float zfar,
+                         const int crop[4], int stage) {
     VkDescriptorImageInfo ii = {C.sampler, src_view, VK_IMAGE_LAYOUT_GENERAL},
                           oi = {VK_NULL_HANDLE, dst_view, VK_IMAGE_LAYOUT_GENERAL},
-                          bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[3] = {
+                          bi = {blur_sampler, blur_view, VK_IMAGE_LAYOUT_GENERAL},
+                          di = {C.sampler, depth_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[4] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &oi},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &bi}};
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &bi},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.pipe);
-    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 3, w);
-    struct { int32_t offset[2], size[2]; float adj[4]; int32_t grade, stage; float exposure; float pad[3]; } pc = {
-        {crop[0], crop[1]}, {crop[2], crop[3]}, {C.adj[0], C.adj[1], C.adj[2], C.adj[3]}, C.grade, stage,
-        C.auto_exp ? C.auto_stops : 0.0f, {0.0f, 0.0f, 0.0f}};
+    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 4, w);
+    struct {
+        int32_t offset[2], size[2];
+        float adj[4];
+        int32_t grade, stage;
+        float exposure, sharpen, znear, zfar;
+    } pc = {{crop[0], crop[1]},
+            {crop[2], crop[3]},
+            {C.adj[0], C.adj[1], C.adj[2], C.adj[3]},
+            C.grade,
+            stage,
+            C.auto_exp ? C.auto_stops : 0.0f,
+            sharpen,
+            znear,
+            zfar};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
 }
@@ -424,11 +483,111 @@ static void record_hist(VkCommandBuffer cb, unsigned slot, VkImageView src_view,
     C.hist_pending[slot] = 1;
 }
 
+// The depth capture (depth_lock held): the image at the G-buffer's size, made on first use and on a size
+// change. A retired image is kept until the device goes (depth_old), as vk_reshade.c keeps its own: a
+// present recorded before the change may still sample it. Past the retire list's room the device waits idle
+// and the retired images go; a size change is a resolution change, where that wait already happens.
+static int ensure_depth(VkCtx *c, uint32_t w, uint32_t h) {
+    if (C.depth_img && C.depth_w == w && C.depth_h == h) return 1;
+    if (C.depth_img) {
+        if (C.depth_nold == (int)(sizeof C.depth_old / sizeof *C.depth_old)) {
+            vk_queue_lock();
+            vkDeviceWaitIdle(c->device);
+            vk_queue_unlock();
+            for (int i = 0; i < C.depth_nold; i++) {
+                vkDestroyImageView(c->device, C.depth_old[i].view, NULL);
+                vmaDestroyImage(c->vma, C.depth_old[i].img, C.depth_old[i].alloc);
+            }
+            C.depth_nold = 0;
+        }
+        C.depth_old[C.depth_nold].img = C.depth_img;
+        C.depth_old[C.depth_nold].alloc = C.depth_alloc;
+        C.depth_old[C.depth_nold].view = C.depth_view;
+        C.depth_nold++;
+        C.depth_img = VK_NULL_HANDLE, C.depth_view = VK_NULL_HANDLE, C.depth_w = C.depth_h = 0;
+        __atomic_store_n(&C.depth_ns, 0, __ATOMIC_RELEASE);   // the new image holds nothing until its first copy
+    }
+    VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                            .format = VK_FORMAT_R32_SFLOAT, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
+                            .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (vmaCreateImage(c->vma, &ii, &ai, &C.depth_img, &C.depth_alloc, NULL) != VK_SUCCESS) {
+        C.depth_img = VK_NULL_HANDLE;
+        return 0;
+    }
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = C.depth_img,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R32_SFLOAT,
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (vkCreateImageView(c->device, &vi, NULL, &C.depth_view) != VK_SUCCESS) {
+        vmaDestroyImage(c->vma, C.depth_img, C.depth_alloc);
+        C.depth_img = VK_NULL_HANDLE, C.depth_view = VK_NULL_HANDLE;
+        return 0;
+    }
+    C.depth_w = w, C.depth_h = h, C.depth_logged = 0;
+    return 1;
+}
+
+// The frame's linear depth into the capture image, recorded in replay order at the lighting composite
+// (vk_contact_exec), where the depth is final for the frame: a plain image copy, no shader of its own. The
+// present's sharpening samples it by picture coordinate; the barriers order the copy against the presents
+// that read the image on the same queue, whichever submission lands first, so a present can sharpen with
+// the depth of the frame beside its own but never with a half-written copy.
+void vk_color_depth_record(VkExec *ex, const VkExecJob *j) {
+    if (!j->depth.image || !j->depth.width || !j->depth.height || !(j->pc[2] > 1.0f)) return;
+    VkCtx *c = vk_ctx();
+    plat_mutex_lock(&C.depth_lock);
+    int ok = ensure_depth(c, j->depth.width, j->depth.height);
+    VkImage dst = C.depth_img;
+    int log = ok && !C.depth_logged;
+    if (log) C.depth_logged = 1;
+    plat_mutex_unlock(&C.depth_lock);
+    if (!ok) return;
+    if (log)
+        rt_log("color: depth-aware sharpening capturing the linear depth %ux%u (far plane %g m)", j->depth.width,
+               j->depth.height, j->pc[2]);
+    vk_exec_barrier(ex);   // the linear depth's writes done, and it back in GENERAL (see vk_contact_exec)
+    VkCommandBuffer cb = ex->cb;
+    VkFxTime fx = vk_fx_times_begin(cb, VK_FX_SHARPEN_DEPTH);
+    const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    barrier(cb, dst, VK_IMAGE_LAYOUT_GENERAL, ALL, 0, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageCopy copy = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                        .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                        .extent = {j->depth.width, j->depth.height, 1}};
+    vkCmdCopyImage(cb, j->depth.image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    barrier(cb, dst, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            ALL, VK_ACCESS_2_MEMORY_READ_BIT);
+    vk_fx_times_end(cb, fx);
+    plat_mutex_lock(&C.depth_lock);
+    if (C.depth_img == dst) {   // a size change since the copy was recorded retires it; its depth is not current
+        C.depth_znear = j->znear, C.depth_zfar = j->pc[2];
+        __atomic_store_n(&C.depth_ns, kern_now_ns(), __ATOMIC_RELEASE);
+    }
+    plat_mutex_unlock(&C.depth_lock);
+    ex->recorded += 4;
+}
+
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated) {
     // No colour pass over the title or a game menu (menu_cursor.c menu_fx_blocked, as vk_contact.c's gate):
     // the menu keeps the game's own colours, and the pass returns with play. Auto exposure neither records
     // nor adapts there.
     if (menu_fx_blocked() || !adjusting()) return VK_NULL_HANDLE;
+    // The sharpening's depth, when a fresh capture exists: older than 150 ms it belongs to another scene (a
+    // movie, a load), and sharpening by it would weight the picture by a depth it does not have.
+    VkImage depth_img = VK_NULL_HANDLE;
+    VkImageView depth_view = VK_NULL_HANDLE;
+    float depth_znear = 0.0f, depth_zfar = 1.0f;
+    if (C.sharpen > 0.0f) {
+        plat_mutex_lock(&C.depth_lock);
+        uint64_t ns = __atomic_load_n(&C.depth_ns, __ATOMIC_ACQUIRE);
+        if (C.depth_view && ns && kern_now_ns() - ns < 150000000ull) {
+            depth_img = C.depth_img, depth_view = C.depth_view;
+            depth_znear = C.depth_znear, depth_zfar = C.depth_zfar;
+        }
+        plat_mutex_unlock(&C.depth_lock);
+    }
+    if (!C.plain && !depth_view) return VK_NULL_HANDLE;   // sharpening alone, and no depth to sharpen by yet
     VkCtx *c = vk_ctx();
     if (!C.tried) init(c);
     if (!C.ok || !ensure_image(c, (uint32_t)crop[2], (uint32_t)crop[3])) return VK_NULL_HANDLE;
@@ -460,15 +619,21 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
     const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     // the game's writes to src are visible; last frame's reads of the output are done (UNDEFINED: its old content goes)
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    if (depth_view)   // the capture copy's write visible to the sharpening's reads
+        barrier(cb, depth_img, VK_IMAGE_LAYOUT_GENERAL, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (do_hist) record_hist(cb, slot, C.src_view[slot], crop);
     if (C.grade != 1) {
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler, crop, 0);
+        record_grade(cb, C.src_view[slot], C.view, C.src_view[slot], C.sampler,
+                     depth_view ? depth_view : C.src_view[slot], depth_view ? C.sharpen : 0.0f, depth_znear,
+                     depth_zfar, crop, 0);
     } else {
         // stage 1 into the intermediate, the cascade over its luma (unless this generated present reuses the
         // previous real frame's), stage 2 into the output
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, crop, 1);
+        record_grade(cb, C.src_view[slot], C.mid.view, C.src_view[slot], C.sampler, C.src_view[slot], 0.0f,
+                     0.0f, 1.0f, crop, 1);   // stage 1 never sharpens: stage 2 does, over its result
         barrier(cb, C.mid.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         if (reuse_luma) {
@@ -495,10 +660,13 @@ VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat
             C.luma_valid = 1, C.luma_seen = C.seen, memcpy(C.luma_crop, crop, sizeof C.luma_crop);
         }
         barrier(cb, C.img, VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, crop, 2);
+        record_grade(cb, C.mid.view, C.view, C.bd.view, C.sampler_lin, depth_view ? depth_view : C.mid.view,
+                     depth_view ? C.sharpen : 0.0f, depth_znear, depth_zfar, crop, 2);
     }
     // later submissions that write src wait for this read; FSR and the blit read the output
     barrier(cb, src, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
+    if (depth_view)   // and the next capture's copy waits for the sharpening's reads
+        barrier(cb, depth_img, VK_IMAGE_LAYOUT_GENERAL, CS, 0, ALL, 0);
     barrier(cb, C.img, VK_IMAGE_LAYOUT_GENERAL, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
             VK_ACCESS_2_MEMORY_READ_BIT);
     vk_fx_times_end(cb, fx);
@@ -510,6 +678,17 @@ void vk_color_release(void) {
     for (int i = 0; i < SLOTS; i++)
         if (C.src_view[i]) vkDestroyImageView(c->device, C.src_view[i], NULL), C.src_view[i] = VK_NULL_HANDLE;
     free_image(c);
+    plat_mutex_lock(&C.depth_lock);
+    if (C.depth_view) vkDestroyImageView(c->device, C.depth_view, NULL);
+    if (C.depth_img) vmaDestroyImage(c->vma, C.depth_img, C.depth_alloc);
+    for (int i = 0; i < C.depth_nold; i++) {
+        vkDestroyImageView(c->device, C.depth_old[i].view, NULL);
+        vmaDestroyImage(c->vma, C.depth_old[i].img, C.depth_old[i].alloc);
+    }
+    C.depth_img = VK_NULL_HANDLE, C.depth_view = VK_NULL_HANDLE, C.depth_w = C.depth_h = 0, C.depth_nold = 0;
+    C.depth_logged = 0;
+    __atomic_store_n(&C.depth_ns, 0, __ATOMIC_RELEASE);
+    plat_mutex_unlock(&C.depth_lock);
     if (C.pipe) vkDestroyPipeline(c->device, C.pipe, NULL);
     if (C.bpipe) vkDestroyPipeline(c->device, C.bpipe, NULL);
     if (C.hpipe) vkDestroyPipeline(c->device, C.hpipe, NULL);
