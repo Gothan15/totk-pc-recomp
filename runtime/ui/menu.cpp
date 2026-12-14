@@ -1629,6 +1629,7 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_SHADOW_CENSUS", UI_MENU_SHADOW_CENSUS, UI_MENU_SHADOW_CENSUS_DESC);
     opt_toggle("TOTK_FG_TIMES", UI_MENU_FG_TIMES, UI_MENU_FG_TIMES_DESC);
     opt_toggle("TOTK_FG_CACHE", UI_MENU_FG_CACHE, UI_MENU_FG_CACHE_DESC);
+    opt_toggle("TOTK_MOD_SCAN_FAST", UI_MENU_MOD_SCAN_FAST, UI_MENU_MOD_SCAN_FAST_DESC);
     opt_toggle("TOTK_CORE_DIAG", UI_MENU_CORE_DIAG, UI_MENU_CORE_DIAG_DESC);
     opt_toggle("TOTK_CONSOLE", UI_MENU_CONSOLE, UI_MENU_CONSOLE_DESC);
     static char rec_path[600];   // the recording goes beside the log

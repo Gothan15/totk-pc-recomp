@@ -406,8 +406,8 @@ typedef struct { int k, prio, fast; const char *dir, *rel; } ModWalk;
 
 static void mod_walk(int k, int prio, const char *dir, const char *rel);
 
-// One entry of a mod's RomFS folder (mod_walk). With TOTK_MOD_SCAN_FAST=1 (default), captures size and timestamps from
-// directory enumeration without opening each file at startup.
+// One entry of a mod's RomFS folder (mod_walk). With mod_scan_fast = 1 (default; Advanced: Fast mod scan at
+// start), captures size and timestamps from directory enumeration without opening each file at startup.
 static int mod_walk_cb(const char *leaf, int kind, const PlatFileId *fid, void *ctx) {
     const ModWalk *w = ctx;
     ModInfo *m = mods_at(w->k);
@@ -461,7 +461,7 @@ static int mod_walk_cb(const char *leaf, int kind, const PlatFileId *fid, void *
 
 // The files under dir (a mod's RomFS root; rel: the RomFS path of dir, "" at the root) as overlays of mod k.
 static void mod_walk(int k, int prio, const char *dir, const char *rel) {
-    ModWalk w = {k, prio, rt_knob("MOD_SCAN_FAST", "1") != 0, dir, rel};
+    ModWalk w = {k, prio, cfg_bool("TOTK_MOD_SCAN_FAST"), dir, rel};
     plat_fs_list_id(dir, mod_walk_cb, &w);
 }
 
