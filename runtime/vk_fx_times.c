@@ -24,7 +24,7 @@
 #define LOG_EVERY_NS 10000000000ull    // a summary line about every ten seconds of play
 #define HARVEST_MAX 64                 // pairs read back per begin, at most
 
-static const char *const fx_names[VK_FX_N] = {"contacto", "ao", "sombras lejanas", "ssr", "godrays", "smaa", "aa",
+static const char *const fx_names[VK_FX_N] = {"contacto", "ao", "sombras lejanas", "ssr", "godrays", "niebla", "smaa", "aa",
                                               "nitidez profundidad", "color real", "color generado"};
 
 enum { ST_UNKNOWN, ST_OFF, ST_ON, ST_UNAVAILABLE };
@@ -100,7 +100,7 @@ static int fx_init_locked(VkCtx *c) {
     fx_ms_per_tick = (double)period / 1e6;
     fx_mask = bits >= 64 ? ~0ull : (1ull << bits) - 1;
     __atomic_store_n(&fx_state, ST_ON, __ATOMIC_RELEASE);
-    rt_log("fx times: GPU timestamps on for contacto, ao, sombras lejanas, ssr, godrays, smaa, aa, nitidez "
+    rt_log("fx times: GPU timestamps on for contacto, ao, sombras lejanas, ssr, godrays, niebla, smaa, aa, nitidez "
            "profundidad and the present "
            "colour pass (TOTK_FX_TIMES=1); a summary every ~10 s");
     return 1;
