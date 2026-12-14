@@ -35,7 +35,10 @@
 // menus get neither and the HUD takes both with the picture; on an HDR10 swapchain they do not run, as the
 // sharpening does not. The grain's seed is a present counter advanced on every recorded present, generated
 // ones included, so the pattern is new on every displayed frame. Their GPU time rides this pass's fx_times
-// entry (color real / color generado). At 0 and 0, with nothing else asking, no pass is recorded.
+// entry (color real / color generado). At 0 and 0, with nothing else asking, no pass is recorded. Dark
+// nights (dark_nights.c) also ask for the pass: their crushed sky gradients band around the moon and the
+// clouds, so the final stage adds a static triangular shadow dither of one 8-bit step (shaders/
+// color_grade.comp shadow_dither), fading out by quarter tone.
 //
 // One compute pass (shaders/color_grade.comp) reads the crop rectangle of the game's image and writes an RGBA16F image
 // of its size, which present_image then hands to FSR or the blit in place of the game's image. The HUD is part of that
@@ -109,6 +112,7 @@ static struct {
     int plain;                     // grade, four values, auto exposure, aberration or grain ask for the pass
     float sharpen;                 // depth-aware sharpening amount 0..0.85 (TOTK_SHARPEN_DEPTH), present-read
     float ca, grain;               // chromatic aberration and film grain 0..1 (their settings / 100)
+    float dither;                  // 1 while dark nights are on: shadow dither against sky banding
     unsigned frame;                // present counter seeding the grain, advanced per recorded present
     int sharpen_wanted;            // its intensity above 0 as of the last present (vk_color_frame): the planner's gate
     PlatMutex depth_lock;          // the depth image below: written by the replay, read by the present
@@ -301,8 +305,9 @@ static int adjusting(void) {
         if ((C.grain > 0.0f) != (was_grain > 0.0f))
             rt_log("color: film grain %s (intensity %.0f)", C.grain > 0.0f ? "on" : "off", C.grain * 100.0f);
     }
+    C.dither = dark_nights_level() ? 1.0f : 0.0f;
     C.plain = C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp ||
-              C.ca > 0.0f || C.grain > 0.0f;
+              C.ca > 0.0f || C.grain > 0.0f || C.dither > 0.0f;
     return C.plain || C.sharpen > 0.0f;
 }
 
@@ -357,6 +362,7 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
         int32_t grade, stage;
         float exposure, sharpen, znear, zfar, ca, grain;
         uint32_t frame;
+        float dither;
     } pc = {{crop[0], crop[1]},
             {crop[2], crop[3]},
             {C.adj[0], C.adj[1], C.adj[2], C.adj[3]},
@@ -368,7 +374,8 @@ static void record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView d
             zfar,
             C.ca,
             C.grain,
-            C.frame};
+            C.frame,
+            stage == 1 ? 0.0f : C.dither};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 7) / 8, ((uint32_t)crop[3] + 7) / 8, 1);
 }
