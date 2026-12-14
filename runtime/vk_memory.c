@@ -3755,9 +3755,15 @@ static void freezer_stop(void) {
 
 // gen_lock exclusive: freezes up to FREEZE_PER_SUB candidate regions still idle. The query after the
 // protection collects the writes made before it took effect.
+// Fase 3 (hitch periodico): con TOTK_HITCH_SPREAD=1 el pase tiene un presupuesto de ~1 ms por submission;
+// las candidatas que no caben quedan en fcand para las siguientes, en vez de pagar 32 VirtualProtect de
+// golpe en el frame que cruza el umbral de idle (el pico de 69-132 ms cada ~600 frames).
 static void freeze_pass(void) {
-    uint64_t gpu_done = vk_sync_fence_done();
+    static int spread = -1;
+    if (spread < 0) spread = cfg_bool("TOTK_HITCH_SPREAD");
+    uint64_t gpu_done = vk_sync_fence_done(), t0 = plat_now_ns();
     for (int done = 0; nfcand && done < FREEZE_PER_SUB;) {
+        if (spread && done >= 4 && !(done & 3) && plat_now_ns() - t0 > 1000000ull) break;
         uint64_t j = fcand[--nfcand], a = j << REG_SHIFT;
         if (ww_ep - reg_last[j] < (uint32_t)freeze_idle || mem_frozen(a)) continue;
         if (__atomic_load_n(&reg_gpu[j], __ATOMIC_RELAXED) > gpu_done) { plat_inc64(&n_frz_gpu); continue; }   // gpu_writes

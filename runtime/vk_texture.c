@@ -2631,6 +2631,48 @@ void vk_texture_eager_log(void) {
                (unsigned long long)eager_differ);
 }
 
+// Una parte del write-back: copia su staging a la memoria guest (deswizzle incluido).
+static void wb_part_copy(WbPart *q, int fast) {
+    // A tightly packed staging copy already has the rows storage_texels
+    // needs. Keep the staging buffer alive until the last row is copied.
+    if (fast && !q->has_chk && !q->ep.t.ib && q->ep.g.row == q->ep.g.wb && q->ep.g.img == q->ep.t.slice) {
+        TexRead *t = &q->ep.t;
+        vmaInvalidateAllocation(vk_ctx()->vma, t->sa, 0, VK_WHOLE_SIZE);
+        storage_texels(&q->e->t, &q->ep.g, &q->ep.r, (uint8_t *)t->stg, 1, fast);
+        if (!q->snap) vmaDestroyBuffer(vk_ctx()->vma, t->sb, t->sa);
+        return;
+    }
+    size_t bytes = q->ep.g.img * (size_t)q->ep.g.nz;
+    uint8_t *buf = malloc(bytes);
+    if (!buf) {   // waits for memory with the texture lock held, after the release that needs no submit
+        vk_oom_release();
+        buf = rt_realloc_wait(NULL, bytes, "vk: texture write-back buffer");
+    }
+    if (!buf) rt_fatal("vk: out of memory for a texture write-back");
+    if (q->snap) texels_read_rows(q->e, &q->ep.g, &q->ep.t, buf);
+    else texels_read_take(q->e, &q->ep.g, &q->ep.t, buf);
+    if (q->has_chk) {
+        vmaInvalidateAllocation(vk_ctx()->vma, q->chk.sa, 0, VK_WHOLE_SIZE);
+        eager_compared++;
+        if (memcmp(q->ep.t.stg, q->chk.stg, q->ep.t.bytes)) {
+            if (eager_differ++ < 20)
+                rt_log("vk: wb_eager check: %#llx fmt %#x %ux%u level %u layer %u differs from the blocking read "
+                       "(snapshot of value %llu, gpu_fence %llu)", (unsigned long long)q->e->pub.addr,
+                       q->e->t.d.format, q->e->t.d.width, q->e->t.d.height, q->ep.g.level, q->ep.g.layer0,
+                       (unsigned long long)q->e->eager->value, (unsigned long long)q->e->gpu_fence);
+        }
+        vmaDestroyBuffer(vk_ctx()->vma, q->chk.sb, q->chk.sa);
+    }
+    storage_texels(&q->e->t, &q->ep.g, &q->ep.r, buf, 1, fast);
+    free(buf);
+}
+
+typedef struct { WbPart *p; int np, stride, first, fast; } WbJob;
+static void wb_worker(void *arg) {
+    WbJob *j = arg;
+    for (int i = j->first; i < j->np; i += j->stride) wb_part_copy(&j->p[i], j->fast);
+}
+
 static void write_back_n(Tex **v, int n) {
     static int fast = -1;   // Both callers hold the texture lock.
     if (fast < 0) fast = cfg_bool("TOTK_WB_FAST");
@@ -2681,40 +2723,32 @@ static void write_back_n(Tex **v, int n) {
             if (d > wb_block_max_ns) wb_block_max_ns = d;
         }
     }
-    for (int i = 0; i < np; i++) {
-        WbPart *q = &p[i];
-        // A tightly packed staging copy already has the rows storage_texels
-        // needs. Keep the staging buffer alive until the last row is copied.
-        if (fast && !q->has_chk && !q->ep.t.ib && q->ep.g.row == q->ep.g.wb && q->ep.g.img == q->ep.t.slice) {
-            TexRead *t = &q->ep.t;
-            vmaInvalidateAllocation(vk_ctx()->vma, t->sa, 0, VK_WHOLE_SIZE);
-            storage_texels(&q->e->t, &q->ep.g, &q->ep.r, (uint8_t *)t->stg, 1, fast);
-            if (!q->snap) vmaDestroyBuffer(vk_ctx()->vma, t->sb, t->sa);
-            continue;
+    // Fase 3 (TOTK_WB_ASYNC=1, apagado por defecto): las copias CPU de las partes se reparten entre
+    // hilos y se espera a todos antes de volver, porque quien llama lee la memoria guest al salir
+    // (fence write-back). Solo si ninguna parte comparte almacenamiento con otra: con solapes el
+    // orden manda (la mas nueva gana) y se copia en serie como antes.
+    static int wb_async = -1;
+    if (wb_async < 0) wb_async = cfg_bool("TOTK_WB_ASYNC");
+    int disjoint = wb_async && np >= 2 && !nrec;   // check mode counts in wb_part_copy: serial
+    for (int i = 0; disjoint && i < np; i++)
+        for (int j = i + 1; j < np; j++) {
+            uint64_t a0 = p[i].e->pub.addr, a1 = a0 + p[i].e->t.L.size;
+            uint64_t b0 = p[j].e->pub.addr, b1 = b0 + p[j].e->t.L.size;
+            if (p[i].e != p[j].e && a0 < b1 && b0 < a1) disjoint = 0;
         }
-        size_t bytes = q->ep.g.img * (size_t)q->ep.g.nz;
-        uint8_t *buf = malloc(bytes);
-        if (!buf) {   // waits for memory with the texture lock held, after the release that needs no submit
-            vk_oom_release();
-            buf = rt_realloc_wait(NULL, bytes, "vk: texture write-back buffer");
+    if (disjoint) {
+        int nw = np < 4 ? np : 4;
+        WbJob jobs[4];
+        PlatThread *th[3] = {0};
+        for (int w = 0; w < nw; w++) jobs[w] = (WbJob){p, np, nw, w, fast};
+        for (int w = 1; w < nw; w++) th[w - 1] = plat_thread_new(wb_worker, &jobs[w], "wb copy");
+        wb_worker(&jobs[0]);
+        for (int w = 1; w < nw; w++) {
+            if (th[w - 1]) plat_thread_join(th[w - 1]);
+            else wb_worker(&jobs[w]);   // sin hilo: esa parte se hace aqui, nunca se pierde
         }
-        if (!buf) rt_fatal("vk: out of memory for a texture write-back");
-        if (q->snap) texels_read_rows(q->e, &q->ep.g, &q->ep.t, buf);
-        else texels_read_take(q->e, &q->ep.g, &q->ep.t, buf);
-        if (q->has_chk) {
-            vmaInvalidateAllocation(vk_ctx()->vma, q->chk.sa, 0, VK_WHOLE_SIZE);
-            eager_compared++;
-            if (memcmp(q->ep.t.stg, q->chk.stg, q->ep.t.bytes)) {
-                if (eager_differ++ < 20)
-                    rt_log("vk: wb_eager check: %#llx fmt %#x %ux%u level %u layer %u differs from the blocking read "
-                           "(snapshot of value %llu, gpu_fence %llu)", (unsigned long long)q->e->pub.addr,
-                           q->e->t.d.format, q->e->t.d.width, q->e->t.d.height, q->ep.g.level, q->ep.g.layer0,
-                           (unsigned long long)q->e->eager->value, (unsigned long long)q->e->gpu_fence);
-            }
-            vmaDestroyBuffer(vk_ctx()->vma, q->chk.sb, q->chk.sa);
-        }
-        storage_texels(&q->e->t, &q->ep.g, &q->ep.r, buf, 1, fast);
-        free(buf);
+    } else {
+        for (int i = 0; i < np; i++) wb_part_copy(&p[i], fast);
     }
     free(p);
     for (int i = 0; i < n; i++) {
