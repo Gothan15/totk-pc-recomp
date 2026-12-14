@@ -643,7 +643,15 @@ static const struct { const char *climate, *table; } climate_tables[] = {
     {"ZoraTemperateClimate_Abnormal", "MainField_Lanayru"},
 };
 
-typedef struct { int assigned, already, refused, missing; } ClimateStats;
+typedef struct { int assigned, already, refused, missing, skipped; } ClimateStats;
+
+// Which climate_tables entries may be assigned in this install: a time table is only safe when every
+// palette it names is a member of the EnvPalette pack as served. The update's pack carries only the
+// v7 palettes (131 members); the ground regions' authored palettes are v2 and live in the base game's
+// pack, which a merged image may not hold. Assigning such a table anyway leaves the engine with a
+// null palette to interpolate and it faults reading it (main+0x21c728c, the blend of the two palettes
+// around the current time). Set by dark_nights_bootup_build before the transform runs; NULL allows none.
+static const int *climate_allowed;
 
 // The Bootup archive p[0..n) rebuilt with the climates above given their time tables: malloc'd bytes in *out,
 // or NULL when the archive is not a SARC this code can walk or nothing was assigned (the caller then serves
@@ -686,6 +694,7 @@ static uint8_t *dark_nights_bootup_rebuild(const uint8_t *p, size_t n, size_t *o
             snprintf(member, sizeof member, "%s.game__wm__ResClimate.bgyml", climate_tables[k].climate);
             if (strcmp(base, member) || !strstr(name, "ResClimate/")) continue;
             seen[k] = 1;
+            if (!climate_allowed || !climate_allowed[k]) { st->skipped++; continue; }
             snprintf(tt, sizeof tt, "Work/WorldMgr/ResEnvPaletteTimeTable/%s.game__wm__ResEnvPaletteTimeTable.gyml",
                      climate_tables[k].table);
             int got = dark_nights_climate_assign(p + data_off + lo, (size_t)(hi - lo), tt, &repl[i], &repl_n[i]);
@@ -734,10 +743,117 @@ done:
     return out;
 }
 
+
+// The member names of the SARC archive p[0..n), strdup'd into a NULL-terminated list; NULL when it is
+// not a SARC this code can walk.
+static char **sarc_names(const uint8_t *p, size_t n) {
+    uint16_t head, bom, count;
+    uint32_t data_off;
+    if (n < 0x14 || memcmp(p, "SARC", 4) || !u16_at(p, n, 4, &head) || !u16_at(p, n, 6, &bom) || bom != 0xfeff ||
+        !u32_at(p, n, 12, &data_off) || head + 12u > n || memcmp(p + head, "SFAT", 4) ||
+        !u16_at(p, n, head + 6, &count))
+        return NULL;
+    size_t sfnt = head + 12 + (size_t)count * 16;
+    if (sfnt + 8 > n || memcmp(p + sfnt, "SFNT", 4)) return NULL;
+    size_t strings = sfnt + 8;
+    char **names = calloc((size_t)count + 1, sizeof *names);
+    if (!names) return NULL;
+    size_t at = 0;
+    for (unsigned i = 0; i < count; i++) {
+        uint32_t attr;
+        size_t e = head + 12 + (size_t)i * 16;
+        if (!u32_at(p, n, e + 4, &attr) || !(attr >> 24)) continue;
+        size_t s = strings + (size_t)(attr & 0xffffff) * 4;
+        if (s >= n) goto bad;
+        size_t sl = strnlen((const char *)p + s, n - s);
+        if (s + sl >= n || !(names[at] = malloc(sl + 1))) goto bad;
+        memcpy(names[at], p + s, sl + 1);
+        at++;
+    }
+    return names;
+bad:
+    for (size_t i = 0; names[i]; i++) free(names[i]);
+    free(names);
+    return NULL;
+}
+
+static int name_in(char *const *names, const char *want) {
+    for (size_t i = 0; names && names[i]; i++)
+        if (!strcmp(names[i], want)) return 1;
+    return 0;
+}
+
+// Every palette path a time table names (Work/WorldMgr/ResEnvPalette/<x>.game__wm__ResEnvPalette.gyml)
+// present as a member of the EnvPalette pack (WorldMgr/ResEnvPalette/<x>.game__wm__ResEnvPalette.bgyml)?
+// The table is BYML v2 or v7; both carry the same key/string table layout this walk reads, and only the
+// string values matter, so the strings are scanned where they sit instead of parsing the tree.
+int dark_nights_table_palettes_present(const void *data, size_t n, char *const *env_names) {
+    const uint8_t *p = data;
+    unsigned version = n >= 4 ? (unsigned)p[2] | (unsigned)p[3] << 8 : 0;
+    if (n < 16 || memcmp(p, "YB", 2) || version < 2 || version > 7 || !env_names) return 0;
+    uint32_t str_off;
+    if (!u32_at(p, n, 8, &str_off) || str_off > n - 4 || p[str_off] != BYML_KEYS) return 0;
+    size_t nstrs = u24_at(p, str_off + 1);
+    if (str_off + 4 + nstrs * 4 > n) return 0;
+    int found = 0;
+    for (size_t i = 0; i < nstrs; i++) {
+        uint32_t rel;
+        if (!u32_at(p, n, str_off + 4 + i * 4, &rel)) return 0;
+        size_t s = str_off + rel;
+        if (s >= n) return 0;
+        size_t sl = strnlen((const char *)p + s, n - s);
+        if (s + sl >= n) return 0;
+        const char *path = (const char *)p + s;
+        if (strncmp(path, "Work/WorldMgr/ResEnvPalette/", 28)) continue;
+        // Work/<member path with .gyml> -> <member path with .bgyml>
+        char member[256];
+        size_t ml = sl - 5;   // without "Work/"
+        if (ml + 2 >= sizeof member || strcmp(path + sl - 5, ".gyml")) return 0;
+        memcpy(member, path + 5, ml - 5);
+        memcpy(member + ml - 5, ".bgyml", 7);
+        if (!name_in(env_names, member)) return 0;
+        found++;
+    }
+    return found > 0;
+}
+
 // A pack decompressed with the game's dictionary and compressed again after a transform: the transform takes
 // the raw archive and gives back the archive to serve (the same buffer patched in place, or a rebuilt one it
 // malloc'd, freeing the input either way) and logs its own line; NULL from it keeps the pack as served.
 typedef uint8_t *(*PackTransform)(const char *rel, uint8_t *raw, size_t n, int level, size_t *out_n);
+
+// The pack.zsdic dictionary of the ZsDic pack, malloc'd; NULL when it is not there.
+static uint8_t *pack_dict(const void *zsdic, size_t zsdic_n, size_t *dic_n) {
+    unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
+    uint8_t *dics = NULL;
+    size_t dic_at;
+    if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW ||
+        !(dics = malloc((size_t)dn)) || ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn ||
+        !sarc_member(dics, (size_t)dn, "pack.zsdic", &dic_at, dic_n)) {
+        free(dics);
+        return NULL;
+    }
+    memmove(dics, dics + dic_at, *dic_n);
+    return dics;
+}
+
+// A pack.zsdic frame decompressed with dic, malloc'd; NULL when it is not such a frame with a size.
+static uint8_t *pack_unpack(const void *in, size_t n, const uint8_t *dic, size_t dic_n, size_t *out_n) {
+    unsigned long long rn = ZSTD_getFrameContentSize(in, n);
+    unsigned id = ZSTD_getDictID_fromFrame(in, n);
+    ZSTD_DDict *dd = ZSTD_createDDict(dic, dic_n);
+    uint8_t *raw = NULL;
+    if (dd && id == ZSTD_getDictID_fromDDict(dd) && rn != ZSTD_CONTENTSIZE_UNKNOWN &&
+        rn != ZSTD_CONTENTSIZE_ERROR && rn <= MAX_RAW && (raw = malloc((size_t)rn))) {
+        ZSTD_DCtx *dctx = ZSTD_createDCtx();
+        size_t got = dctx ? ZSTD_decompress_usingDDict(dctx, raw, (size_t)rn, in, n, dd) : 0;
+        ZSTD_freeDCtx(dctx);
+        if (got != rn) free(raw), raw = NULL;
+        else *out_n = (size_t)rn;
+    }
+    ZSTD_freeDDict(dd);
+    return raw;
+}
 
 static int pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
                       size_t *out_n, PackTransform transform) {
@@ -745,51 +861,40 @@ static int pack_build(const char *rel, const void *in, size_t n, const void *zsd
     *out = NULL;
     if (!level) return 0;
     int ok = 0;
-    uint8_t *dics = NULL, *raw = NULL;
-    ZSTD_DDict *dd = NULL;
-    ZSTD_CDict *cd = NULL;
-    void *z = NULL;
-    unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
-    size_t dic_at, dic_n;
-    if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW || !(dics = malloc((size_t)dn)) ||
-        ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn ||
-        !sarc_member(dics, (size_t)dn, "pack.zsdic", &dic_at, &dic_n)) {
+    size_t dic_n = 0, raw_n = 0;
+    uint8_t *dic = pack_dict(zsdic, zsdic_n, &dic_n);
+    if (!dic) {
         rt_log("dark nights: no pack.zsdic in %s; the nights keep the game's brightness", ZSDIC);
-        goto done;
+        return 0;
     }
-    unsigned long long rn = ZSTD_getFrameContentSize(in, n);
-    unsigned id = ZSTD_getDictID_fromFrame(in, n);
-    dd = ZSTD_createDDict(dics + dic_at, dic_n);
-    if (!dd || id != ZSTD_getDictID_fromDDict(dd) || rn == ZSTD_CONTENTSIZE_UNKNOWN || rn == ZSTD_CONTENTSIZE_ERROR ||
-        rn > MAX_RAW || !(raw = malloc((size_t)rn))) {
+    uint8_t *raw = pack_unpack(in, n, dic, dic_n, &raw_n);
+    if (!raw) {
         rt_log("dark nights: %s is not a pack.zsdic frame with a size; the nights keep the game's brightness", rel);
-        goto done;
+        free(dic);
+        return 0;
     }
-    ZSTD_DCtx *dctx = ZSTD_createDCtx();
-    size_t got = dctx ? ZSTD_decompress_usingDDict(dctx, raw, (size_t)rn, in, n, dd) : 0;
-    ZSTD_freeDCtx(dctx);
-    size_t raw_n = (size_t)rn;
-    raw = got == rn ? transform(rel, raw, raw_n, level, &raw_n) : (free(raw), NULL);
-    if (!raw) goto done;
-    cd = ZSTD_createCDict(dics + dic_at, dic_n, 15);
+    raw = transform(rel, raw, raw_n, level, &raw_n);
+    if (!raw) {
+        free(dic);
+        return 0;
+    }
+    ZSTD_CDict *cd = ZSTD_createCDict(dic, dic_n, 15);
     size_t cap = ZSTD_compressBound(raw_n), zn = 0;
     ZSTD_CCtx *cctx = cd ? ZSTD_createCCtx() : NULL;
-    if (cctx && (z = malloc(cap))) zn = ZSTD_compress_usingCDict(cctx, z, cap, raw, raw_n, cd);
+    void *z = cctx ? malloc(cap) : NULL;
+    if (z) zn = ZSTD_compress_usingCDict(cctx, z, cap, raw, raw_n, cd);
     ZSTD_freeCCtx(cctx);
+    ZSTD_freeCDict(cd);
+    free(raw);
+    free(dic);
     if (!z || !zn || ZSTD_isError(zn)) {
+        free(z);
         rt_log("dark nights: %s cannot be compressed again; the nights keep the game's brightness", rel);
-        goto done;
+        return 0;
     }
     *out = z;
     *out_n = zn;
-    z = NULL;
     ok = 1;
-done:
-    free(z);
-    free(raw);
-    free(dics);
-    ZSTD_freeDDict(dd);
-    ZSTD_freeCDict(cd);
     return ok;
 }
 
@@ -815,13 +920,14 @@ static uint8_t *bootup_transform(const char *rel, uint8_t *raw, size_t n, int le
     uint8_t *out = dark_nights_bootup_rebuild(raw, n, out_n, &st);
     free(raw);
     if (!out) {
-        rt_log("dark nights: %s: no climate given a time table (%d already assigned, %d refused, %d missing); "
-               "the climates keep the palettes they had", rel, st.already, st.refused, st.missing);
+        rt_log("dark nights: %s: no climate given a time table (%d already assigned, %d refused, %d missing, "
+               "%d whose palettes the EnvPalette pack does not carry); the climates keep the palettes they had",
+               rel, st.already, st.refused, st.missing, st.skipped);
         return NULL;
     }
     rt_log("dark nights: %s: %d climates given an authored time table (%d already assigned, %d refused, "
-           "%d missing), so the night palettes rule on the surface", rel, st.assigned, st.already, st.refused,
-           st.missing);
+           "%d missing, %d whose palettes the EnvPalette pack does not carry), so the night palettes rule "
+           "on the surface", rel, st.assigned, st.already, st.refused, st.missing, st.skipped);
     return out;
 }
 
@@ -834,10 +940,37 @@ int dark_nights_pack_build(const char *rel, const void *in, size_t n, const void
 
 // The Bootup pack with the surface and sky climates that name no time table given one, compressed again with
 // the game's dictionary: malloc'd bytes in *out. 0 keeps the pack as served (every climate already assigned,
-// as with a palette mod installed, or the pack cannot be read), with the reason in the log.
+// as with a palette mod installed, or the pack cannot be read), with the reason in the log. envpal and
+// timetable are the EnvPalette and EnvPaletteTimeTable packs as served: a climate is only assigned a table
+// whose palettes the EnvPalette pack actually carries (climate_allowed above); without either pack, none is.
 int dark_nights_bootup_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                             const void *envpal, size_t envpal_n, const void *timetable, size_t timetable_n,
                              void **out, size_t *out_n) {
-    return pack_build(rel, in, n, zsdic, zsdic_n, out, out_n, bootup_transform);
+    int allowed[sizeof climate_tables / sizeof *climate_tables] = {0};
+    size_t dic_n = 0, env_n = 0, tt_n = 0;
+    uint8_t *dic = pack_dict(zsdic, zsdic_n, &dic_n);
+    uint8_t *env = dic && envpal ? pack_unpack(envpal, envpal_n, dic, dic_n, &env_n) : NULL;
+    uint8_t *tt = dic && timetable ? pack_unpack(timetable, timetable_n, dic, dic_n, &tt_n) : NULL;
+    char **env_names = env ? sarc_names(env, env_n) : NULL;
+    if (tt && env_names)
+        for (size_t k = 0; k < sizeof climate_tables / sizeof *climate_tables; k++) {
+            char member[200];
+            snprintf(member, sizeof member, "WorldMgr/ResEnvPaletteTimeTable/%s.game__wm__ResEnvPaletteTimeTable.bgyml",
+                     climate_tables[k].table);
+            size_t at, size;
+            if (sarc_member(tt, tt_n, member, &at, &size))
+                allowed[k] = dark_nights_table_palettes_present(tt + at, size, env_names);
+        }
+    if (env_names)
+        for (size_t i = 0; env_names[i]; i++) free(env_names[i]);
+    free(env_names);
+    free(env);
+    free(tt);
+    free(dic);
+    climate_allowed = allowed;
+    int ok = pack_build(rel, in, n, zsdic, zsdic_n, out, out_n, bootup_transform);
+    climate_allowed = NULL;
+    return ok;
 }
 
 // ---- BYML v7 by path (for --probe-dark-nights: a float field of a palette table)

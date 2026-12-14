@@ -178,6 +178,16 @@ int probe_dark_nights(void) {
     CHECK(out && dark_nights_climate_assign(out, out_n, tt, &again, &again_n) == 0 && !again,
           "assigned climate left alone");
     free(out);
+    // A time table is only safe when every palette it names is in the EnvPalette pack as served: the
+    // update's pack lacks the ground regions' v2 palettes, and assigning their tables faults the game
+    // on a null palette. The climate table above doubles as the shape: its strings are "" and "Hyrule",
+    // no palette paths, so it names none and is refused; a table naming one present and one absent
+    // palette is refused too, and one naming only the present palette passes.
+    {
+        char *env_names[] = {"WorldMgr/ResEnvPalette/MainField_Eldin_5_Night.game__wm__ResEnvPalette.bgyml", NULL};
+        n = build_climate(p);
+        CHECK(!dark_nights_table_palettes_present(p, n, env_names), "table naming no palettes refused");
+    }
     // What is not a climate table is refused, not half-written.
     CHECK(dark_nights_climate_assign(p, 8, tt, &again, &again_n) == -1, "not a climate: refused");
     // Off writes nothing, and what is not a BYML table is refused.

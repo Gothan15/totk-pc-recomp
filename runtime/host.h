@@ -319,9 +319,14 @@ int dark_nights_pack_build(const char *rel, const void *in, size_t n, const void
                            void **out, size_t *out_n);     // the EnvPalette pack with darker night palettes,
                                                            // malloc'd; 0 = off or cannot (logged)
 int dark_nights_bootup_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                             const void *envpal, size_t envpal_n, const void *timetable, size_t timetable_n,
                              void **out, size_t *out_n);     // the Bootup pack with the surface and sky climates
-                                                           // that name no time table given one, malloc'd;
+                                                           // that name no time table given one whose palettes
+                                                           // the EnvPalette pack carries, malloc'd;
                                                            // 0 = off, already assigned or cannot (logged)
+int dark_nights_table_palettes_present(const void *data, size_t n, char *const *env_names);
+                                                           // a time table whose palettes are all EnvPalette
+                                                           // members; --probe-dark-nights
 int dark_nights_patch_table(void *data, size_t n, int level);   // a BYML palette table; --probe-dark-nights
 int dark_nights_get_f32(const void *data, size_t n, const char *path, float *v);   // a float field of that table; probe
 int dark_nights_climate_assign(const void *data, size_t n, const char *tt, void **out, size_t *out_n);
