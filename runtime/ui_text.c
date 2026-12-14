@@ -230,7 +230,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "memory and GPU time. The blades reach as far in the normal view as through the scope. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); raising it a lot costs CPU, GPU and heap memory.",
     [UI_MENU_DARK_NIGHTS] = "Darker nights",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Darkens the open world's night palettes: their light, fog and cloud colours and intensities, as palette mods write them. Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Real dark nights for the open world: gives the surface climates the authored palette time tables palette mods use, then darkens and neutralises the night palettes so the night is dark rather than blue. The day, too, takes the authored palettes. Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
     [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
@@ -5523,7 +5523,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GOD_RAYS_LIGHT] = "Suave", [UI_MENU_GOD_RAYS_STRONG] = "Fuerte",
 
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Oscurece las paletas nocturnas del mundo abierto: sus colores de luz, niebla y nubes y sus intensidades, como los escriben los mods de paletas. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
+    [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
     [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
     [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
