@@ -24,6 +24,17 @@
 // actually ran, so a report can tell a denoise that never ran from one that ran at the wrong scale.
 // TOTK_XEGTAO_ATROUS=0 turns the a-trous stages off for a comparison (the tile denoise stays).
 //
+// The AO composite is natural rather than a plain multiply (contact_shadow.comp): one distance fade (full to
+// 45 m, a 20% floor at 160 m held to 240 m, out by the 360 m domain end) so the fog already in the scene
+// colour is not darkened with the ground under it, an ambient-only share (occlusion scaled down up to 70%
+// where the sun reaches a surface turned toward it, which is why the lighting target is now captured for the
+// AO modes too, not only for the contact shadows), a 0.40 visibility floor, a fake multi-bounce lift from the
+// scene colour as albedo, and a strength factor by the main light's elevation (march, pc.env). The real fog
+// would be the current EnvPalette's FogStart/FogEnd (most MainField and sky palettes 0/300 m, Frost and
+// Cloudy -20/400, CavePalette 100-180, shrines 15/80), but that interpolation lives in the guest and no row
+// of the composite's uniform block is identified as fog, so pc.env.zw carries 0/0 and the shader's distance
+// fade stands in; the log line march writes when the elevation bucket changes says so.
+//
 // vk_contact_plan decides that in replay order and vk_contact_exec records it: a chunked replay's scan
 // plans the march (vk_exec.c scan_contact) and the chunk that holds its op records it.
 //
@@ -101,6 +112,7 @@ static struct {
     int mip_logged;                    // the chain image could not be made: logged once, the XeGTAO dispatch is skipped
     int atrous;                        // TOTK_XEGTAO_ATROUS: the a-trous denoise stages after the main pass
     int ao_logged;                     // the AO buffer could not be made: logged once, the XeGTAO dispatch is skipped
+    int ao_hour_bucket;                // the main-light elevation (tenths) the last "AO natural" log line named
     struct {                           // the XeGTAO occlusion buffers the a-trous stages ping-pong (contact_shadow.comp):
         uint32_t w, h, fresh;          // scene size covered (only grows), layout barrier still due
         VkImage img[2];
@@ -397,7 +409,7 @@ static int init(VkCtx *c) {
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                            .bindingCount = 8, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 112};   // seven vec4: the march's six plus pc.env (AO hour, ramp, fog)
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
@@ -796,7 +808,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = frame_now();
             return 0;
         }
-        if ((C.strength || vk_godrays_wanted() || vk_shadow_own_wanted()) && is_lighting(ex)) {
+        if ((C.strength || vk_godrays_wanted() || vk_shadow_own_wanted() ||
+             (ex->ao.mode != AO_SSAO && ex->ao.strength > 0.0f)) && is_lighting(ex)) {   // the AO ambient share reads the visibility too
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
         }
@@ -1011,7 +1024,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         vkCmdPipelineBarrier2(cb, &di);
         ex->recorded++;
     }
-    float pcv[24] = {0};
+    float pcv[28] = {0};
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
     pcv[12] = pcv[3] > 0.0f ? (float)C.debug : 0.0f;
@@ -1022,6 +1035,44 @@ static void march(VkExec *ex, const VkExecJob *j) {
     pcv[19] = variant != 0 ? (float)j->scene.height / (float)C.mip.h : 1.0f;
     pcv[20] = buffer ? 5.0f : 0.0f;   // pc.mip.x: the main pass into the AO buffer, or in place on the scene
     pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
+    // pc.env: the AO environment. x: strength by the hour, from the main light's world elevation -- the view
+    // direction (pcv[4..6]) turned back to world by the camera view's transpose (column 1 is world up in view
+    // space), only when the view rows look like a basis, as vk_shadow_own_exec checks them. Low light (dawn,
+    // dusk, night) takes 0.65 so the AO does not crush an already dark ambient; high light takes 1. The game
+    // clock itself is not read anywhere in the host, and at night the main light is the moon, so a high moon
+    // reads as a high sun: the factor follows the light, not the clock. y: the sun ramp, so the ambient
+    // share fades in with the returning visibility. z/w: FogStart/FogEnd, 0/0 while no palette fog is known
+    // here (the header comment says why); the shader then uses its distance fade.
+    {
+        float elev = 0.0f;
+        int known = pcv[4] != 0.0f || pcv[5] != 0.0f || pcv[6] != 0.0f;
+        for (int r = 0; r < 3 && known; r++) {
+            float len2 = 0.0f;
+            for (int i = 0; i < 3; i++) {
+                float v = j->cam_view[r * 4 + i];
+                if (!isfinite(v)) known = 0;
+                len2 += v * v;
+            }
+            if (!(len2 > 0.81f && len2 < 1.21f)) known = 0;
+        }
+        if (known) {
+            elev = j->cam_view[1] * pcv[4] + j->cam_view[5] * pcv[5] + j->cam_view[9] * pcv[6];
+            elev = elev < -1.0f ? -1.0f : elev > 1.0f ? 1.0f : elev;
+        }
+        float t = (elev + 0.02f) / 0.37f;
+        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        pcv[24] = known ? 0.65f + 0.35f * t * t * (3.0f - 2.0f * t) : 1.0f;
+        pcv[25] = C.sun_ramp;
+        pcv[26] = pcv[27] = 0.0f;
+        int bucket = known ? (int)lrintf(elev * 10.0f) + 20 : 998;   // offset so the zeroed bucket logs the first march too
+        if (pcv[14] > 0.0f && bucket != C.ao_hour_bucket) {
+            C.ao_hour_bucket = bucket;
+            rt_log("vk: AO natural: main-light elevation %s%.2f, hour strength %.2f, ambient-only share, "
+                   "visibility floor 0.40, distance fade 45-160 m to 20%% (EnvPalette FogStart/FogEnd not "
+                   "exposed to this pass, so the fade stands in for the real fog)",
+                   known ? "" : "unknown, ", elev, pcv[24]);
+        }
+    }
     if (!C.logged && j->pc[3] > 0.0f) {
         C.logged = 1;
         rt_log("vk: contact shadows on a %ux%u scene, sun toward %.3f %.3f %.3f (view space), near %g, far %g; %s",
@@ -1065,7 +1116,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             uint32_t dw = j->scene.width >> level, dh = j->scene.height >> level;
             if (!dw) dw = 1;
             if (!dh) dh = 1;
-            float pre[24];
+            float pre[28];
             memcpy(pre, pcv, sizeof pre);
             pre[8] = (float)dw, pre[9] = (float)dh, pre[10] = 1.0f / (float)dw, pre[11] = 1.0f / (float)dh;
             pre[12] = 0.0f;
@@ -1092,7 +1143,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         // above, so the ao row prices the denoise with the horizons it cleans.
         int cur = 0;
         for (int stride = 2; stages && stride <= max_stride; stride *= 2) {
-            float den[24];
+            float den[28];
             memcpy(den, pcv, sizeof den);
             den[12] = 0.0f;
             den[20] = 6.0f;                 // pc.mip.x: an a-trous stage
@@ -1106,7 +1157,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             ex->recorded += 4;
             cur = 1 - cur;
         }
-        float comp[24];
+        float comp[28];
         memcpy(comp, pcv, sizeof comp);
         comp[12] = 0.0f;
         comp[20] = 7.0f;                    // pc.mip.x: composite the AO buffer onto the scene

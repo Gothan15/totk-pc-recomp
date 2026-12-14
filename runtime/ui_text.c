@@ -188,7 +188,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PCSS_DESC] = "Sun shadows sharp where an object meets the ground and softer the further the shadow falls "
                           "(PCSS). 0 keeps the game's filter. Takes effect at the next start.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_AO] = "Ambient occlusion",
-    [UI_MENU_AO_DESC] = "Choose the game's SSAO, the Vulkan HBAO+ style effect, or XeGTAO with depth-aware filtering.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame (1.8 to 9.5 depending on the scene); lowering the quality or turning it off frees the most frames.",
+    [UI_MENU_AO_DESC] = "Choose the game's SSAO, the Vulkan HBAO+ style effect, or XeGTAO with depth-aware filtering. The Vulkan modes occlude ambient light only, fade out with distance so the fog is not darkened, and follow the light's elevation.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame (1.8 to 9.5 depending on the scene); lowering the quality or turning it off frees the most frames.",
     [UI_MENU_AO_SSAO] = "SSAO (Game)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
     [UI_MENU_AO_XEGTAO] = "XeGTAO",
@@ -5487,7 +5487,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_PCSS_DESC] = "Sombras del sol nítidas donde un objeto toca el suelo y más suaves cuanto más lejos cae la "
                           "sombra (PCSS). 0 mantiene el filtro del juego. Se aplica en el próximo inicio.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_AO] = "Oclusión ambiental",
-    [UI_MENU_AO_DESC] = "Elige el SSAO del juego, el efecto de estilo HBAO+ o XeGTAO con filtrado por profundidad.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma (entre 1,8 y 9,5 según la escena); bajar la calidad o apagarlo es lo que más fotogramas libera.",
+    [UI_MENU_AO_DESC] = "Elige el SSAO del juego, el efecto de estilo HBAO+ o XeGTAO con filtrado por profundidad. Los modos Vulkan ocluyen solo la luz ambiental, se desvanecen con la distancia para no oscurecer la niebla y siguen la elevación de la luz.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma (entre 1,8 y 9,5 según la escena); bajar la calidad o apagarlo es lo que más fotogramas libera.",
     [UI_MENU_AO_SSAO] = "SSAO (juego)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
     [UI_MENU_AO_XEGTAO] = "XeGTAO",
