@@ -45,6 +45,7 @@ static const char *const known[] = {
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
+    "AO_ADAPTIVE",
     "AO_MODE",
     "AO_QUALITY",
     "AO_RADIUS",
@@ -572,6 +573,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"CONSOLE", "diagnostics"},
     {"AO_MODE", "display"},
     {"AO_QUALITY", "display"},
+    {"AO_ADAPTIVE", "display"},
     {"AO_STRENGTH", "display"},
     {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
@@ -850,6 +852,7 @@ static const CfgMeta metas[] = {
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao|ssdo", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
+    {"AO_ADAPTIVE", "0", "0|1", LIVE},   // vk_contact.c: XeGTAO quality follows the frame time (off by default)
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
