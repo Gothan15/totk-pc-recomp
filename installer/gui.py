@@ -336,7 +336,8 @@ class App:
         self.programmatic = False
         for name in ('base', 'update'):
             self.vars[name].trace_add('write', lambda *_, n=name: self.touched.add(n) if not self.programmatic else None)
-        self.lang_code = default_game_language(ui_lang)
+        saved_game_lang = recent.read_text_option('game_lang')
+        self.lang_code = saved_game_lang if saved_game_lang in ini.LANGUAGE_CHOICES else default_game_language(ui_lang)
         self.files_folded = False        # game-file rows hidden because dest already holds an install
         self.files_expanded = False      # the user unfolded them for this dest; a dest change resets it
         self.files_dest = None           # dest the fold state above belongs to
@@ -431,7 +432,13 @@ class App:
 
     def pick_language(self, _event=None):
         self.ui_var.set(UI_LANGUAGES[self.ui_box.current()])
+        recent.save_option('ui_lang', self.ui_var.get())
         self.switch_language()
+
+    def pick_game_language(self, _event=None):
+        self.lang_touched = True
+        self.lang_code = self.selected_lang()
+        recent.save_option('game_lang', self.lang_code)
 
     def switch_language(self):
         self.cat.set_language(self.ui_var.get())
@@ -616,26 +623,32 @@ class App:
         self.lang_box = ttk.Combobox(grid, textvariable=self.vars['lang'], state='readonly', width=30)
         self.lang_box.grid(row=i, column=1, sticky='w', pady=gap)
         self.lang_touched = False
-        self.lang_box.bind('<<ComboboxSelected>>', lambda _e: setattr(self, 'lang_touched', True))
+        self.lang_box.bind('<<ComboboxSelected>>', self.pick_game_language)
         self.fill_languages()
         self.label(grid, 'ui.dest').grid(row=i + 1, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
         ttk.Entry(grid, textvariable=self.vars['dest']).grid(row=i + 1, column=1, sticky='ew', pady=gap)
         self.button(grid, 'ui.browse', self.pick_dest).grid(row=i + 1, column=2, padx=(dpi.px(8), 0))
         # On by default and named with its source and licence: the player sees what is downloaded and can untick it.
         # The source and licence line is the first one under More details.
-        self.dlss_var = tk.BooleanVar(value=True)
-        dlss = ttk.Checkbutton(content, variable=self.dlss_var)
+        saved = recent.read_option('dlss')
+        self.dlss_var = tk.BooleanVar(value=True if saved is None else saved)
+        dlss = ttk.Checkbutton(content, variable=self.dlss_var,
+                               command=lambda: recent.save_option('dlss', self.dlss_var.get()))
         self.bind_text(dlss, 'text', 'ui.dlss')
         dlss.pack(anchor='w', pady=(dpi.px(12), 0))
         # Ticked by default with an AMD display adapter only (guilogic.fsr_default); the player can tick it on any GPU.
         # Its source and licence line follows DLSS's under More details.
-        self.fsr_var = tk.BooleanVar(value=fsr_default(screens.windows_adapter_names()))
-        fsr = ttk.Checkbutton(content, variable=self.fsr_var)
+        saved = recent.read_option('fsr')
+        self.fsr_var = tk.BooleanVar(value=fsr_default(screens.windows_adapter_names()) if saved is None else saved)
+        fsr = ttk.Checkbutton(content, variable=self.fsr_var,
+                              command=lambda: recent.save_option('fsr', self.fsr_var.get()))
         self.bind_text(fsr, 'text', 'ui.fsr')
         fsr.pack(anchor='w', pady=(dpi.px(4), 0))
         if os.name == 'nt' or sys.platform == 'linux':
-            self.desktop_var = tk.BooleanVar(value=True)
-            desktop = ttk.Checkbutton(content, variable=self.desktop_var)
+            saved = recent.read_option('desktop_shortcut')
+            self.desktop_var = tk.BooleanVar(value=True if saved is None else saved)
+            desktop = ttk.Checkbutton(content, variable=self.desktop_var,
+                                      command=lambda: recent.save_option('desktop_shortcut', self.desktop_var.get()))
             self.bind_text(desktop, 'text', 'ui.desktop_shortcut')
             desktop.pack(anchor='w', pady=(dpi.px(4), 0))
         # Pre-release updates: on by default on the rerun/dev channels (they publish as GitHub
@@ -646,7 +659,7 @@ class App:
             value=guardado if guardado is not None
             else selfupdate.pre_release_default(selfupdate.canal_actual(self.layout)))
         pre = ttk.Checkbutton(content, variable=self.pre_release_var,
-                              command=lambda: recent.save_pre_release(self.pre_release_var.get()))
+                              command=lambda: recent.save_option('pre_release', self.pre_release_var.get()))
         self.bind_text(pre, 'text', 'ui.pre_release')
         pre.pack(anchor='w', pady=(dpi.px(4), 0))
         # The explanations stay out of the way until asked for: a link opens them under it
@@ -1182,7 +1195,8 @@ def main(argv=None):
     layout = layouts.find(args.root)
     if args.selftest:
         return selftest(layout, args.shots)
-    lang = args.lang or windows_ui_language()
+    saved_ui = recent.read_text_option('ui_lang')
+    lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
     # The setup updates itself before the window opens (installer/selfupdate.py); a staged python
     # component relaunches through the launcher instead, which applies it before python starts. The
     # game's rebuild runs skip the check: they start from the build kit, not from a release folder.
@@ -1191,7 +1205,8 @@ def main(argv=None):
         if rc is not None:
             return rc
     fix_tcl_paths()
-    ui_lang = args.lang or windows_ui_language()
+    ui_saved_ui = recent.read_text_option('ui_lang')
+    lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
     self_update = args.self_update.resolve() if args.self_update else None
     if args.wait_pid and not game_exited(args.wait_pid):
         cat = Catalog(ui_lang)

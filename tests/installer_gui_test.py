@@ -564,6 +564,33 @@ class RecentTest(unittest.TestCase):
             self.file.write_text(text, encoding='utf-8')
             self.assertEqual(recent.load(), {}, text)
 
+    def test_options_round_trip_and_survive_save(self):
+        self.installed()
+        for name in recent.OPTIONS:
+            self.assertIsNone(recent.read_option(name))
+            recent.save_option(name, False)
+            self.assertIs(recent.read_option(name), False)
+        recent.save_option('ui_lang', 'es')
+        recent.save_option('game_lang', 'es-419')
+        recent.save(self.dest, self.files())   # recording paths keeps every option
+        for name in recent.OPTIONS:
+            self.assertIs(recent.read_option(name), False)
+        self.assertEqual(recent.read_text_option('ui_lang'), 'es')
+        self.assertEqual(recent.read_text_option('game_lang'), 'es-419')
+        recent.save_option('desktop_shortcut', True)   # and an option keeps the paths
+        self.assertEqual(recent.load()['dest'], os.path.abspath(self.dest))
+        self.assertIs(recent.read_pre_release(), False)
+
+    def test_bad_options_dropped(self):
+        self.write(format=1, dlss='yes', fsr=1, ui_lang=5, game_lang='x' * 99)
+        self.assertIsNone(recent.read_option('dlss'))
+        self.assertIsNone(recent.read_option('fsr'))
+        self.assertIsNone(recent.read_text_option('ui_lang'))
+        self.assertIsNone(recent.read_text_option('game_lang'))
+        recent.save_option('nope', True)
+        recent.save_option('ui_lang', '')
+        self.assertIsNone(recent.read_text_option('ui_lang'))
+
     @unittest.skipIf(gui is None, 'no tkinter')
     def test_blocking_load_leaves_fields_empty(self):
         with unittest.mock.patch.object(recent, 'load', side_effect=lambda: time.sleep(5) or {'dest': 'x'}):
