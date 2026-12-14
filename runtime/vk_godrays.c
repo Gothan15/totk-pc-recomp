@@ -165,7 +165,7 @@ static int init(void) {
                                                      VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
     if (!S.push || vkCreateSampler(c->device, &sn, NULL, &S.nearest) != VK_SUCCESS ||
         vkCreateSampler(c->device, &sl, NULL, &S.linear) != VK_SUCCESS ||
-        !make_pipe(c, S.mask.dsl = make_dsl(c, mask_t, 4), 16, godrays_mask_spv, sizeof godrays_mask_spv,
+        !make_pipe(c, S.mask.dsl = make_dsl(c, mask_t, 4), 32, godrays_mask_spv, sizeof godrays_mask_spv,
                    &S.mask.layout, &S.mask.pipe) ||
         !make_pipe(c, S.acc.dsl = make_dsl(c, acc_t, 2), 32, godrays_spv, sizeof godrays_spv, &S.acc.layout,
                    &S.acc.pipe) ||
@@ -278,7 +278,7 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j) {
                                        .descriptorType = i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                        .pImageInfo = &mi[i]};
-    float mpc[4] = {(float)w, (float)h, (float)hw, (float)hh};
+    float mpc[8] = {(float)w, (float)h, (float)hw, (float)hh, sun_u, sun_v, 0.0f, 0.0f};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.mask.pipe);
     rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.mask.layout, 0, 4, mw);
     vkCmdPushConstants(cb, S.mask.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof mpc, mpc);
