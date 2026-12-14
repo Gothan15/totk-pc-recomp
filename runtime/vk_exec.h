@@ -98,7 +98,7 @@ typedef struct VkExecJob {
                                          // frame generation: the picture to copy
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
                                          // (no img: none in this frame)
-    VkExecTarget encl;                   // contact: the game's enclosure cube (vk_contact.c is_enclosure; no img: none)
+    VkTextureRef encl;                   // contact: the enclosure cube, if still live at execution
     float pc[16];                        // the march's push constants
     float znear;                         // contact: the camera's near plane in metres; the game's linear depth target holds
                                          // (z - znear) / (zfar - znear) with zfar = pc[2] (0: treated as z / zfar)
