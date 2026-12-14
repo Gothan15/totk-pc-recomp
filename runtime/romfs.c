@@ -1103,11 +1103,15 @@ static void dark_nights_overlay(void) {
     size_t dn;
     void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
     if (!dic) return;
-    Overlay *base;
-    size_t n, out_n = 0;
+    Overlay *base, *env_base, *tt_base;
+    size_t n, out_n = 0, env_n = 0, tt_n = 0;
+    void *env = read_served(ENVPAL, &env_base, &env_n, keeps);
+    void *tt = read_served("Pack/EnvPaletteTimeTable.pack.zs", &tt_base, &tt_n, keeps);
     void *in = read_served(BOOTUP, &base, &n, keeps), *out = NULL;
-    int ok = in && dark_nights_bootup_build(BOOTUP, in, n, dic, dn, &out, &out_n);
+    int ok = in && dark_nights_bootup_build(BOOTUP, in, n, dic, dn, env, env_n, tt, tt_n, &out, &out_n);
     free(in);
+    free(env);
+    free(tt);
     if (ok && serve_generated(BOOTUP, base, out, out_n, "dark nights", "climate time tables", keeps))
         for (size_t k = 0; k < noverlay; k++)
             if (!strcmp(overlays[k].name, BOOTUP) && overlays[k].prio < 1) overlays[k].prio = 1;
