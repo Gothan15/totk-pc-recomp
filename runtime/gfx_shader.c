@@ -335,6 +335,14 @@ void gfx_shader_set_host(int float64, uint32_t sbuf_align, const uint32_t subgro
     rt_log("gfx_shader: host options %s: own shader cache keys", (char *)buf + 37);
 }
 
+// The translator identity's first 8 bytes as hex, for records that must not outlive a translator change
+// (vk_pipeline.c's preparation skip list: a variant the driver died on under one translator is a different
+// SPIR-V module under the next, so its skip must not carry over).
+void gfx_shader_xlate_id(char out[17]) {
+    paths();
+    for (int i = 0; i < 8; i++) snprintf(out + 2 * i, 3, "%02x", xlate_id[i]);
+}
+
 // ---- the translator children
 
 static void child_stop(Svc *v) {
