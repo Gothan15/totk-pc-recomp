@@ -13,7 +13,7 @@
                  {
                      result = context.ImageSampleDrefExplicitLod(resultType, image, pCoords, dRef, operandsMask, operands);
                  }
-@@ -1486,6 +1490,105 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+@@ -1486,6 +1490,108 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
              return new OperationResult(swizzledResultType, result);
          }
  
@@ -113,7 +113,10 @@
 +            context.Branch(mergeLabel);
 +
 +            context.AddLabel(mergeLabel);
-+            return context.Phi(f32, pcss, pcssLabel, plain, plainLabel);
++            // The Phi parent is pcssMerge, the block that branches here, not pcssLabel: SPIR-V requires each
++            // Phi parent to be an immediate predecessor, and naming pcssLabel made every PCSS shader invalid,
++            // which killed shader preparation halfway through the driver warm-up.
++            return context.Phi(f32, pcss, pcssMerge, plain, plainLabel);
 +        }
 +
          private static OperationResult GenerateTextureQuerySamples(CodeGenContext context, AstOperation operation)
