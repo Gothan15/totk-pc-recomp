@@ -44,17 +44,33 @@ from . import screens
 from . import selfupdate
 from .guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABELS, UI_LANGUAGES, Catalog, Form, Model,
                        Process, amount, default_game_language, describe_event, fsr_default, parse_line,
-                       system_dark_mode, windows_ui_language)
+                       windows_ui_language)
 
 POLL_MS = 100
 GLYPH = {PENDING: '\u25cb', RUNNING: '\u25b6', DONE: '\u2714', SKIPPED: '\u2013', FAILED: '\u2716'}
-COLOR = {PENDING: '#808080', RUNNING: '#1a5fb4', DONE: '#26a269', SKIPPED: '#808080', FAILED: '#c01c28'}
-HEADING = '#e6e6e6'  # section titles, the details link and the update line
-MUTED = '#a6a6a6'    # secondary text: the details and the footer notice
-DARK_FIELD = '#303030'
-DARK_BORDER = '#3b3b3b'
-NOTICE_BG = '#3a3020'
-NOTICE_FG = '#f0cf82'
+# Herencia, the usb_monitor panel theme (its globals.css light tokens, oklch converted to sRGB): ivory paper,
+# navy ink, polished steel and aged brass. The installer wears this one theme; there is no light/dark switch.
+HERENCIA = {
+    'bg': '#f0f3f6',        # background
+    'fg': '#121721',        # foreground
+    'card': '#fbfdfe',      # card / surface-1, the fields
+    'surface2': '#e9edf2',  # surface-2, troughs and hovered rows
+    'surface3': '#dbe0e7',  # surface-3
+    'primary': '#252629',   # primary, the main button
+    'primary_fg': '#fdfbf4',
+    'steel': '#5c6a7b',     # acero, links and the running step
+    'muted': '#525962',     # muted-foreground
+    'border': '#cfd4da',
+    'input': '#c5cbd2',
+    'ring': '#bc923f',      # aged brass, focus and the progress bar
+    'success': '#286a45',
+    'warning': '#a8742a',
+    'error': '#96353e',
+    'notice_bg': '#f7efdc',
+    'notice_fg': '#664d03',
+}
+COLOR = {PENDING: HERENCIA['muted'], RUNNING: HERENCIA['steel'], DONE: HERENCIA['success'],
+         SKIPPED: HERENCIA['muted'], FAILED: HERENCIA['error']}
 # The window's pixels at 100%: Tk scales the fonts by itself (tk scaling), these through installer/dpi.py.
 PAD = dpi.px(14)      # padding of the window and its frames
 WRAP = dpi.px(620)    # wrap width of the long labels
@@ -83,11 +99,12 @@ def fix_tcl_paths():
                 os.environ[var] = str(tcl / lib)
 
 
-def use_sun_valley(root, ui_font, dark=True):
-    """Switch between the dark and light Sun Valley themes.
+def use_sun_valley(root, ui_font):
+    """Dress the Sun Valley widgets in Herencia, the usb_monitor panel theme.
 
-    Sun Valley's theme files are loaded once. Switching themes afterwards only changes the active ttk theme; this avoids
-    recreating its named fonts and repeatedly converting their pixel sizes for Tk scaling.
+    Sun Valley still draws the widget shapes (its light sprites); every colour the window shows comes from
+    HERENCIA above, so the installer matches the panel and the overlay menu instead of following the
+    system light/dark setting. The theme files are loaded once.
     """
     loaded = getattr(root, '_sun_valley_loaded', False)
     try:
@@ -96,24 +113,23 @@ def use_sun_valley(root, ui_font, dark=True):
             # Prevent sv.tcl's global Tk palette handler from overwriting our per-widget colours.
             root.bind_class('Tk', '<<ThemeChanged>>', '')
         style = ttk.Style(root)
-        theme = 'sun-valley-dark' if dark else 'sun-valley-light'
-        namespace = 'sv_dark' if dark else 'sv_light'
-        style.theme_use(theme)
-        c = {k: root.tk.call('set', f'ttk::theme::{namespace}::colors(-{k})')
-             for k in ('fg', 'bg', 'disfg', 'selfg', 'selbg')}
-        field = DARK_FIELD if dark else c['bg']
-        style.configure('.', background=c['bg'], foreground=c['fg'], troughcolor=c['bg'], focuscolor=c['selbg'],
-                        selectbackground=c['selbg'], selectforeground=c['selfg'], insertwidth=1, insertcolor=c['fg'],
-                        fieldbackground=field, font='SunValleyBodyFont', borderwidth=0, relief='flat')
-        style.map('.', foreground=[('disabled', c['disfg'])])
+        style.theme_use('sun-valley-light')
+        c = HERENCIA
+        style.configure('.', background=c['bg'], foreground=c['fg'], troughcolor=c['surface2'],
+                        focuscolor=c['ring'], selectbackground=c['steel'], selectforeground=c['primary_fg'],
+                        insertwidth=1, insertcolor=c['fg'], fieldbackground=c['card'],
+                        font='SunValleyBodyFont', borderwidth=0, relief='flat')
+        style.map('.', foreground=[('disabled', c['muted'])])
         style.configure('TFrame', background=c['bg'])
         style.configure('TLabel', background=c['bg'], foreground=c['fg'])
-        style.configure('TEntry', fieldbackground=field, foreground=c['fg'])
-        style.configure('TCombobox', fieldbackground=field, foreground=c['fg'],
-                        selectbackground=c['selbg'], selectforeground=c['selfg'])
-        style.map('TCombobox', fieldbackground=[('readonly', field), ('disabled', field)])
+        style.configure('TEntry', fieldbackground=c['card'], foreground=c['fg'])
+        style.configure('TCombobox', fieldbackground=c['card'], foreground=c['fg'],
+                        selectbackground=c['steel'], selectforeground=c['primary_fg'])
+        style.map('TCombobox', fieldbackground=[('readonly', c['card']), ('disabled', c['surface2'])])
         style.configure('TCheckbutton', background=c['bg'], foreground=c['fg'])
-        style.configure('TProgressbar', background='#3b82f6' if dark else '#0078d4', troughcolor=field)
+        style.configure('TButton', background=c['card'], foreground=c['fg'])
+        style.map('TButton', foreground=[('disabled', c['muted']), ('pressed', c['fg']), ('active', c['fg'])])
+        style.configure('TProgressbar', background=c['ring'], troughcolor=c['surface2'])
         root.configure(background=c['bg'])
         for cls in ('TEntry', 'TCombobox'):
             root.option_add(f'*{cls}.font', 'SunValleyBodyFont')
@@ -238,7 +254,6 @@ class App:
         self.model = Model()
         self.process = None
         self.closing = False
-        self.dark_var = tk.BooleanVar(root, value=system_dark_mode())
         self.colors = {'steps': COLOR}
         self.scroll_areas = {}
         self.run_args = run_args or {}   # extra CLI options for tests: temp, verify
@@ -282,9 +297,6 @@ class App:
         version.pack(side='left', padx=(dpi.px(10), 0), pady=(dpi.px(6), 0))
         sw = ttk.Frame(top)
         sw.pack(side='right')
-        self.dark_toggle = ttk.Checkbutton(sw, variable=self.dark_var, command=self.toggle_theme)
-        self.bind_text(self.dark_toggle, 'text', 'ui.dark_mode')
-        self.dark_toggle.pack(side='left', padx=(0, dpi.px(8)))
         self.ui_var = tk.StringVar(value=self.cat.lang)   # the window language code; the box shows its name
         labels = [UI_LANGUAGE_LABELS[c] for c in UI_LANGUAGES]
         self.ui_box = ttk.Combobox(sw, values=labels, state='readonly', width=max(map(len, labels)) + 1)
@@ -360,60 +372,39 @@ class App:
         self.fit(shrink=True)
 
     def apply_theme(self):
-        """Apply the selected Sun Valley theme and keep the custom Tk widgets in sync."""
-        dark = self.dark_var.get()
-        c = use_sun_valley(self.root, self.ui_font, dark=dark)
+        """Apply Herencia and keep the custom Tk widgets in sync. One theme, no light/dark switch."""
+        c = use_sun_valley(self.root, self.ui_font)
         if c is None:
-            self.dark_var.set(False)
-            self.dark_toggle.state(['disabled'])
             self.colors = {'steps': COLOR}
             return
 
-        if dark:
-            steps = {PENDING: '#888888', RUNNING: '#70a7ff', DONE: '#63c78b',
-                     SKIPPED: '#888888', FAILED: '#ff7474'}
-            heading, muted = HEADING, MUTED
-            notice_bg, notice_fg = NOTICE_BG, NOTICE_FG
-            error, version = '#ff7474', '#888888'
-            field, border = DARK_FIELD, DARK_BORDER
-            log_select_bg, log_select_fg = '#315a91', '#ffffff'
-            log_focus, warning = '#70a7ff', '#e5c07b'
-        else:
-            steps = {PENDING: '#808080', RUNNING: '#1a5fb4', DONE: '#26a269',
-                     SKIPPED: '#808080', FAILED: '#c01c28'}
-            heading, muted = '#303030', '#6b6b6b'
-            notice_bg, notice_fg = '#fff3cd', '#664d03'
-            error, version = '#c01c28', '#808080'
-            field, border = c['bg'], '#d0d0d0'
-            log_select_bg, log_select_fg = c['selbg'], c['selfg']
-            log_focus, warning = '#0078d4', '#8a5a00'
-
-        self.colors = {'steps': steps}
+        self.colors = {'steps': COLOR}
         style = ttk.Style(self.root)
-        style.configure('Title.TLabel', font=(self.ui_font, 15, 'bold'))
-        style.configure('Notice.TLabel', background=notice_bg, foreground=notice_fg, padding=dpi.px(8))
-        style.configure('Err.TLabel', foreground=error)
-        style.configure('Version.TLabel', foreground=version)
-        style.configure('Section.TLabel', foreground=heading, font=(self.ui_font, 10, 'bold'))
-        style.configure('Muted.TLabel', foreground=muted)
-        style.configure('Link.TLabel', foreground=heading)
-        style.configure('Status.TLabel', foreground=heading)
-        style.configure('Main.TButton', padding=(dpi.px(16), dpi.px(4)))
+        # Herencia's editorial serif for the title (Playfair Display in the panel, Georgia where it is absent)
+        style.configure('Title.TLabel', font=('Georgia', 15, 'bold'), foreground=c['fg'])
+        style.configure('Notice.TLabel', background=c['notice_bg'], foreground=c['notice_fg'], padding=dpi.px(8))
+        style.configure('Err.TLabel', foreground=c['error'])
+        style.configure('Version.TLabel', foreground=c['muted'])
+        style.configure('Section.TLabel', foreground=c['fg'], font=(self.ui_font, 10, 'bold'))
+        style.configure('Muted.TLabel', foreground=c['muted'])
+        style.configure('Link.TLabel', foreground=c['steel'])
+        style.configure('Status.TLabel', foreground=c['fg'])
+        # Sun Valley draws the button face from its sprite, so the main button is ink on card, not a dark fill
+        style.configure('Main.TButton', foreground=c['fg'], font=(self.ui_font, 10, 'bold'),
+                        padding=(dpi.px(16), dpi.px(4)))
+        style.map('Main.TButton', foreground=[('disabled', c['muted']), ('pressed', c['fg']),
+                                              ('active', c['fg'])])
 
         for area in self.scroll_areas.values():
             area.canvas.configure(background=c['bg'])
         warn_label = getattr(self, 'warn_label', None)
         if warn_label is not None:
-            warn_label.configure(foreground=warning)
+            warn_label.configure(foreground=c['warning'])
         log = getattr(self, 'log', None)
         if log is not None:
-            log.configure(background=field, foreground=c['fg'], insertbackground=c['fg'],
-                          selectbackground=log_select_bg, selectforeground=log_select_fg,
-                          highlightbackground=border, highlightcolor=log_focus)
-
-    def toggle_theme(self):
-        self.apply_theme()
-        self.fit(shrink=True)
+            log.configure(background=c['card'], foreground=c['fg'], insertbackground=c['fg'],
+                          selectbackground=c['steel'], selectforeground=c['primary_fg'],
+                          highlightbackground=c['border'], highlightcolor=c['ring'])
 
     def lang_label(self, code):
         return self.cat('lang.' + code)
@@ -1040,7 +1031,7 @@ def selftest(layout, shots=None):
     root = tk.Tk()
     root.geometry('+60+40')
     app = App(root, 'en', layout)
-    steps, mixed, toggle_labels = [], [], []
+    steps, mixed = [], []
 
     def shot(name):
         root.update()
@@ -1049,16 +1040,10 @@ def selftest(layout, shots=None):
             grab(root, Path(shots) / f'{name}.png')
 
     def run_all():
-        app.dark_var.set(False)
-        app.toggle_theme()
-        shot('theme-light')
-        app.dark_var.set(True)
-        app.toggle_theme()
-        shot('theme-dark')
+        shot('theme-herencia')
         for lang in UI_LANGUAGES:
             app.ui_var.set(lang)
             app.switch_language()
-            toggle_labels.append(app.dark_toggle.cget('text') == app.cat('ui.dark_mode'))
             tag = lang
             app.vars['dest'].set('Z:/selftest/TotK')
             app.vars['base'].set('Z:/selftest/totk.xci')
@@ -1114,7 +1099,7 @@ def selftest(layout, shots=None):
     root.after(200, run_all)
     root.after(60000, root.destroy)   # never leaves a window open
     root.mainloop()
-    return 0 if len(steps) == len(UI_LANGUAGES) and all(steps) and mixed == [False] and all(toggle_labels) else 1
+    return 0 if len(steps) == len(UI_LANGUAGES) and all(steps) and mixed == [False] else 1
 
 
 def main(argv=None):
