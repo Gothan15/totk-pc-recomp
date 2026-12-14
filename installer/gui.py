@@ -62,7 +62,7 @@ HERENCIA = {
     'muted': '#525962',     # muted-foreground
     'border': '#cfd4da',
     'input': '#c5cbd2',
-    'ring': '#bc923f',      # aged brass, focus and the progress bar
+    'ring': '#bc923f',      # aged brass, focus rings
     'success': '#286a45',
     'warning': '#a8742a',
     'error': '#96353e',
@@ -129,7 +129,6 @@ def use_sun_valley(root, ui_font):
         style.configure('TCheckbutton', background=c['bg'], foreground=c['fg'])
         style.configure('TButton', background=c['card'], foreground=c['fg'])
         style.map('TButton', foreground=[('disabled', c['muted']), ('pressed', c['fg']), ('active', c['fg'])])
-        style.configure('TProgressbar', background=c['ring'], troughcolor=c['surface2'])
         root.configure(background=c['bg'])
         for cls in ('TEntry', 'TCombobox'):
             root.option_add(f'*{cls}.font', 'SunValleyBodyFont')
@@ -150,6 +149,77 @@ def use_sun_valley(root, ui_font):
                 f.configure(family=ui_font, weight='bold' if 'Semibold' in family else 'normal')
         root._sun_valley_loaded = True
     return c
+
+class ProgressBar(tk.Canvas):
+    """A thin Herencia progress bar: steel fill on a pale track, one rounded stroke.
+
+    Sun Valley's ttk.Progressbar is drawn from a 20x5 sprite; at the height this window gives it the sprite
+    stretches into two thick bands and the style colours tint the whole trough, which read as a double gold
+    bar. Drawing the bar ourselves keeps it a single slim line in the panel colours at any DPI. The small
+    API mirrors ttk.Progressbar (mode/value configure, start/stop) so the run screen drives it the same way.
+    """
+
+    def __init__(self, parent, maximum=1000):
+        self.thickness = dpi.px(6)
+        super().__init__(parent, height=self.thickness, borderwidth=0, highlightthickness=0,
+                         background=HERENCIA['bg'])
+        self.maximum = maximum
+        self.mode = 'determinate'
+        self.value = 0
+        self._phase = 0.0      # indeterminate segment position, 0..1 across the track
+        self._timer = None
+        self.bind('<Configure>', lambda _e: self._draw())
+
+    def cget(self, key):
+        if key == 'mode':
+            return self.mode
+        return super().cget(key)
+
+    def configure(self, **kw):
+        if 'mode' in kw:
+            self.mode = kw.pop('mode')
+        if 'value' in kw:
+            self.value = max(0, min(self.maximum, kw.pop('value')))
+        if kw:
+            super().configure(**kw)
+        self._draw()
+
+    config = configure
+
+    def start(self, _interval=15):
+        if self._timer is None:
+            self._tick()
+
+    def stop(self):
+        if self._timer is not None:
+            self.after_cancel(self._timer)
+            self._timer = None
+
+    def _tick(self):
+        self._phase = (self._phase + 0.012) % 1.3
+        self._draw()
+        self._timer = self.after(30, self._tick)
+
+    def _draw(self):
+        width = self.winfo_width()
+        if width <= 1:
+            return
+        self.delete('all')
+        y = self.thickness // 2
+        cap = self.thickness // 2
+        # The track, then the fill over it; round caps give both ends the panel's pill shape.
+        self.create_line(cap, y, width - cap, y, fill=HERENCIA['surface3'], width=self.thickness,
+                         capstyle='round')
+        if self.mode == 'indeterminate':
+            seg = width * 0.28
+            x0 = (width + seg) * (self._phase / 1.3) - seg
+            x1 = x0 + seg
+        else:
+            x0, x1 = cap, cap + (width - 2 * cap) * (self.value / self.maximum if self.maximum else 0)
+        x0, x1 = max(cap, x0), min(width - cap, x1)
+        if x1 > x0:
+            self.create_line(x0, y, x1, y, fill=HERENCIA['steel'], width=self.thickness, capstyle='round')
+
 
 class ScrollArea(ttk.Frame):
     """A screen's content scrolls while its action bar stays outside the viewport."""
@@ -622,14 +692,8 @@ class App:
         self.phase_label.pack(anchor='w')
         bar_holder = ttk.Frame(content)
         bar_holder.pack(fill='x', pady=(dpi.px(4), dpi.px(6)))
-        self.bar = ttk.Progressbar(bar_holder, mode='determinate', maximum=1000)
-        self.bar.pack(fill='both', expand=True)
-        if os.name == 'nt' and ttk.Style(f).theme_use() == 'vista':
-            # The vista theme draws the bar 22 px high at every DPI and has no thickness option: the holder gives it the
-            # height it would have at 100%, scaled with the display. Every other theme draws its own height, and the
-            # holder follows it.
-            bar_holder.pack_propagate(False)
-            bar_holder.configure(height=dpi.px(22))
+        self.bar = ProgressBar(bar_holder, maximum=1000)
+        self.bar.pack(fill='x')
         self.space_label = ttk.Label(content, wraplength=WRAP, justify='left')
         self.space_label.pack(anchor='w')
         self.warn_label = ttk.Label(content, wraplength=WRAP, justify='left')
