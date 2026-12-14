@@ -378,6 +378,12 @@
 # color_auto_exposure = 0
 # color_auto_exposure_speed = 50
 # color_auto_exposure_comp = 0
+# Chromatic aberration and film grain on the same present colour pass, 0 (off, the default) to 100 each:
+# red/blue fringing that grows from the centre to the corners, and animated monochrome grain over the
+# finished picture. The title and game menus get neither; the HUD fringes with the picture. Start around
+# 25. Changes while the game runs take effect at once. Not on an HDR10 output.
+# chromatic_aberration = 0
+# film_grain = 0
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
