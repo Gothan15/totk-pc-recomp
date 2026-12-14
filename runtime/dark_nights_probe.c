@@ -139,9 +139,9 @@ int probe_dark_nights(void) {
     CHECK(NEAR(field(p, n, "/BgDifColor/B"), 0.2186f), "background blue cut to neutral");
     CHECK(NEAR(field(p, n, "/BgDifColor/A"), 0.2f), "background alpha kept");
     CHECK(NEAR(field(p, n, "/BgDifIntensity"), 0.099f), "background intensity 0.45x");
-    CHECK(NEAR(field(p, n, "/Cloud0/ColorBase/R"), 0.1311f), "cloud red darkened");
-    CHECK(NEAR(field(p, n, "/Cloud0/ColorBase/B"), 0.0623f), "cloud blue cut");
-    CHECK(NEAR(field(p, n, "/Cloud0/IntensityBase"), 0.009f), "cloud intensity 0.45x");
+    CHECK(NEAR(field(p, n, "/Cloud0/ColorBase/R"), 0.1954f), "cloud red by square root");
+    CHECK(NEAR(field(p, n, "/Cloud0/ColorBase/B"), 0.0929f), "cloud blue cut, square root");
+    CHECK(NEAR(field(p, n, "/Cloud0/IntensityBase"), 0.01342f), "cloud intensity square root");
     CHECK(NEAR(field(p, n, "/FogColor/B"), 0.00714f), "fog blue scaled twice");
     CHECK(NEAR(field(p, n, "/FogEnd"), 300.0f), "fog distance kept");
     // Light on a fresh table: less dark, less neutralised.

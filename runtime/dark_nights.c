@@ -24,8 +24,17 @@
 //    its blue channel is cut further, and the fog, horizon-fog and volume-mask colours are scaled by the
 //    factor twice: they have no intensity of their own, while the background light is colour times intensity
 //    and so falls by the square, and without the second factor the blue glow would grow relative to the
-//    ambient it sits in. Intensities (BgDifIntensity, SkySunColorIntensity, VolumeMaskIntensity,
-//    BloomIntensity, the clouds' Intensity* and BacklightPower) scale by the factor once. Alpha channels,
+//    ambient it sits in. Intensities (BgDifIntensity, VolumeMaskIntensity and BloomIntensity) scale by the
+//    factor once. The sky's own lights do not: a cloud colour times its intensity, and the sun/moon/stars'
+//    SkySunColorIntensity, would fall by the square like the ambient and crush the cloud and moon gradients
+//    into a handful of 8-bit steps -- the visible banding around the moon and across the clouds, with the
+//    stars dimmed into the black. Cloud colours and intensities and SkySun* therefore scale by the square
+//    root of the factor each, so their product falls by the factor once: the sky stays black (fog,
+//    background and SkySun still fall by the square, with intensity caps for outlier palettes) while clouds
+//    stay faintly readable; bloom nearly keeps its strength so the moon's halo and stars survive, and
+//    VolumeMaskIntensity is exempt (its colour already takes the factor twice).
+//    The colour pass adds a shadow dither while dark nights are on (vk_color.c), which breaks the remaining
+//    quantisation steps. Alpha channels,
 //    distances, thresholds and the sky's shape parameters keep their values, and so do the scripted palettes
 //    (Dm_, Prequel_ except the main field's own clear and cloudy nights, BloodyMoon, Ganondorf, AnimalMaster,
 //    EndOfWorld, DLC2): a cutscene's authored night is not the open world's.
@@ -45,6 +54,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #include <zstd.h>
 
@@ -129,16 +139,15 @@ static int key_name(const uint8_t *p, size_t n, size_t key_off, size_t nkeys, si
 
 // One colour darkened and neutralised in place: mixed toward its luminance, scaled, blue cut further. A fog
 // colour (no intensity of its own) takes the factor twice, like the background light's colour times intensity.
-static void darken_colour(float rgb[3], const Level *lv, int fog) {
+static void darken_colour(float rgb[3], const Level *lv, float s) {
     float luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2];
-    float s = fog ? lv->k * lv->k : lv->k;
     for (int i = 0; i < 3; i++) rgb[i] = ((1.0f - lv->desat) * rgb[i] + lv->desat * luma) * s;
     rgb[2] *= lv->blue;
 }
 
 // The R, G and B float entries of the colour dict at off, darkened together; the values written (3), or 0 when
 // the dict is not a colour this walk can read whole (the caller then walks it entry by entry instead).
-static int darken_colour_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys, size_t off, int fog,
+static int darken_colour_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys, size_t off, float scale,
                               const Level *lv) {
     if (off > n - 4 || (p[off] != BYML_DICT_A && p[off] != BYML_DICT_B)) return 0;
     size_t count = u24_at(p, off + 1), entries = off + 4;
@@ -158,7 +167,7 @@ static int darken_colour_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys
         memcpy(&rgb[ch], &value, 4);
     }
     if (!at[0] || !at[1] || !at[2]) return 0;
-    darken_colour(rgb, lv, fog);
+    darken_colour(rgb, lv, scale);
     for (int i = 0; i < 3; i++) memcpy(p + at[i], &rgb[i], 4);
     return 3;
 }
@@ -168,7 +177,7 @@ static int darken_colour_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys
 // and counted in *skipped, never fatal to the table: one odd node must not leave a whole night palette at the
 // game's brightness. 0 only when the dict at off itself is not one.
 static int walk_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys, size_t off, int depth, const Level *lv,
-                     int *changed, int *skipped) {
+                     const char *parent, int *changed, int *skipped) {
     if (depth > 6 || off > n - 4 || (p[off] != BYML_DICT_A && p[off] != BYML_DICT_B)) return 0;
     size_t count = u24_at(p, off + 1), entries = off + 4;
     if (count > (n - entries) / 8) return 0;
@@ -186,7 +195,16 @@ static int walk_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys, size_t 
             if (strstr(key, "Intensity") || !strcmp(key, "BacklightPower")) {
                 float f;
                 memcpy(&f, &value, 4);
-                f *= lv->k;
+                // Clouds take the square root (see the file head); bloom nearly keeps its strength so the
+                // moon's halo and the stars survive, and VolumeMaskIntensity is exempt because its colour
+                // already takes the factor twice. SkySunColorIntensity is capped: a few palettes carry
+                // outliers (6.0 on the cloudy night) no proportional factor leaves black.
+                if (strstr(parent, "Cloud")) f *= sqrtf(lv->k);
+                else if (!strcmp(key, "BloomIntensity")) f *= 0.85f + 0.15f * lv->k;
+                else if (!strcmp(key, "VolumeMaskIntensity")) { /* colour already squared */ }
+                else f *= lv->k;
+                if (!strcmp(key, "SkySunColorIntensity") && f > 0.35f) f = 0.35f;
+                if (!strcmp(key, "BgDifIntensity") && f > 0.20f) f = 0.20f;
                 memcpy(p + e + 4, &f, 4);
                 (*changed)++;
             }
@@ -194,10 +212,12 @@ static int walk_dict(uint8_t *p, size_t n, size_t key_off, size_t nkeys, size_t 
             int got = 0;
             if (strstr(key, "Color")) {
                 int fog = !strcmp(key, "FogColor") || !strcmp(key, "YFogColor") || !strcmp(key, "VolumeMaskColor");
-                got = darken_colour_dict(p, n, key_off, nkeys, value, fog, lv);
+                int cloud = strstr(parent, "Cloud") || strstr(key, "Cloud");
+                float scale = fog ? lv->k * lv->k : cloud ? sqrtf(lv->k) : lv->k;
+                got = darken_colour_dict(p, n, key_off, nkeys, value, scale, lv);
                 *changed += got;
             }
-            if (!got && !walk_dict(p, n, key_off, nkeys, value, depth + 1, lv, changed, skipped)) (*skipped)++;
+            if (!got && !walk_dict(p, n, key_off, nkeys, value, depth + 1, lv, key, changed, skipped)) (*skipped)++;
         }
     }
     return 1;
@@ -216,7 +236,7 @@ int dark_nights_patch_table(void *data, size_t n, int level) {
     size_t nkeys = u24_at(p, key_off + 1);
     if (key_off + 4 + nkeys * 4 > n) return -1;
     int changed = 0, skipped = 0;
-    if (!walk_dict(p, n, key_off, nkeys, root, 0, &levels[level], &changed, &skipped)) return -1;
+    if (!walk_dict(p, n, key_off, nkeys, root, 0, &levels[level], "", &changed, &skipped)) return -1;
     return changed;
 }
 
