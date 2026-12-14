@@ -761,6 +761,10 @@
 # cheats and the other patch files load. Its files may expect the missing code. 0: only the mods mods_no_code names.
 # Read at start. Default: 0.
 # mods_without_code = 0
+# 1: the mods' files are indexed from the directory listing (size and timestamps) at start instead of opening
+# every file, so a big mod pack starts faster. 0 opens each file as before; the comparison switch if a mod file
+# is ever missed or misread (Advanced: Fast mod scan at start). Read at start. Default: 1.
+# mod_scan_fast = 1
 # 1: the resource size table merged from the mods' files at start is kept in <profile>/mods/ and served again at the
 # next start when no mod file, shipped table, the mod list or order, the game files or totk.exe changed (a file counts
 # as changed when its size, write time or file id did). It saves the merge at start. A tool that rewrites a mod file
