@@ -790,9 +790,11 @@ static void row_shadow_scale(void) {
 }
 
 static void row_shadow_range(void) {
-    static const char *const vals[] = {"100", "150", "200", "300"};
-    static const char *const names[] = {"160 m (1x)", "240 m (1.5x)", "320 m (2x)", "480 m (3x)"};
-    opt_choice_list("TOTK_SHADOW_RANGE", UI_MENU_SHADOW_RANGE, vals, names, 4, UI_MENU_SHADOW_RANGE_DESC);
+    // 250 is the Legion preset's value (cfg.c): it is a row step too, so the preset's range shows as metres like
+    // the rest instead of as a bare percent no step lands on.
+    static const char *const vals[] = {"100", "150", "200", "250", "300"};
+    static const char *const names[] = {"160 m (1x)", "240 m (1.5x)", "320 m (2x)", "400 m (2.5x)", "480 m (3x)"};
+    opt_choice_list("TOTK_SHADOW_RANGE", UI_MENU_SHADOW_RANGE, vals, names, 5, UI_MENU_SHADOW_RANGE_DESC);
 }
 
 static void row_grass_range(void) {
@@ -934,6 +936,27 @@ static void rows_color(void) {
     }
 }
 
+// The Legion 1080p/144 preset (cfg.c): Apply copies totk.ini to totk.ini.before-legion first and applies nothing
+// without that verified copy; Restore puts the preset's keys back to the copy's exact state. Each button shows its
+// result in its value for a few seconds, as the Advanced tab's action buttons do.
+static void rows_legion_preset(void) {
+    struct Note { uint64_t until; int result; };   // 1 done, -1 failed
+    static Note apply_note, restore_note;
+    auto value = [](const Note &note, UiTextId done) {
+        return !note.result || plat_now_ns() > note.until
+                   ? ""
+                   : menu_text(note.result > 0 ? done : UI_MENU_ACTION_FAILED);
+    };
+    opt_group(UI_MENU_LEGION_GROUP);
+    if (opt_button("##legion_apply", UI_MENU_LEGION_APPLY, UI_MENU_LEGION_APPLY_DESC,
+                   value(apply_note, UI_MENU_LEGION_APPLIED)))
+        apply_note = {plat_now_ns() + 3000000000ull, cfg_legion_preset_apply() ? 1 : -1};
+    if (!cfg_legion_preset_backup()) opt_disable_next(UI_MENU_LEGION_NO_BACKUP);
+    if (opt_button("##legion_restore", UI_MENU_LEGION_RESTORE, UI_MENU_LEGION_RESTORE_DESC,
+                   value(restore_note, UI_MENU_LEGION_RESTORED)))
+        restore_note = {plat_now_ns() + 3000000000ull, cfg_legion_preset_restore() ? 1 : -1};
+}
+
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     {
@@ -954,6 +977,7 @@ static void tab_screen(float scale) {
     row_gpu();
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
+    rows_legion_preset();
     opt_group(UI_MENU_GROUP_FRAME);
     row_fps_limit();
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
