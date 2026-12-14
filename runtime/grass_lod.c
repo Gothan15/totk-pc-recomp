@@ -30,8 +30,8 @@ static void host_grass_lod(Cpu *c) {
         float product = view * page;
         float effective = product > GRASS_LOD_CLAMP ? 1.0f / page : view / GRASS_LOD_CLAMP;
         rt_log("grass: view LOD factor f=%.4f observed, page factor %.3f, product %.4f (clamp %.4f); blade reach "
-               "x%.2f effective%s",
-               view, page, product, GRASS_LOD_CLAMP, effective,
+               "x%.2f effective of x%.2f requested%s",
+               view, page, product, GRASS_LOD_CLAMP, effective, 1.0f / page,
                product > GRASS_LOD_CLAMP ? "" : ", the clamp is capping the requested reach");
     }
     float scaled = view * page;
