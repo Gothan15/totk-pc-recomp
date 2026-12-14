@@ -154,6 +154,11 @@ void opt_custom_item(const char *id, const char *description) {
 
 void opt_focus_first(void) { g_focus_req = true; }
 
+// Reopening the menu asks for the same restore: the page memory (above) already keeps each page's last
+// touched row and scroll, and opt_end falls back to the first row when that row is gone, so there is no
+// second last-row record to keep in step.
+void opt_focus_restore(void) { g_focus_req = true; }
+
 void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, "%s", key); }
 
 void opt_reserve_bottom(float h) { g_bottom = h; }
