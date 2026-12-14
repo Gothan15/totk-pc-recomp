@@ -335,6 +335,11 @@
 # from 0 (off) to 100. Changes while the game runs take effect at once.
 # upscaler = fsr
 # sharpness = 80
+# Depth-aware sharpening on the present colour pass, 0 (off, the default) to 100: near and middle ground get the
+# full amount, the far distance much less, and the sky, title and game menus none; neighbours across a depth edge
+# do not count, so silhouettes grow no halo. The HUD shares the scene's depth and is only kept in check by that
+# halo limit. Start around 40. Changes while the game runs take effect at once. Not on an HDR10 output.
+# sharpen_depth = 0
 # Picture shape when the window's shape differs from the game resolution's (a 16:9 picture in a 21:9 fullscreen
 # window): fit, the default, keeps the shape, with black bars at the sides or above and below, so a 16:9 game in a wider
 # window is no longer stretched as it used to be; stretch fills the window. Changes while the game runs take effect at

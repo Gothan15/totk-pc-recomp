@@ -11,10 +11,21 @@
 // quarter size), and stage 2 (this shader, binding 2 = the blurred luma) applies Clarity and the rest of the chain.
 // The four adjustments sit between LiftGammaGain and the vignette, as in grade mode 1; at the preset's own values
 // they are the identity, so the tone is the preset's.
+//
+// Depth-aware sharpening (TOTK_SHARPEN_DEPTH, vk_color.c): on the final stage (the plain dispatch, or grade
+// mode 1's stage 2) the source colour is sharpened before the adjustments, by an amount the scene depth at
+// binding 3 sets: full on near and middle ground, a quarter of it in the far distance, none on the sky (the
+// far plane). Only the luma detail of the four neighbours counts, each neighbour weighted down across a depth
+// edge, and the result is clamped near the neighbours' own range, so silhouettes and HUD text grow no halo;
+// a small detail floor keeps dither and banding from being amplified. The depth is the G-buffer's linear
+// depth copied at the lighting composite, sampled by picture coordinate, so a render scale below 100 % or an
+// upscaler leaves it smaller than the picture but aligned. The title and game menus never reach this pass
+// (menu_fx_blocked in vk_color.c).
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
 layout(binding = 2) uniform sampler2D blursrc;   // grade mode 1, stage 2: the blurred luma (r16f, quarter size)
+layout(binding = 3) uniform sampler2D depthsrc;  // sharpening: the scene's linear depth (r32f, view distance)
 layout(push_constant) uniform P {
     ivec2 offset;   // the crop rectangle's corner in src
     ivec2 size;     // its size, the size of dst
@@ -22,7 +33,9 @@ layout(push_constant) uniform P {
     int grade;      // 1: run the Natural Frio chain around the adjustments
     int stage;      // grade mode 1 only: 1 = Deband + Technicolor2 into the intermediate, 2 = the rest from it
     float exposure; // auto exposure correction in stops (0 when off)
-    vec3 pad;
+    float sharpen;  // depth-aware sharpening amount, 0..0.85 (0 when off or no depth was captured)
+    float znear;    // the linear depth's near plane in metres (0: it reads as distance / zfar)
+    float zfar;     // the linear depth's far plane in metres (its 1.0)
 } pc;
 
 // SweetFX Technicolor2 (Strength and Brightness are the same in both presets that use it here).
@@ -157,6 +170,43 @@ vec3 clarity(vec3 orig, float blurred) {
     return clamp(c, 0.0, 1.0);
 }
 
+// The depth-aware sharpening of the source colour c at p (see the file head). Neighbour colours are clamped
+// to the crop, neighbour depths sampled by picture coordinate at one picture pixel aside.
+vec3 sharpen_depth(vec3 c, ivec2 p) {
+    vec2 uv = (vec2(p) + 0.5) / vec2(pc.size);
+    float lc = clamp(texture(depthsrc, uv).r, 0.0, 1.0);
+    if (lc >= 0.999) return c;   // the sky and everything at the far plane: nothing to sharpen, only noise
+    float dc = pc.znear + lc * (pc.zfar - pc.znear);   // metres
+    // Full amount to 15 m, a quarter of it from 120 m on: distant texture is mostly shimmer and fog, and
+    // sharpening it at full strength makes the far ground crawl; the middle ground keeps its detail.
+    float amount = pc.sharpen * mix(1.0, 0.25, smoothstep(15.0, 120.0, dc));
+    const ivec2 dirs[4] = ivec2[](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    float wsum = 0.0, lsum = 0.0;
+    vec3 lo = c, hi = c;
+    for (int i = 0; i < 4; i++) {
+        ivec2 q = clamp(p + dirs[i], ivec2(0), pc.size - 1);
+        vec3 n = texelFetch(src, q + pc.offset, 0).rgb;
+        lo = min(lo, n), hi = max(hi, n);
+        float ln = clamp(texture(depthsrc, (vec2(q) + 0.5) / vec2(pc.size)).r, 0.0, 1.0);
+        float dn = pc.znear + ln * (pc.zfar - pc.znear);
+        // A neighbour across a depth edge (a silhouette, grass against the ground behind it) is another
+        // surface: its colour must not pull this pixel, or every outline grows a light/dark halo pair. The
+        // weight falls with the relative depth step, so a sloped surface keeps its neighbours.
+        float rel = abs(dn - dc) / max(dc, 1.0);
+        float w = 1.0 / (1.0 + (rel / 0.04) * (rel / 0.04));
+        wsum += w;
+        lsum += w * dot(n, vec3(0.2126, 0.7152, 0.0722));
+    }
+    if (wsum < 0.25) return c;   // an isolated pixel against other surfaces: no honest detail to add
+    float detail = dot(c, vec3(0.2126, 0.7152, 0.0722)) - lsum / wsum;
+    detail = sign(detail) * max(abs(detail) - 0.002, 0.0);   // under the floor is dither, not detail
+    // Less where some neighbours were another surface, and never past the neighbours' own range widened by
+    // a quarter: no new extrema, so no overshoot halo on text or silhouettes.
+    vec3 outc = c + vec3(detail * amount * clamp(wsum * 0.5, 0.0, 1.0));
+    vec3 pad = (hi - lo) * 0.25;
+    return clamp(outc, lo - pad, hi + pad);
+}
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
@@ -168,6 +218,7 @@ void main() {
         imageStore(dst, p, vec4(c, 1.0));
         return;
     }
+    if (pc.sharpen > 0.0) c = sharpen_depth(c, p);   // the final stage only (stage 1 returned above)
     if (pc.grade == 1 && pc.stage == 2) {
         // Natural Frio, second half: Clarity over the blurred luma, then Tonemap (Saturation -0.05) and
         // LiftGammaGain with the preset's values, the four adjustments, and the vignette.

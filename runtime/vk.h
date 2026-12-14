@@ -170,6 +170,11 @@ int vk_has_reflex(void);
 // scales that one instead, crop {0, 0, w, h}); VK_NULL_HANDLE = nothing recorded. src is in GENERAL, fmt its format.
 // generated: this present is frame generation's generated picture (TOTK_FX_TIMES times the two apart).
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated);
+// vk_color_frame reads the depth-aware sharpening's setting at each present (TOTK_SHARPEN_DEPTH, as
+// vk_ssr_frame reads its own); vk_sharpen_depth_wanted: its intensity is above 0, so vk_contact.c's planner
+// follows the frame for the depth capture (vk_exec.h vk_color_depth_record).
+void vk_color_frame(void);
+int vk_sharpen_depth_wanted(void);
 void vk_color_release(void);   // before the device goes away
 // HDR output (vk_hdr.c). vk_hdr_wanted: TOTK_HDR, read once. vk_hdr_surface_format: the HDR10 surface format when wanted
 // and offered (1). vk_hdr_set_active: gfx_present.c says whether the swapchain is HDR10 (vk_hdr_active). vk_hdr_encode:
