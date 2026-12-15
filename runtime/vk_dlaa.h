@@ -21,17 +21,24 @@ int vk_dlaa_available(void);
 // default 1).
 int vk_objmv_wanted(void);
 int vk_fg_objects_on(void);
+// 1 while DLSS runs on the scene: noise that moves from frame to frame is averaged away there (vk_ssr.c).
+int vk_dlaa_resolving(void);
 // vk_exec.c vk_exec_pass_begin, once the pass's targets are resolved and before its barrier: arms the frame on the
 // scene's light target or, at the first quarter-width pass after it, runs DLAA on that target. Each present ends the
 // frame (vk_dlaa_frame).
 typedef struct VkExec VkExec;
 typedef struct VkExecJob VkExecJob;
+typedef struct VkExecTarget VkExecTarget;
 void vk_dlaa_pass(VkExec *ex);
 // The same decision for a chunked replay's scan, in replay order: 1 with the record due before this pass (j), which
 // vk_dlaa_exec makes on the chunk that holds the op (vk_exec.c run_job).
 int vk_dlaa_plan(const VkExec *ex, VkExecJob *j);
 void vk_dlaa_exec(VkExec *ex, const VkExecJob *j);
 void vk_dlaa_frame(void);
+// SMAA (vk_smaa.c): the scene the upscaler's tracking followed, for a frame with no upscaler or frame generation:
+// 1 once the scene has ended at the bloom chain, with the light target it ended on and whether an upscaler already
+// wrote its picture (up: the scaling evaluation; fsr: FSR in place).
+int vk_dlaa_scene_ended(const VkExecTarget **lit, int *up, int *fsr);
 // Frame generation (vk_dlaa.c, "frame generation"): vk_dlaa_hud before each draw once its pass has begun
 // (vk_exec_draw.c prepare_draw, while vk_dlaa_fg_on; it leaves a chunk's draws alone), vk_dlaa_sub_end at the end of
 // each submission's replay with no pass open (vk_exec.c vk_exec_record). A chunked replay's scan asks vk_dlaa_hud_plan
@@ -39,6 +46,10 @@ void vk_dlaa_frame(void);
 extern int vk_dlaa_fg_on;
 void vk_dlaa_hud(VkExec *ex);
 int vk_dlaa_hud_plan(const VkExec *ex, VkExecJob *j);
+// 1 while hud_rule's gate is open (the scene ended, the bloom chain began, the picture not yet taken or the copy
+// into the window texture not yet seen): only then can a draw move the rule, so the scan asks vk_dlaa_hud_plan
+// only then. The draw that closes the gate is asked about, since the gate was open before it.
+int vk_dlaa_hud_active(void);
 void vk_dlaa_sub_end(VkExec *ex);
 // vk_exec_draw.c, each draw before its fixed state is recorded: notes the scene camera block (vk_dlaa_draw), and moves
 // the viewport of the scene's draws by the frame's jitter (vk_dlaa_viewport, when the viewport is recorded).
@@ -60,6 +71,15 @@ int vk_dlaa_prev_camera(VkDescriptorBufferInfo *out, float jitter[2]);
 // nvn_api_core.c ov_memcpy, after a 64-byte copy on the game's thread: the camera jitter of 1.4.3 (vk_dlaa.c).
 void vk_dlaa_camera_copied(uint64_t lr, uint64_t dst, uint64_t off);
 void vk_dlaa_game_present(void);   // vk_backend.c, each of the game's presents, on its thread
+// SMAA T2x (vk_smaa.c): the alternating sub-pixel jitter the scene is drawn with while no scene
+// upscaler or frame generation runs, in the game's camera on 1.4.3 and by the viewport elsewhere,
+// as DLSS's jitter is. vk_dlaa_t2x_state, at the resolve: 1 with this frame's jitter in pixels
+// (*jx, *jy, x right, y down) when the scene took it, 0 while it arms (the first frames, a hold:
+// the jitter is 0), -1 when the temporal half stands down, with *why naming the reason for the log.
+// vk_dlaa_t2x_resolved, after a frame's resolve is recorded: the jitter is armed and moves on to the
+// opposite subsample, as DLSS's moves on after its evaluation.
+int vk_dlaa_t2x_state(float *jx, float *jy, const char **why);
+void vk_dlaa_t2x_resolved(void);
 // vk_mvcheck.c (TOTK_MV_CHECK, test): mv_pass hands it the motion image after the camera pass and, after the object
 // pass, the motion image again and the scene light target it ran on; it measures how well the vectors fit the picture.
 void vk_mvcheck_camera(VkCommandBuffer cb, VkImage mv, uint32_t w, uint32_t h, float jx, float jy);
