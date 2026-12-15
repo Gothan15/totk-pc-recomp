@@ -39,7 +39,8 @@ typedef struct VkCtx {
         has_calibrated,                     // VK_KHR/EXT_calibrated_timestamps (GPU idle split in the perf line)
         has_hdr_metadata,                   // VK_EXT_hdr_metadata (vk_hdr.c vk_hdr_metadata)
         has_nv_reflex,                      // VK_NV_low_latency2 (NVIDIA Reflex Low Latency)
-        has_amd_antilag;                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
+        has_amd_antilag,                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
+        has_fs_exclusive;                   // VK_EXT_full_screen_exclusive (exclusive window mode, Win32)
     // Feedback loops (maxwell.md 1.9, vk_exec_draw.c feedback_prepare): a draw samples a target of its open pass that
     // an earlier draw of the pass wrote. TOTK_FEEDBACK=0: VK_FEEDBACK_OFF (sampled in GENERAL without a barrier, the
     // old behaviour); VK_FEEDBACK_LAYOUT with VK_EXT_attachment_feedback_loop_layout and dynamicRenderingLocalRead
@@ -167,7 +168,13 @@ int vk_has_reflex(void);
 // Colour adjustment on the present (vk_color.c): with TOTK_COLOR_* away from their defaults, records a pass that writes
 // src's crop rectangle {x, y, w, h}, adjusted, into an RGBA16F image of that size in GENERAL and returns it (the caller
 // scales that one instead, crop {0, 0, w, h}); VK_NULL_HANDLE = nothing recorded. src is in GENERAL, fmt its format.
-VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4]);
+// generated: this present is frame generation's generated picture (TOTK_FX_TIMES times the two apart).
+VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated);
+// vk_color_frame reads the depth-aware sharpening's setting at each present (TOTK_SHARPEN_DEPTH, as
+// vk_ssr_frame reads its own); vk_sharpen_depth_wanted: its intensity is above 0, so vk_contact.c's planner
+// follows the frame for the depth capture (vk_exec.h vk_color_depth_record).
+void vk_color_frame(void);
+int vk_sharpen_depth_wanted(void);
 void vk_color_release(void);   // before the device goes away
 // HDR output (vk_hdr.c). vk_hdr_wanted: TOTK_HDR, read once. vk_hdr_surface_format: the HDR10 surface format when wanted
 // and offered (1). vk_hdr_set_active: gfx_present.c says whether the swapchain is HDR10 (vk_hdr_active). vk_hdr_encode:
@@ -187,8 +194,35 @@ void vk_hdr_release(void);   // before the device goes away
 // The support buffer's HDR parameters (vk_exec_draw.c support_fill, read by shaders/hdr_tonemap.frag).
 void vk_hdr_support(float out[4]);
 // vk_contact.c: screen-space contact shadows on the game's composed scene colour (TOTK_CONTACT_SHADOWS)
-int vk_contact_strength(void);   // percent, 0 = off
+int vk_contact_enabled(void);   // the scene colour images get storage usage (fixed at the first call)
+int vk_scene_storage_wanted(void);   // contact/AO, or reflections or god rays on at the start (vk_contact.c)
+void vk_contact_prepare(void);   // at device creation: the passes' layouts; their pipelines build when a frame needs them
+int vk_ao_needs_restart(void);   // always 0: the AO mode applies live (the scene images carry storage usage)
 void vk_contact_release(void);   // before the device goes away
+void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
+// vk_ssr.c: screen-space reflections on water and smooth surfaces (TOTK_WATER_REFLECTIONS, TOTK_SURFACE_REFLECTIONS).
+// vk_ssr_frame reads the settings at each present; vk_ssr_wanted: one is on and the pass can run on this device.
+void vk_ssr_frame(void);
+int vk_ssr_wanted(void);
+void vk_ssr_release(void);       // before the device goes away
+// vk_godrays.c: screen-space light shafts (TOTK_GOD_RAYS), recorded from vk_contact_exec with the reflections.
+// vk_godrays_frame reads the setting at each present; vk_godrays_wanted: it is on and the passes can run.
+void vk_godrays_frame(void);
+int vk_godrays_wanted(void);
+void vk_godrays_release(void);   // before the device goes away
+// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG) and the light cloud band in the same
+// march (TOTK_VOL_CLOUDS), recorded from vk_contact_exec before
+// the shafts. vk_fog_frame reads the setting at each present; vk_fog_wanted: it is on and the passes can run.
+void vk_fog_frame(void);
+int vk_fog_wanted(void);
+void vk_fog_release(void);       // before the device goes away
+// vk_shadow_own.c: the own far shadow map (shadow_far), recorded from vk_contact_exec. The frame call
+// reads the setting at each present; wanted: it is own or own_plus (vk_shadow_own.h).
+void vk_shadow_own_frame(void);
+int vk_shadow_own_wanted(void);
+void vk_shadow_own_release(void);   // before the device goes away
+// vk_shadow_far.c: the shadow caster census (TOTK_SHADOW_CENSUS), log only; the frame call logs whether it is on.
+void vk_shadow_census_frame(void);
 void vk_present_flip(void);
 int vk_present_is_immediate(void);   // the swapchain's actual mode after any fallback
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
@@ -499,6 +533,8 @@ uint32_t vk_mem_newest(uint64_t addr, uint64_t size);   // the newest generation
 int vk_fix_zero(void);
 VkCommandBuffer vk_upload_begin(void);
 void vk_upload_end(void);
+// Records that the open upload batch reads from an import pool's buffer (for per-pool teardown waits).
+void vk_mem_pool_upload_ref(void *pool);
 void *vk_staging(VkDeviceSize size, VkBuffer *buf, VmaAllocation *alloc);
 uint64_t vk_upload_flush(int wait);
 // Deferred destruction: freed once the upload batches recorded so far and the timeline value last noted have completed.
@@ -896,6 +932,7 @@ int vk_pipeline_async_on(void);   // 1 after vk_pipeline_async_enable: graphics 
 // No-op without vk_pipeline_async_enable, with TOTK_PIPE_PREBUILD=0 or with TOTK_GPU=null.
 void vk_pipeline_prewarm(void);
 VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info);
+VkPipeline vk_pipeline_compute_cached(VkDevice device, const VkComputePipelineCreateInfo *ci);   // any thread
 // Records every dynamic state that VkPipeState determines, after binding a graphics pipeline: cull mode, front face,
 // topology, depth and stencil tests and ops, depth bias enable, rasterizer discard, vertex input, and, where the GPU
 // has them dynamic, depth clamp, polygon mode, blend enables, equations, write masks and alpha to coverage. The replay

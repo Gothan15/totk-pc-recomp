@@ -1073,6 +1073,16 @@ static void probe_menu_text(void) {
             CHECK(strlen(ui_text_in(menu_langs[i], (UiTextId)id)) + 256 < UI_DESC_BYTES,
                   "menu text id %d is too long for the description pane in %s", id, menu_langs[i]);
         CHECK(ui_text_defined("zh-Hans", (UiTextId)id), "menu text id %d lacks Simplified Chinese", id);
+        CHECK(ui_text_defined("es", (UiTextId)id), "menu text id %d lacks Spanish", id);
+    }
+    // Rows added after UI_MENU_LAST_ID carry English and Spanish; the other menu languages fall back to English.
+    // Every option keeps its own description in both.
+    for (int id = UI_MENU_LAST_ID + 1; id < UI_TEXT_COUNT; id++) {
+        CHECK(ui_text_defined("en", (UiTextId)id) && ui_text_defined("es", (UiTextId)id),
+              "menu text id %d lacks English or Spanish", id);
+        CHECK(strlen(ui_text_in("en", (UiTextId)id)) + 256 < UI_DESC_BYTES &&
+              strlen(ui_text_in("es", (UiTextId)id)) + 256 < UI_DESC_BYTES,
+              "menu text id %d is too long for the description pane", id);
     }
     CHECK(!ui_text_defined("en", UI_TEXT_COUNT) && !*ui_text_in("ru", UI_TEXT_COUNT), "an id past the catalog gives text");
     // the other game languages have their own menu text; Traditional Chinese falls back to English in the catalog

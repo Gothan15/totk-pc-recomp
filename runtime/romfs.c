@@ -402,13 +402,13 @@ static void restbl_collect(void) {
         if (restbl_rel[0] && !strcmp(overlays[k].name, restbl_rel)) shipped_add(overlays[k].path, overlays[k].mod, 0);
 }
 
-typedef struct { int k, prio; const char *dir, *rel; } ModWalk;
+typedef struct { int k, prio, fast; const char *dir, *rel; } ModWalk;
 
 static void mod_walk(int k, int prio, const char *dir, const char *rel);
 
-// One entry of a mod's RomFS folder (mod_walk).
-static int mod_walk_cb(const char *leaf, int kind, uint64_t size, void *ctx) {
-    (void)size;
+// One entry of a mod's RomFS folder (mod_walk). With mod_scan_fast = 1 (default; Advanced: Fast mod scan at
+// start), captures size and timestamps from directory enumeration without opening each file at startup.
+static int mod_walk_cb(const char *leaf, int kind, const PlatFileId *fid, void *ctx) {
     const ModWalk *w = ctx;
     ModInfo *m = mods_at(w->k);
     char file[4200], path[4200];
@@ -441,13 +441,18 @@ static int mod_walk_cb(const char *leaf, int kind, uint64_t size, void *ctx) {
         // unversioned file only. A sound mod that ships its pack under all those names stayed silent while this file
         // was left out.
     }
-    PlatFile *f = open_read(file);
-    if (!f) {
-        rt_log("mods: %s: cannot open %s; left out", m->name, file);
-        return 1;
+    Identity id;
+    if (w->fast) {
+        id = (Identity){(uint32_t)fid->volume, 0, fid->file_id, fid->size, fid->write_time, fid->create_time};
+    } else {
+        PlatFile *f = open_read(file);
+        if (!f) {
+            rt_log("mods: %s: cannot open %s; left out", m->name, file);
+            return 1;
+        }
+        id = identity_of(f);
+        plat_file_close(f);
     }
-    Identity id = identity_of(f);
-    plat_file_close(f);
     char *copy = strdup(file), *rp = strdup(i == UINT64_MAX ? path : entry_name(entry(i)));
     need(copy && rp, "overlay path copy");
     overlay_push((Overlay){i == UINT64_MAX ? ADDED : i, id.size, copy, rp, id, w->prio, w->k + 1});
@@ -456,8 +461,8 @@ static int mod_walk_cb(const char *leaf, int kind, uint64_t size, void *ctx) {
 
 // The files under dir (a mod's RomFS root; rel: the RomFS path of dir, "" at the root) as overlays of mod k.
 static void mod_walk(int k, int prio, const char *dir, const char *rel) {
-    ModWalk w = {k, prio, dir, rel};
-    plat_fs_list(dir, mod_walk_cb, &w);
+    ModWalk w = {k, prio, cfg_bool("TOTK_MOD_SCAN_FAST"), dir, rel};
+    plat_fs_list_id(dir, mod_walk_cb, &w);
 }
 
 // What overlays compete on: the RomFS index, an added file's path; the higher prio first.
@@ -787,7 +792,8 @@ static int restbl_packs(Restbl *out, const Restbl *base, int *packs, int *lines)
 // what the build gave (a table or none) and the SHA-256 of the table it wrote; it is replaced atomically after the
 // table is written. A key file of another size, magic or version, another key, or a table of another SHA-256 is a
 // miss: the table is built again and both files are replaced, so the cache stays two files.
-#define RESTBL_CACHE_VERSION 3
+// Version 4 accounts for directory-entry mod identities where volume and file_id may be 0 on Windows.
+#define RESTBL_CACHE_VERSION 4
 typedef struct { char magic[8]; uint32_t version, outcome; uint8_t key[32], table[32]; } RestblCache;
 enum { RESTBL_NONE = 1, RESTBL_TABLE = 2 };
 
@@ -1080,6 +1086,76 @@ static void camera_overlay(void) {
     if (ok && serve_generated(CAMPACK, base, out, out_n, "camera", "camera speed", keeps)) cam_pack_served();
 }
 
+#define ENVPAL "Pack/EnvPalette.pack.zs"
+#define BOOTUP "Pack/Bootup.Nin_NX_NVN.pack.zs"
+// Darker nights with TOTK_DARK_NIGHTS (dark_nights.c), in two halves: the Bootup pack with the surface and
+// sky climates that name no time table given one (without it the authored night palettes never rule on the
+// surface and darkening them does nothing), and the EnvPalette pack with those palettes darkened and
+// neutralised. The base of each is the pack as served by then (a mod's packs stay the base, and a climate a
+// mod already assigned keeps its table), else the RomFS original; the dictionary is the RomFS's own. This
+// runs before restbl_overlay: the rebuilt Bootup archive and its grown climate members need their resource
+// size entries raised there, which a generated overlay only gets as a mod's file or at the manifest's
+// priority, so the served Bootup is raised to that priority when no mod serves it.
+static void dark_nights_overlay(void) {
+    static const char keeps[] = "the nights keep the game's brightness";
+    const char *value = cfg_get("TOTK_DARK_NIGHTS");
+    if (!dark_nights_level()) {
+        if (value && *value && strcmp(value, "off"))
+            rt_log("dark nights: TOTK_DARK_NIGHTS=%s is not off, light or strong; the nights keep the game's brightness",
+                   value);
+        return;
+    }
+    Overlay *dic_base;
+    size_t dn;
+    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
+    if (!dic) return;
+    Overlay *base, *env_base, *tt_base;
+    size_t n, out_n = 0, env_n = 0, tt_n = 0;
+    void *env = read_served(ENVPAL, &env_base, &env_n, keeps);
+    void *tt = read_served("Pack/EnvPaletteTimeTable.pack.zs", &tt_base, &tt_n, keeps);
+    void *in = read_served(BOOTUP, &base, &n, keeps), *out = NULL;
+    int ok = in && dark_nights_bootup_build(BOOTUP, in, n, dic, dn, env, env_n, tt, tt_n, &out, &out_n);
+    free(in);
+    free(env);
+    free(tt);
+    if (ok && serve_generated(BOOTUP, base, out, out_n, "dark nights", "climate time tables", keeps))
+        for (size_t k = 0; k < noverlay; k++)
+            if (!strcmp(overlays[k].name, BOOTUP) && overlays[k].prio < 1) overlays[k].prio = 1;
+    in = read_served(ENVPAL, &base, &n, keeps);
+    out = NULL;
+    out_n = 0;
+    ok = in && dark_nights_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
+    free(in);
+    if (ok) serve_generated(ENVPAL, base, out, out_n, "dark nights", "darker night palettes", keeps);
+    free(dic);
+}
+
+// The open world's palette pack with the native fog turned off (vk_fog.c), when TOTK_VOL_FOG replaces it
+// with our volumetric fog: the base is the pack as served by then (a mod's palette, dark nights' patch),
+// else the RomFS original; the dictionary is the RomFS's own. Served after dark nights, so its night
+// colours stay and only the fog fields are overridden. The cave pack is never touched.
+static void vol_fog_overlay(void) {
+    static const char keeps[] = "the native fog stays (and no volumetric fog replaces it)";
+    const char *value = cfg_get("TOTK_VOL_FOG");
+    if (!vol_fog_replaces_native()) {
+        if (value && *value && strcmp(value, "vanilla"))
+            rt_log("volumetric fog: TOTK_VOL_FOG=%s is not vanilla, light or strong; the native fog stays", value);
+        return;
+    }
+    Overlay *dic_base;
+    size_t dn;
+    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
+    if (!dic) return;
+    Overlay *base;
+    size_t n;
+    void *in = read_served(ENVPAL, &base, &n, keeps), *out = NULL;
+    size_t out_n = 0;
+    int ok = in && vol_fog_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
+    free(in);
+    if (ok) serve_generated(ENVPAL, base, out, out_n, "volumetric fog", "native fog off", keeps);
+    free(dic);
+}
+
 // Draw Distance: TOTK_DRAW_DISTANCE scales static actor radii in RSDB/ActorInfo.Product.*.rstbl.byml.zs
 // and widens the LOD middle band in Pack/ResidentCommon.pack.zs. The base is the RomFS original
 // (or a mod's pack if it replaces one of them); the dictionary is Pack/ZsDic.pack.zs.
@@ -1353,6 +1429,8 @@ static void overlay_init(void) {
     overlay_contest();
     mods_overlay_log();
     layout_overlay(port_layout, out[0], out[1], wide);
+    dark_nights_overlay();   // before the size table: its rebuilt Bootup pack needs its entries raised there
+    vol_fog_overlay();   // after dark nights, before the size table for the same reason
     restbl_overlay();
     lw_count_end(LW_FILES);
     int actor_grown = heapdef_overlay();
@@ -1916,7 +1994,13 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
         f = open_read(o->path);
         Identity id;
         if (f) id = identity_of(f);
-        if (!f || memcmp(&id, &o->id, sizeof id))
+        // Directory-entry scans on Windows do not open each file, leaving volume and file_id 0; compare size and
+        // timestamps when they were not recorded at startup.
+        int same = f && (o->id.volume || o->id.file_id
+                             ? !memcmp(&id, &o->id, sizeof id)
+                             : id.size == o->id.size && id.write_time == o->id.write_time &&
+                                   id.create_time == o->id.create_time);
+        if (!same)
             rt_fatal("RomFS overlay %s is missing or changed since the start check (restart the game)", o->path);
     }
     // The handle keeps its sound category (audio_cat.c) even while the volume settings are at 100, so a stream opened
