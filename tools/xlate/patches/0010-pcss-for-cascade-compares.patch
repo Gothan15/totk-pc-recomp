@@ -13,7 +13,7 @@
                  {
                      result = context.ImageSampleDrefExplicitLod(resultType, image, pCoords, dRef, operandsMask, operands);
                  }
-@@ -1486,6 +1490,92 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+@@ -1486,6 +1490,108 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
              return new OperationResult(swizzledResultType, result);
          }
  
@@ -81,6 +81,16 @@
 +                count = context.FAdd(f32, count, context.Select(f32, blocker, one, zero));
 +            }
 +
++            // Early out: no blocker in the search disc means the penumbra is the minimum radius, so one plain
++            // compare replaces the eight disc compares (most sunlit pixels in open ground take this path).
++            SpvInstruction discLabel = context.Label(), litLabel = context.Label(), pcssMerge = context.Label();
++            SpvInstruction anyBlocker = context.FOrdGreaterThan(b, count, zero);
++            context.SelectionMerge(pcssMerge, SelectionControlMask.MaskNone);
++            context.BranchConditional(anyBlocker, discLabel, litLabel);
++            context.AddLabel(litLabel);
++            SpvInstruction lit = context.ImageSampleDrefExplicitLod(f32, image, pCoords, dRef, ImageOperandsMask.Lod, lod);
++            context.Branch(pcssMerge);
++            context.AddLabel(discLabel);
 +            SpvInstruction avg = context.FDiv(f32, sum, context.GlslFMax(f32, count, one));
 +            SpvInstruction penumbra = context.Select(f32, context.FOrdGreaterThan(b, count, zero),
 +                                                     context.FMul(f32, context.FSub(f32, dRef, avg), lightSize), zero);
@@ -96,11 +106,17 @@
 +                acc = context.FAdd(f32, acc, context.ImageSampleDrefExplicitLod(f32, image, c, dRef, ImageOperandsMask.Lod, lod));
 +            }
 +
-+            SpvInstruction pcss = context.FMul(f32, acc, context.Constant(f32, 2f / PcssDisk.Length));
++            SpvInstruction disc = context.FMul(f32, acc, context.Constant(f32, 2f / PcssDisk.Length));
++            context.Branch(pcssMerge);
++            context.AddLabel(pcssMerge);
++            SpvInstruction pcss = context.Phi(f32, disc, discLabel, lit, litLabel);
 +            context.Branch(mergeLabel);
 +
 +            context.AddLabel(mergeLabel);
-+            return context.Phi(f32, pcss, pcssLabel, plain, plainLabel);
++            // The Phi parent is pcssMerge, the block that branches here, not pcssLabel: SPIR-V requires each
++            // Phi parent to be an immediate predecessor, and naming pcssLabel made every PCSS shader invalid,
++            // which killed shader preparation halfway through the driver warm-up.
++            return context.Phi(f32, pcss, pcssMerge, plain, plainLabel);
 +        }
 +
          private static OperationResult GenerateTextureQuerySamples(CodeGenContext context, AstOperation operation)
