@@ -1,0 +1,74 @@
+// SMAA T2x temporal resolve and the AA debug split view (vk_smaa.c), after the three SMAA 1x passes.
+// The current frame's SMAA result (curTex, drawn with this frame's sub-pixel jitter) is blended with
+// the previous frame's SMAA result (histTex, drawn with the opposite jitter), half and half: the two
+// subsamples of SMAA T2x. There are no motion vectors at this point of the frame (they exist only for
+// the scene upscaler and frame generation, which take the frame over instead), so the history is
+// reprojected by the jitter difference alone: a point drawn at p + jitter_now sits at
+// p + jitter_now - jitter_prev in the previous picture, hence the sample offset
+// delta = jitter_prev - jitter_now passed in params.xy, in pixels. Camera or object motion is not
+// followed; the history is instead clamped to the current picture's 3x3 neighbourhood, which keeps
+// a moved edge from dragging a ghost behind it at the cost of the temporal smoothing there.
+// params.z is the history weight (0.5 with a usable history, 0 without one: the first frame, a size
+// change, a gap), and then this pass is a plain copy of the SMAA result. extra.x asks for this frame's
+// untinted SMAA result to be written to histOut in the same dispatch (T2x's next history, ping-ponged
+// against histTex by vk_smaa.c so no invocation reads a texel another is overwriting): that replaces
+// the separate full-screen copy of the blend output into the history image this pass used to need.
+// params.w turns on the debug split view (TOTK_AA_DEBUG): the left half shows the scene as it was
+// before anti-aliasing (origTex; in T2x that half still carries the jitter), the right half the
+// resolved picture, with the pixels anti-aliasing changed tinted magenta in proportion to the change
+// and a white divider column between the halves. The history vk_smaa.c keeps is the untinted SMAA
+// result, so turning the split view off needs no new history.
+#version 450
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D origTex;
+layout(set = 0, binding = 1) uniform sampler2D curTex;
+layout(set = 0, binding = 2) uniform sampler2D histTex;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D colorOut;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D histOut;
+
+// rt_metrics: (1 / width, 1 / height, width, height), as the SMAA passes take it; params:
+// (history offset x, history offset y, history weight, debug split on).
+layout(push_constant) uniform ResolvePush { vec4 rt_metrics; vec4 params; vec4 extra; };   // extra.x: write histOut
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(rt_metrics.zw);
+    if (px.x >= size.x || px.y >= size.y) return;
+    vec2 uv = (vec2(px) + 0.5) * rt_metrics.xy;
+
+    vec4 cur = textureLod(curTex, uv, 0.0);
+    vec4 resolved = cur;
+    if (params.z > 0.0) {
+        // The current picture's neighbourhood bounds the history (see the header): a history pixel
+        // outside them belongs to something that moved, and clamping it to the bounds is what keeps
+        // the blend from ghosting.
+        vec3 lo = cur.rgb, hi = cur.rgb;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                vec3 n = texelFetch(curTex, clamp(px + ivec2(dx, dy), ivec2(0), size - 1), 0).rgb;
+                lo = min(lo, n);
+                hi = max(hi, n);
+            }
+        vec3 hist = textureLod(histTex, uv + params.xy * rt_metrics.xy, 0.0).rgb;
+        hist = clamp(hist, lo, hi);
+        resolved.rgb = mix(cur.rgb, hist, params.z);
+    }
+
+    vec4 out_color = resolved;
+    if (params.w > 0.0) {
+        vec4 orig = textureLod(origTex, uv, 0.0);
+        if (px.x * 2 < size.x) {
+            out_color = orig;   // the left half: no anti-aliasing
+        } else {
+            // The right half: the resolved picture, tinted where anti-aliasing changed it.
+            float changed = clamp(abs(luma(resolved.rgb) - luma(orig.rgb)) * 6.0, 0.0, 1.0);
+            out_color.rgb = mix(resolved.rgb, vec3(1.0, 0.0, 1.0), changed * 0.65);
+        }
+        if (px.x == size.x / 2) out_color = vec4(1.0);   // the divider column
+    }
+    imageStore(colorOut, px, out_color);
+    if (extra.x > 0.0) imageStore(histOut, px, cur);   // the untinted result, for the next frame's resolve
+}
