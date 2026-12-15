@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include "host.h"
+#include "platform/platform.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_dlaa.h"
@@ -142,11 +143,22 @@ static void survey_init(void) {
     rt_log("mv_survey: on (scene draws' uniform blocks, a summary every %d frames)", SURVEY_FRAMES);
 }
 
+// The survey's tables are shared by the recording contexts: its own lock, taken only while it is on (the knob
+// is read once, under it). Off, a draw leaves at the atomic load.
+static PlatMutex survey_lock = PLAT_MUTEX_INIT;
 void vk_mvsurvey_draw(VkExec *ex) {
-    if (!S.on) survey_init();
+    if (!__atomic_load_n(&S.on, __ATOMIC_ACQUIRE)) {
+        plat_mutex_lock(&survey_lock);
+        if (!S.on) survey_init();
+        plat_mutex_unlock(&survey_lock);
+    }
     if (S.on < 0) return;
+    plat_mutex_lock(&survey_lock);
     const VkExecTarget *z = &ex->depth;
-    if (!z->image || z->width < DLAA_SCENE_MIN_W || z->format != VK_FORMAT_D32_SFLOAT) return;
+    if (!z->image || z->width < DLAA_SCENE_MIN_W || z->format != VK_FORMAT_D32_SFLOAT) {
+        plat_mutex_unlock(&survey_lock);
+        return;
+    }
     for (int b = 0; b < BANKS; b++) {
         const p_bind_buf *u = &ex->ubo[0][b];
         if (!u->addr || !u->size) continue;
@@ -167,6 +179,7 @@ void vk_mvsurvey_draw(VkExec *ex) {
             if (k->mats > s->mats_max) s->mats_max = k->mats;
         }
     }
+    plat_mutex_unlock(&survey_lock);
 }
 
 // Same object moved a little: every float within 5 % or 1.0 of last frame's.

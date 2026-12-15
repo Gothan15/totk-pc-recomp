@@ -21,6 +21,7 @@
 #include "fsr_easu_spv.h"
 #include "fsr_rcas_spv.h"
 #include "host.h"
+#include "input.h"   // menu_title_open: the title scales bilinearly, as the game would
 
 #define SLOTS 8
 
@@ -160,7 +161,11 @@ int vk_fsr_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, 
                   VkImage dst, const int out[4]) {
     int cw = crop[2], ch = crop[3];
     uint32_t dw = (uint32_t)out[2], dh = (uint32_t)out[3];
-    if (strcmp(cfg_value("TOTK_UPSCALER"), "fsr") || (dw <= (uint32_t)cw && dh <= (uint32_t)ch) || !fmt) return 0;
+    // the title keeps the game's own picture (menu_cursor.c menu_title_open): the bilinear blit scales it, with
+    // no EASU edge work and no RCAS sharpening over the menu; a game menu keeps FSR, as it keeps CAS (vk_color.c)
+    if (strcmp(cfg_value("TOTK_UPSCALER"), "fsr") || (dw <= (uint32_t)cw && dh <= (uint32_t)ch) || !fmt ||
+        menu_title_open())
+        return 0;
     VkCtx *c = vk_ctx();
     if (!F.tried) init(c);
     if (!F.ok || !ensure_images(c, dw, dh)) return 0;
