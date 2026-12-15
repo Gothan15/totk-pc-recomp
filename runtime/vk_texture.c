@@ -377,7 +377,8 @@ static void init_new(Tex *e) {
 // TOTK_SHADOW_SCALE (1 to 4): the game's shadow maps are made this many times larger on each side. TotK renders its
 // sun cascades into a 960x960 DEPTH16 2D array of 4 layers and its static shadows into 1440x1440 and 720x720 arrays of 2,
 // whatever the output resolution, and shrinks the cascades under load (872, 848, 800, 480 and so on). Those are made
-// larger here: render passes into them scale the game's viewports and scissors (vk_exec.c resolve_rt, pass_scale),
+// larger here (only the 4-layer sun cascades; the 2-layer static maps keep their size, scaling them
+// bought VRAM and bandwidth cost for no sun-shadow quality): render passes into them scale the game's viewports and scissors (vk_exec.c resolve_rt, pass_scale),
 // copies scale their regions (vk_exec_xfer.c sub_resolve), and shaders sample them with normalised coordinates, so the
 // game sees nothing of it. A map whose storage the CPU writes (mirrored) or that aliases pool memory keeps its size,
 // as its texels must match the guest layout.
@@ -387,6 +388,13 @@ static int shadow_scale(void) {
         int s = cfg_int("TOTK_SHADOW_SCALE");
         s = s < 1 ? 1 : s > 4 ? 4 : s;
         rt_log("vk: shadow map scale %d", s);
+        // shadow_res already fixes the cascade size the game asks for; multiplying it again here is how
+        // 2048 x 2 quietly became 4096 cascades (4x the pixels of 2048, near-invisible at 1080p).
+        int res = atoi(cfg_value("TOTK_SHADOW_RES"));
+        if (res > 0 && res * s > 2048)
+            rt_log("vk: warning: shadow_res %d x shadow_scale %d = %d effective shadow maps, past the 2048 "
+                   "budget; 1024 x 2 = 2048 is the recommended budget at 1080p (a GTX 1660 Ti-class card). "
+                   "Nothing is capped: the values above are what runs", res, s, res * s);
         scale = s;
     }
     return scale;
@@ -395,7 +403,7 @@ static int shadow_scale(void) {
 static int shadow_scale_of(const nvn_texdesc *d, const TexVkFormat *f, uint32_t samples, int mirrored) {
     int scale = shadow_scale();
     if (scale == 1 || mirrored || samples > 1 || d->format != NVN_FORMAT_DEPTH16 || !f->depth) return 1;
-    if (d->target != NVN_TEXTURE_TARGET_2D_ARRAY || d->width != d->height || d->width < 256 || d->depth < 2 || d->depth > 4)
+    if (d->target != NVN_TEXTURE_TARGET_2D_ARRAY || d->width != d->height || d->width < 256 || d->depth != 4)
         return 1;
     uint32_t most = vk_ctx()->props.limits.maxImageDimension2D;
     return d->width * (uint32_t)scale <= most ? scale : 1;
@@ -442,9 +450,10 @@ static Tex *create_tex(const tex_t *t, const TexKey *k, int defer_init) {
     if (!ds && (ff & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if ((d->flags & NVN_TEXTURE_FLAGS_IMAGE) && (ff & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && samples == 1)
         usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-    // contact shadows (vk_contact.c) darken the game's B10G11R11 scene colour in place from a compute shader
+    // the host effects after the lighting composite (vk_contact.c) write the game's B10G11R11 scene colour in
+    // place from compute shaders when one of them is on at the start
     if (f.vk == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && samples == 1 &&
-        (ff & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && w >= 640 && vk_contact_strength())
+        (ff & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && w >= 640 && vk_scene_storage_wanted())
         usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     VkImageCreateFlags flags = ds ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;   // format-reinterpreting views
     // Cube compatible only for cube targets: the replay makes cube views of nothing else (vk_exec_draw.c get_view checks
@@ -1121,6 +1130,7 @@ static int upload_linear(Tex *e) {
         sp.offset % (uint32_t)bpb)
         return 0;
     VkCommandBuffer cb = vk_upload_begin();
+    vk_mem_pool_upload_ref(sp.pool);
     VkBufferImageCopy rg = {.bufferOffset = sp.offset, .bufferRowLength = stride / (uint32_t)bpb * (uint32_t)bw,
                             .bufferImageHeight = (uint32_t)rows * (uint32_t)bh,
                             .imageSubresource = {e->pub.aspect, 0, 0, 1}, .imageExtent = {w, h, 1}};
@@ -1197,6 +1207,7 @@ static int upload_gpu(Tex *e) {
     }
     VkCtx *c = vk_ctx();
     VkCommandBuffer cb = vk_upload_begin();
+    vk_mem_pool_upload_ref(sp.pool);
     // Earlier GPU writes into the pool (copies, shaders) before the reads; the image's earlier uses before its copy.
     barrier(cb, ALL_RW, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
             VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -1284,6 +1295,7 @@ static int upload_gpu(Tex *e) {
             if ((n_checked & 1023) == 0 || n_checked < 2)
                 rt_log("vk: deswizzle check: %lld regions compared, %lld differ", (long long)n_checked, (long long)n_differ);
             cb = vk_upload_begin();
+            vk_mem_pool_upload_ref(sp.pool);
             barrier(cb, ALL_RW, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
             continue;
@@ -1295,6 +1307,7 @@ static int upload_gpu(Tex *e) {
             vk_upload_end();
             vk_upload_flush(0);
             cb = vk_upload_begin();
+            vk_mem_pool_upload_ref(sp.pool);
             barrier(cb, ALL_RW, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         }
@@ -2618,6 +2631,48 @@ void vk_texture_eager_log(void) {
                (unsigned long long)eager_differ);
 }
 
+// Una parte del write-back: copia su staging a la memoria guest (deswizzle incluido).
+static void wb_part_copy(WbPart *q, int fast) {
+    // A tightly packed staging copy already has the rows storage_texels
+    // needs. Keep the staging buffer alive until the last row is copied.
+    if (fast && !q->has_chk && !q->ep.t.ib && q->ep.g.row == q->ep.g.wb && q->ep.g.img == q->ep.t.slice) {
+        TexRead *t = &q->ep.t;
+        vmaInvalidateAllocation(vk_ctx()->vma, t->sa, 0, VK_WHOLE_SIZE);
+        storage_texels(&q->e->t, &q->ep.g, &q->ep.r, (uint8_t *)t->stg, 1, fast);
+        if (!q->snap) vmaDestroyBuffer(vk_ctx()->vma, t->sb, t->sa);
+        return;
+    }
+    size_t bytes = q->ep.g.img * (size_t)q->ep.g.nz;
+    uint8_t *buf = malloc(bytes);
+    if (!buf) {   // waits for memory with the texture lock held, after the release that needs no submit
+        vk_oom_release();
+        buf = rt_realloc_wait(NULL, bytes, "vk: texture write-back buffer");
+    }
+    if (!buf) rt_fatal("vk: out of memory for a texture write-back");
+    if (q->snap) texels_read_rows(q->e, &q->ep.g, &q->ep.t, buf);
+    else texels_read_take(q->e, &q->ep.g, &q->ep.t, buf);
+    if (q->has_chk) {
+        vmaInvalidateAllocation(vk_ctx()->vma, q->chk.sa, 0, VK_WHOLE_SIZE);
+        eager_compared++;
+        if (memcmp(q->ep.t.stg, q->chk.stg, q->ep.t.bytes)) {
+            if (eager_differ++ < 20)
+                rt_log("vk: wb_eager check: %#llx fmt %#x %ux%u level %u layer %u differs from the blocking read "
+                       "(snapshot of value %llu, gpu_fence %llu)", (unsigned long long)q->e->pub.addr,
+                       q->e->t.d.format, q->e->t.d.width, q->e->t.d.height, q->ep.g.level, q->ep.g.layer0,
+                       (unsigned long long)q->e->eager->value, (unsigned long long)q->e->gpu_fence);
+        }
+        vmaDestroyBuffer(vk_ctx()->vma, q->chk.sb, q->chk.sa);
+    }
+    storage_texels(&q->e->t, &q->ep.g, &q->ep.r, buf, 1, fast);
+    free(buf);
+}
+
+typedef struct { WbPart *p; int np, stride, first, fast; } WbJob;
+static void wb_worker(void *arg) {
+    WbJob *j = arg;
+    for (int i = j->first; i < j->np; i += j->stride) wb_part_copy(&j->p[i], j->fast);
+}
+
 static void write_back_n(Tex **v, int n) {
     static int fast = -1;   // Both callers hold the texture lock.
     if (fast < 0) fast = cfg_bool("TOTK_WB_FAST");
@@ -2668,40 +2723,32 @@ static void write_back_n(Tex **v, int n) {
             if (d > wb_block_max_ns) wb_block_max_ns = d;
         }
     }
-    for (int i = 0; i < np; i++) {
-        WbPart *q = &p[i];
-        // A tightly packed staging copy already has the rows storage_texels
-        // needs. Keep the staging buffer alive until the last row is copied.
-        if (fast && !q->has_chk && !q->ep.t.ib && q->ep.g.row == q->ep.g.wb && q->ep.g.img == q->ep.t.slice) {
-            TexRead *t = &q->ep.t;
-            vmaInvalidateAllocation(vk_ctx()->vma, t->sa, 0, VK_WHOLE_SIZE);
-            storage_texels(&q->e->t, &q->ep.g, &q->ep.r, (uint8_t *)t->stg, 1, fast);
-            if (!q->snap) vmaDestroyBuffer(vk_ctx()->vma, t->sb, t->sa);
-            continue;
+    // Fase 3 (TOTK_WB_ASYNC=1, apagado por defecto): las copias CPU de las partes se reparten entre
+    // hilos y se espera a todos antes de volver, porque quien llama lee la memoria guest al salir
+    // (fence write-back). Solo si ninguna parte comparte almacenamiento con otra: con solapes el
+    // orden manda (la mas nueva gana) y se copia en serie como antes.
+    static int wb_async = -1;
+    if (wb_async < 0) wb_async = cfg_bool("TOTK_WB_ASYNC");
+    int disjoint = wb_async && np >= 2 && !nrec;   // check mode counts in wb_part_copy: serial
+    for (int i = 0; disjoint && i < np; i++)
+        for (int j = i + 1; j < np; j++) {
+            uint64_t a0 = p[i].e->pub.addr, a1 = a0 + p[i].e->t.L.size;
+            uint64_t b0 = p[j].e->pub.addr, b1 = b0 + p[j].e->t.L.size;
+            if (p[i].e != p[j].e && a0 < b1 && b0 < a1) disjoint = 0;
         }
-        size_t bytes = q->ep.g.img * (size_t)q->ep.g.nz;
-        uint8_t *buf = malloc(bytes);
-        if (!buf) {   // waits for memory with the texture lock held, after the release that needs no submit
-            vk_oom_release();
-            buf = rt_realloc_wait(NULL, bytes, "vk: texture write-back buffer");
+    if (disjoint) {
+        int nw = np < 4 ? np : 4;
+        WbJob jobs[4];
+        PlatThread *th[3] = {0};
+        for (int w = 0; w < nw; w++) jobs[w] = (WbJob){p, np, nw, w, fast};
+        for (int w = 1; w < nw; w++) th[w - 1] = plat_thread_new(wb_worker, &jobs[w], "wb copy");
+        wb_worker(&jobs[0]);
+        for (int w = 1; w < nw; w++) {
+            if (th[w - 1]) plat_thread_join(th[w - 1]);
+            else wb_worker(&jobs[w]);   // sin hilo: esa parte se hace aqui, nunca se pierde
         }
-        if (!buf) rt_fatal("vk: out of memory for a texture write-back");
-        if (q->snap) texels_read_rows(q->e, &q->ep.g, &q->ep.t, buf);
-        else texels_read_take(q->e, &q->ep.g, &q->ep.t, buf);
-        if (q->has_chk) {
-            vmaInvalidateAllocation(vk_ctx()->vma, q->chk.sa, 0, VK_WHOLE_SIZE);
-            eager_compared++;
-            if (memcmp(q->ep.t.stg, q->chk.stg, q->ep.t.bytes)) {
-                if (eager_differ++ < 20)
-                    rt_log("vk: wb_eager check: %#llx fmt %#x %ux%u level %u layer %u differs from the blocking read "
-                           "(snapshot of value %llu, gpu_fence %llu)", (unsigned long long)q->e->pub.addr,
-                           q->e->t.d.format, q->e->t.d.width, q->e->t.d.height, q->ep.g.level, q->ep.g.layer0,
-                           (unsigned long long)q->e->eager->value, (unsigned long long)q->e->gpu_fence);
-            }
-            vmaDestroyBuffer(vk_ctx()->vma, q->chk.sb, q->chk.sa);
-        }
-        storage_texels(&q->e->t, &q->ep.g, &q->ep.r, buf, 1, fast);
-        free(buf);
+    } else {
+        for (int i = 0; i < np; i++) wb_part_copy(&p[i], fast);
     }
     free(p);
     for (int i = 0; i < n; i++) {
