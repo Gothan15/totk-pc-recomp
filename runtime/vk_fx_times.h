@@ -1,5 +1,5 @@
 // GPU timestamps for the host effects (TOTK_FX_TIMES=1, default off): contact shadows/AO, the own far
-// shadows (vk_shadow_far.c), SSR, god rays,
+// shadows (vk_shadow_own.c), SSR, god rays,
 // SMAA, the AA temporal resolve/debug split (vk_smaa.c), the depth capture of the depth-aware sharpening
 // (vk_color.c; its sharpening, the chromatic aberration and the film grain ride the colour pass below) and
 // the present colour pass (the game's
@@ -14,7 +14,7 @@
 enum {
     VK_FX_CONTACT,   // contact march: alone, or the XeGTAO composite dispatch that carries it (vk_contact.c)
     VK_FX_AO,        // AO chain: prefilter, horizons and a-trous (in place, the contact march rides it)
-    VK_FX_SHADOW_FAR,   // the own far shadow map and its composite (vk_shadow_far.c)
+    VK_FX_SHADOW_FAR,   // the own far shadow map and its composite (vk_shadow_own.c)
     VK_FX_SSR,
     VK_FX_GODRAYS,
     VK_FX_FOG,   // the volumetric fog raymarch and its blend (vk_fog.c; with clouds too, the shared march)

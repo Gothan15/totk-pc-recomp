@@ -7367,8 +7367,6 @@ static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
     D->c0_binst = (uint32_t)d->base_instance;
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
-    vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->first,
-                          d->base_instance);
     shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1,
                        (uint32_t)d->first, 0, (uint32_t)d->base_instance, VK_NULL_HANDLE, 0, VK_INDEX_TYPE_UINT32);
     ex->fr.draws++;
@@ -7424,8 +7422,6 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     if (d->itype < 0 || d->itype > 2) return warn_once(W_INDEX, "index type %d is unknown: draw skipped", d->itype);
     int restart = restart_for(ex, d->prim, d->itype);
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, restart)) return;
-    vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, d->ibuf,
-                          d->base_vertex, d->base_instance);
     ex->fr.draws++;
     uint64_t bytes = (uint64_t)d->count * isize[d->itype];
     VkMemSpan sp;
@@ -7477,7 +7473,6 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     if (!vk_mem_resolve(d->ibuf, 1, &ib) || ib.offset % (d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? 2 : 4))
         return warn_once(W_INDEX, "index buffer %#llx is not backed or not aligned: indirect draws skipped", (unsigned long long)d->ibuf);
     if (!prepare_draw(ex, d->prim, 0x7fffffff, restart_for(ex, d->prim, d->itype))) return;
-    vk_shadow_census_draw(ex, 0, 1, d->ibuf, 0, 0);   // indirect: the count is the GPU's, the census counts the draw
     ex->fr.draws++;
     VK_MEM_USE(ip, sizeof(VkDrawIndexedIndirectCommand));
     VK_MEM_USE(ib, ib.avail);   // the index count is the GPU's: the rest of the pool

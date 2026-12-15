@@ -405,7 +405,6 @@ static const char *const known[] = {
     "SHADER_CACHE_MAX_MIB",
     "SHADER_MEMO",
     "SHADOW",
-    "SHADOW_CENSUS",
     "SHADOW_DEFER",
     "SHADOW_FAR",
     "SHADOW_FAR_BIAS",
@@ -763,7 +762,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"DEBUG_ALL", "diagnostics"},
     {"TRACE", "diagnostics"},
     {"FX_TIMES", "diagnostics"},
-    {"SHADOW_CENSUS", "diagnostics"},
     {"FG_TIMES", "diagnostics"},
     {"FG_CACHE", "diagnostics"},
     {"CORE_DIAG", "diagnostics"},
@@ -1090,7 +1088,6 @@ static const CfgMeta metas[] = {
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
     {"FX_TIMES", "0", "0|1", RESTART},   // vk_fx_times.c: GPU timestamps of the host effects
-    {"SHADOW_CENSUS", "0", "0|1", RESTART},   // vk_shadow_far.c: log the guest shadow passes per cascade
     {"FG_TIMES", "1", "0|1", RESTART},   // vk_fg.cpp: frame generation's GPU timestamps and log line
     {"FG_CACHE", "1", "0|1", RESTART},   // vk_fg.cpp: cached image views and descriptor writes (0: A/B)
     {"CORE_DIAG", "0", "0|1", RESTART},   // kernel.c: why ready guest threads wait for a virtual core
@@ -1380,7 +1377,7 @@ int cfg_screen_size(unsigned out[2]) {
 
 // debug_all = 1 (Advanced: every performance diagnostic): one switch for a session that has to show where the
 // frame time goes, instead of hunting each key. It forces the log diagnostics on -- trace perf,gfx,sched,present,
-// the flight recorder, pass crumbs, fx_times, the shadow census, fg_times, core_diag, plugin_trace and
+// the flight recorder, pass crumbs, fx_times, fg_times, core_diag, plugin_trace and
 // addr_report -- whatever totk.ini says for them; a key set in the environment still wins, so one diagnostic can
 // be A/B'd off under the master switch. Deliberately not forced: VK validation and the visual debug views
 // (aa_debug, shadow_far_debug), which change what is measured, and input recording. Read at start like the keys
@@ -1388,7 +1385,7 @@ int cfg_screen_size(unsigned out[2]) {
 static const char *debug_all_forced(const char *name) {
     static const struct { const char *key, *value; } forced[] = {
         {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
-        {PREFIX "FX_TIMES", "1"}, {PREFIX "SHADOW_CENSUS", "1"}, {PREFIX "FG_TIMES", "1"},
+        {PREFIX "FX_TIMES", "1"}, {PREFIX "FG_TIMES", "1"},
         {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
         {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL}, {PREFIX "SHADOW_FAR_DEBUG", NULL},
     };
@@ -1777,201 +1774,6 @@ int cfg_save(void) {
     return 0;
 }
 
-// ---- the Legion 1080p/144 preset (cfg.h): the keys it writes, in one table so apply and restore cannot drift apart.
-// AO is XeGTAO medium: this branch has no adaptive AO step-down, so medium is the steady choice for the card, and
-// nothing here waits on it. SMAA T2x stays named while frame generation runs (its temporal half stands down then,
-// vk_smaa.c), so turning frame generation off later gets the full T2x back without touching AA again.
-static const struct { const char *key, *value; } legion_preset[] = {
-    {"OUTPUT_RES", "1920x1080"},   // the 1080p of the preset's name
-    {"FPS_LIMIT", "120"},          // shown pictures: 60 drawn doubled by frame generation, under the 144 Hz panel
-    {"FRAME_GEN", "fsr3"},
-    {"AO_MODE", "xegtao"},
-    {"AO_QUALITY", "medium"},
-    {"VOL_FOG", "light"},
-    {"SHADOW_RES", "1024"},
-    {"SHADOW_SCALE", "2"},
-    {"SHADOW_RANGE", "250"},       // percent of the game's cascade reach: the last cascade ends at 400 m
-    {"FXAA", "smaa_t2x"},
-    {"AA_DEBUG", "0"},             // the SMAA debug split view is not part of the picture the preset asks for
-    {"WATER_REFLECTIONS", "natural"},
-    {"SURFACE_REFLECTIONS", "soft"},
-    {"GOD_RAYS", "light"},
-};
-enum { LEGION_KEYS = sizeof legion_preset / sizeof *legion_preset };
-
-// The preset key the environment fixes, or NULL: that key could neither take the preset value nor be restored
-// exactly (cfg_reset skips it), so both directions refuse before changing anything.
-static const char *legion_env_key(void) {
-    for (int i = 0; i < LEGION_KEYS; i++) {
-        char var[80];
-        snprintf(var, sizeof var, PREFIX "%s", legion_preset[i].key);
-        if (getenv(var)) return legion_preset[i].key;
-    }
-    return NULL;
-}
-
-// One preset key's state in the backup copy: set with its exact value, or unset (no line, or only empty ones:
-// cfg_load's add() ignores an empty value, so an empty line after a real one leaves the real one standing).
-typedef struct { char *value; int set; } LegionSaved;
-
-static void legion_saved_free(LegionSaved *saved) {
-    for (int i = 0; i < LEGION_KEYS; i++) free(saved[i].value), saved[i].value = NULL, saved[i].set = 0;
-}
-
-// Reads the backup copy and picks out the preset keys, with cfg_load's reading rules (BOM, comments, sections only
-// group, the later line wins, quotes come off). 1 when the copy was read, 0 when it is missing or unreadable; the
-// caller frees saved either way.
-static int legion_read_backup(const char *backup, LegionSaved *saved) {
-    memset(saved, 0, sizeof *saved * LEGION_KEYS);
-    uint64_t size = 0;
-    uint8_t *data = plat_file_read(backup, &size);
-    if (!data) return 0;
-    char *p = (char *)data;
-    if (size >= 3 && !memcmp(p, "\xEF\xBB\xBF", 3)) p += 3;
-    for (; *p;) {
-        char *eol = strchr(p, '\n');
-        if (eol) *eol = 0;
-        char *s = trim(p), *eq = strchr(s, '=');
-        if (*s && *s != '#' && *s != ';' && *s != '[' && eq) {
-            *eq = 0;
-            char *key = norm_key(trim(s)), *value = trim(eq + 1);
-            size_t vl = strlen(value);
-            if (vl >= 2 && value[0] == '"' && value[vl - 1] == '"') value[vl - 1] = 0, value++;
-            for (int i = 0; *value && i < LEGION_KEYS; i++)
-                if (!strcmp(key, legion_preset[i].key)) {
-                    free(saved[i].value);
-                    saved[i].value = strdup(value);
-                    saved[i].set = 1;
-                }
-        }
-        if (!eol) break;
-        p = eol + 1;
-    }
-    free(data);
-    return 1;
-}
-
-// Makes the backup copy: totk.ini's exact bytes, or an empty copy when there is no totk.ini yet (every preset key
-// unset, which is the state to restore). The copy is read back and compared before it counts: no verified copy, no
-// preset. 1 when the copy stands verified.
-static int legion_make_backup(const char *ini, const char *backup) {
-    uint64_t size = 0;
-    uint8_t *data = plat_file_read(ini, &size);
-    if (!data && plat_file_exists(ini) && plat_file_size(ini) != 0) {
-        rt_log("cfg: legion preset: cannot read %s, so no backup copy can be made; nothing applied", ini);
-        return 0;
-    }
-    int ok = plat_file_write_atomic(backup, data ? data : (const uint8_t *)"", (size_t)size);
-    uint64_t back_size = 0;
-    uint8_t *back = ok ? plat_file_read(backup, &back_size) : NULL;
-    ok = back && back_size == size && (!size || !memcmp(back, data, (size_t)size));
-    free(back);
-    free(data);
-    if (!ok) {
-        rt_log("cfg: legion preset: the backup copy %s could not be written and verified; nothing applied", backup);
-        plat_file_delete(backup);   // a half copy must not pose as the state to restore
-        return 0;
-    }
-    rt_log("cfg: legion preset: backup copy of %s at %s (%llu bytes)", ini, backup, (unsigned long long)size);
-    return 1;
-}
-
-int cfg_legion_preset_apply_to(const char *ini, const char *backup) {
-    const char *env = legion_env_key();
-    if (env) {
-        rt_log("cfg: legion preset: TOTK_%s is set in the environment and would keep its value; nothing applied", env);
-        return 0;
-    }
-    // Pending menu changes are part of the state before the preset: they reach totk.ini first, or the copy would
-    // miss them and a restore would silently drop them. A failed flush means the copy could not be exact either.
-    if (!cfg_save_to(ini)) {
-        rt_log("cfg: legion preset: totk.ini could not be written first; nothing applied");
-        return 0;
-    }
-    if (plat_file_exists(backup)) {
-        // The first copy is the state before the preset; applying again must not overwrite it with preset values.
-        // It still has to be readable, or the restore it promises would fail later.
-        LegionSaved saved[LEGION_KEYS];
-        int readable = legion_read_backup(backup, saved);
-        legion_saved_free(saved);
-        if (!readable) {
-            rt_log("cfg: legion preset: the backup copy %s is there but unreadable; nothing applied", backup);
-            return 0;
-        }
-        rt_log("cfg: legion preset: keeping the backup copy already at %s", backup);
-    } else if (!legion_make_backup(ini, backup)) {
-        return 0;
-    }
-    for (int i = 0; i < LEGION_KEYS; i++) {
-        char var[80];
-        snprintf(var, sizeof var, PREFIX "%s", legion_preset[i].key);
-        cfg_set(var, legion_preset[i].value);
-    }
-    if (!cfg_save_to(ini)) {
-        // The values hold in memory and the copy stands, so Restore still brings the old state back.
-        rt_log("cfg: legion preset: applied in memory but totk.ini could not be written; the backup copy stands");
-        return 0;
-    }
-    rt_log("cfg: legion preset applied (%d settings); restore from %s", LEGION_KEYS, backup);
-    return 1;
-}
-
-int cfg_legion_preset_restore_to(const char *ini, const char *backup) {
-    const char *env = legion_env_key();
-    if (env) {
-        rt_log("cfg: legion preset: TOTK_%s is set in the environment, so the restore could not be exact; "
-               "nothing restored, the backup copy stands",
-               env);
-        return 0;
-    }
-    LegionSaved saved[LEGION_KEYS];
-    if (!legion_read_backup(backup, saved)) {
-        rt_log("cfg: legion preset: no readable backup copy at %s; nothing restored", backup);
-        return 0;
-    }
-    // Through cfg_set / cfg_reset, never by reloading the file: readers on other threads keep valid pointers and
-    // live settings follow at once, and only the preset keys move, so anything else changed since stays.
-    for (int i = 0; i < LEGION_KEYS; i++) {
-        if (saved[i].set) {
-            char var[80];
-            snprintf(var, sizeof var, PREFIX "%s", legion_preset[i].key);
-            cfg_set(var, saved[i].value);
-        } else {
-            cfg_reset(&legion_preset[i].key, 1);
-        }
-    }
-    legion_saved_free(saved);
-    if (!cfg_save_to(ini)) {
-        rt_log("cfg: legion preset: restored in memory but totk.ini could not be written; the backup copy stands");
-        return 0;
-    }
-    plat_file_delete(backup);   // spent: the next apply makes a fresh copy of the state it finds
-    rt_log("cfg: legion preset: the settings from before the preset are back; backup copy removed");
-    return 1;
-}
-
-// totk.ini.before-legion beside totk.ini, or 0 when the executable's folder is unknown.
-static int legion_paths(char *ini, size_t ini_cap, char *backup, size_t backup_cap) {
-    if (!find_ini()) return 0;
-    return snprintf(ini, ini_cap, "%s", ini_path) < (int)ini_cap &&
-           snprintf(backup, backup_cap, "%s.before-legion", ini_path) < (int)backup_cap;
-}
-
-int cfg_legion_preset_apply(void) {
-    char ini[1024], backup[1056];
-    return legion_paths(ini, sizeof ini, backup, sizeof backup) && cfg_legion_preset_apply_to(ini, backup);
-}
-
-int cfg_legion_preset_restore(void) {
-    char ini[1024], backup[1056];
-    return legion_paths(ini, sizeof ini, backup, sizeof backup) && cfg_legion_preset_restore_to(ini, backup);
-}
-
-int cfg_legion_preset_backup(void) {
-    char ini[1024], backup[1056];
-    return legion_paths(ini, sizeof ini, backup, sizeof backup) && plat_file_exists(backup);
-}
-
 static void load_ini(void) {
     if (!find_ini()) return;
     if (!cfg_load(ini_path)) {
@@ -1990,7 +1792,7 @@ void cfg_init(void) {
     load_ini();
     { const char *dbg = cfg_get("TOTK_DEBUG_ALL"); if (dbg && (!strcmp(dbg, "1") || !strcasecmp(dbg, "on")))
         rt_log("cfg: WARNING debug_all = 1: every performance diagnostic on (trace perf,gfx,sched,present, flight, "
-               "pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace, addr_report); a key set "
+               "pass_crumbs, fx_times, fg_times, core_diag, plugin_trace, addr_report); a key set "
                "in the environment still wins. This costs frame time and fills the log: it is for one diagnostic "
                "session, not for normal play or for measuring how fast the game runs. Set debug_all = 0 in "
                "totk.ini [diagnostics] (Advanced tab) and restart for a normal session"); }

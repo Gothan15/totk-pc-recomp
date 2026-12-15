@@ -270,13 +270,6 @@
 # null_attach = 0
 
 [display]
-# The Screen tab's Legion 1080p/144 preset writes one coherent set for a GTX 1660 Ti at 1920x1080 on a 144 Hz panel
-# into this file: a 120 fps cap with FSR 3 frame generation, XeGTAO at medium, light volumetric fog, a 1024 shadow
-# map at scale 2 with 250 % cascade range, SMAA T2x, moderate reflections and light god rays. It is a menu button,
-# not a key of its own. Before applying, totk.ini is copied byte for byte to totk.ini.before-legion beside it, and
-# without that verified copy nothing is applied; the Restore button beside it puts the preset's keys back to exactly
-# what the copy holds (unset where the copy has no line) and deletes the copy. An existing copy is kept when the
-# preset is applied again, so the restore always reaches the state from before the first apply.
 # Device profile: auto (the Steam Deck when this is one), desktop or deck. On a Steam Deck the keys this file does not
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.
@@ -869,17 +862,11 @@
 # bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
 # wb_fence_limit = 65536
 # Every performance diagnostic at once (Advanced tab too): 1 forces trace = perf,gfx,sched,present, flight,
-# pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace and addr_report on, whatever their
+# pass_crumbs, fx_times, fg_times, core_diag, plugin_trace and addr_report on, whatever their
 # own lines say; a key set in the environment still wins. Vulkan validation and the visual debug views stay
 # out: they change what is measured. Read at start. WARNING: it costs frame time and fills the log, so it is for
 # one diagnostic session, not for normal play or for measuring speed; set it back to 0 and restart after. Default: 0.
 # debug_all = 0
-# Shadow caster census: 1 logs the game's sun-shadow passes per cascade (draws, instances, estimated triangles,
-# program families and the uniform slots that change between cascades) as shadow census lines, for the
-# own-shadow-map plan; the first log line says whether it is on and which way it was set. The Advanced tab of
-# the menu (F1) shows it too, and TOTK_SHADOW_CENSUS=1 in the environment still works and overrides this key.
-# Read at start. Default: 0.
-# shadow_census = 0
 # Own far shadow map knobs (shadow_far itself is in the menu). Census v2 identified the casters'
 # cascade matrix as the light camera block's view-projection, vertex slot 1 offset 48, which is the
 # shadow_far_patch default (an empty value means this default too); shadow_far_patch = none counts

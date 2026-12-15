@@ -806,8 +806,8 @@ static void row_shadow_scale(void) {
 }
 
 static void row_shadow_range(void) {
-    // 250 is the Legion preset's value (cfg.c): it is a row step too, so the preset's range shows as metres like
-    // the rest instead of as a bare percent no step lands on.
+    // 250 is a row step too, so that range shows as metres like the rest instead of as a bare percent no
+    // step lands on.
     static const char *const vals[] = {"100", "150", "200", "250", "300"};
     static const char *const names[] = {"160 m (1x)", "240 m (1.5x)", "320 m (2x)", "400 m (2.5x)", "480 m (3x)"};
     opt_choice_list("TOTK_SHADOW_RANGE", UI_MENU_SHADOW_RANGE, vals, names, 5, UI_MENU_SHADOW_RANGE_DESC);
@@ -1636,7 +1636,6 @@ static void tab_advanced(float scale) {
     opt_slider("TOTK_FLIGHT_SPIKE_MS", UI_MENU_FLIGHT_SPIKE_MS, 20, 1000, UI_MENU_FLIGHT_SPIKE_MS_DESC, 10, "%.0f");
     opt_choice("TOTK_PASS_CRUMBS", UI_MENU_PASS_CRUMBS, dyn, 3, UI_MENU_PASS_CRUMBS_DESC);   // vk_crumbs.c pass marks
     opt_toggle("TOTK_FX_TIMES", UI_MENU_FX_TIMES, UI_MENU_FX_TIMES_DESC);
-    opt_toggle("TOTK_SHADOW_CENSUS", UI_MENU_SHADOW_CENSUS, UI_MENU_SHADOW_CENSUS_DESC);
     opt_toggle("TOTK_FG_TIMES", UI_MENU_FG_TIMES, UI_MENU_FG_TIMES_DESC);
     opt_toggle("TOTK_FG_CACHE", UI_MENU_FG_CACHE, UI_MENU_FG_CACHE_DESC);
     opt_toggle("TOTK_MOD_SCAN_FAST", UI_MENU_MOD_SCAN_FAST, UI_MENU_MOD_SCAN_FAST_DESC);

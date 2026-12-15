@@ -78,7 +78,6 @@ TESTS = {
     'steam_hidden_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'checks Steam Input controller lists'),
     'settings_doc_check':       ('.venv', None, [], ''),
     'ui_text_check':            ('.venv', None, [], ''),
-    'legion_preset_check':      ('system', 'cc', ['--cc', '<cc>'], 'compiles cfg.c and checks the Legion preset backup/apply/restore'),
     'mouse_direct_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles its checks with clang'),
     'cheats_vm_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles runtime/cheats.c into a harness with clang'),
     'cursor_art_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the cursor with zero and pattern stack initialization'),

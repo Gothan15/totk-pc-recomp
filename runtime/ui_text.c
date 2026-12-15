@@ -95,28 +95,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps drawn, %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
-    [UI_MENU_LEGION_GROUP] = "Legion preset",
-    [UI_MENU_LEGION_APPLY] = "Apply Legion 1080p/144 preset",
-    [UI_MENU_LEGION_APPLY_DESC] = "One coherent set for a Legion with a GTX 1660 Ti at 1920 x 1080 on a 144 Hz panel: "
-                                  "120 fps cap with FSR 3 frame generation, XeGTAO ambient occlusion at medium, light "
-                                  "volumetric fog, 1024 shadow map at scale 2 with the cascades reaching 400 m, SMAA "
-                                  "T2x, moderate reflections and light god rays. Before anything changes, totk.ini is "
-                                  "copied to totk.ini.before-legion beside it; if that copy cannot be made and "
-                                  "verified, nothing is applied. A copy already there is kept, so applying twice "
-                                  "still restores the state from before the first apply. Resolution, shadows and fog "
-                                  "apply after a restart; the rest at once.\nPerformance: frame generation doubles the "
-                                  "pictures shown for some GPU and CPU time per generated picture; medium AO, light "
-                                  "fog and light god rays keep the effects' cost bounded on this card.",
-    [UI_MENU_LEGION_RESTORE] = "Restore settings from before the preset",
-    [UI_MENU_LEGION_RESTORE_DESC] = "Puts every setting the Legion preset changed back to exactly what "
-                                    "totk.ini.before-legion holds: its value there, or unset when the copy has no "
-                                    "line for it. Settings the preset did not touch keep their current values, "
-                                    "including changes made since. The copy is deleted once the restore is written, "
-                                    "so the next apply makes a fresh one. Resolution, shadows and fog apply after a "
-                                    "restart; the rest at once.\nPerformance: back to whatever the restored settings "
-                                    "cost; nothing runs for the restore itself.",
-    [UI_MENU_LEGION_NO_BACKUP] = "No backup copy yet: apply the preset first",
-    [UI_MENU_LEGION_APPLIED] = "Applied", [UI_MENU_LEGION_RESTORED] = "Restored",
     [UI_MENU_OUTPUT_RES] = "Game resolution",
     [UI_MENU_OUTPUT_RES_DESC] = "The size the game draws its picture and interface in. Above 1920 x 1080 the game needs "
                                 "more video memory and GPU time. A wider size (21:9) widens the camera's view and moves "
@@ -915,11 +893,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MIRROR_LAZY_DESC] = "Discrete GPU, mirror memory mode: copies only the 64 KiB granules of a mirror the replay touches, each on its first use, instead of the whole pool. Count copies as Off and logs the granules On would keep. A reader that declares fewer bytes than the GPU reads gets stale VRAM. Read at start (mirror_lazy).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_MIRROR_LAZY_COUNT] = "Count only",
     [UI_MENU_DEBUG_ALL] = "Every performance diagnostic",
-    [UI_MENU_DEBUG_ALL_DESC] = "One switch for a session that has to show where the frame time goes: turns on trace (perf,gfx,sched,present), the flight recorder, pass crumbs, fx_times, the shadow census, fg_times, core_diag, plugin_trace and addr_report, whatever their own rows say. A key set in the environment still wins, so one diagnostic can be turned off under it. Vulkan validation and the visual debug views stay out: they change what is measured. Read at start (debug_all), so it needs a restart.\nPerformance: this is diagnostics; it costs performance and fills the log, turn it off for real play.",
+    [UI_MENU_DEBUG_ALL_DESC] = "One switch for a session that has to show where the frame time goes: turns on trace (perf,gfx,sched,present), the flight recorder, pass crumbs, fx_times, fg_times, core_diag, plugin_trace and addr_report, whatever their own rows say. A key set in the environment still wins, so one diagnostic can be turned off under it. Vulkan validation and the visual debug views stay out: they change what is measured. Read at start (debug_all), so it needs a restart.\nPerformance: this is diagnostics; it costs performance and fills the log, turn it off for real play.",
     [UI_MENU_FX_TIMES] = "Effect GPU times in the log",
     [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, far shadows, water, SSR, god rays, SMAA, the depth sharpening capture, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
-    [UI_MENU_SHADOW_CENSUS] = "Shadow caster census in the log",
-    [UI_MENU_SHADOW_CENSUS_DESC] = "Counts the game's sun-shadow passes per cascade (draws, instances, estimated triangles, program families and the uniform slots that change between cascades) and logs them as shadow census lines, for the own-shadow-map plan. The first log line says whether it is on and which way it was set. Read at start (shadow_census).\nPerformance: this is diagnostics; it costs a little on every draw and fills the log, turn it off for real play.",
     [UI_MENU_SHADOW_FAR] = "Far shadows",
     [UI_MENU_SHADOW_FAR_DESC] = "The game's sun shadows end where its last cascade does (160 m at the game's range), so distant hills, trees and ruins cast nothing and the far ground looks flat. Own draws the port's own shadow map for that far ground, past the game's cascades; Own+ reaches further with a larger map. Applies at once (shadow_far).\nPerformance: costs GPU time and video memory, Own+ more than Own; turning it off frees frames, most in open country.",
     [UI_MENU_SHADOW_FAR_OWN] = "Own", [UI_MENU_SHADOW_FAR_OWN_PLUS] = "Own+",
@@ -5418,30 +5394,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps dibujados, %.0f mostrados",
     [UI_MENU_GRAPHICS] = "Imagen",
-    [UI_MENU_LEGION_GROUP] = "Preset Legion",
-    [UI_MENU_LEGION_APPLY] = "Aplicar preset Legion 1080p/144",
-    [UI_MENU_LEGION_APPLY_DESC] = "Un conjunto coherente para una Legion con GTX 1660 Ti a 1920 x 1080 en un panel de "
-                                  "144 Hz: límite de 120 fps con generación de fotogramas FSR 3, oclusión ambiental "
-                                  "XeGTAO en medio, niebla volumétrica ligera, mapa de sombras 1024 a escala 2 con las "
-                                  "cascadas hasta 400 m, SMAA T2x, reflejos moderados y rayos de luz ligeros. Antes de "
-                                  "cambiar nada, totk.ini se copia a totk.ini.before-legion a su lado; si esa copia no "
-                                  "se puede hacer y verificar, no se aplica nada. Una copia ya existente se conserva, "
-                                  "así que aplicar dos veces sigue restaurando el estado anterior a la primera vez. La "
-                                  "resolución, las sombras y la niebla se aplican tras reiniciar; el resto, al "
-                                  "momento.\nRendimiento: la generación de fotogramas duplica las imágenes mostradas a "
-                                  "cambio de algo de GPU y CPU por imagen generada; el AO medio, la niebla ligera y los "
-                                  "rayos ligeros mantienen acotado el coste de los efectos en esta tarjeta.",
-    [UI_MENU_LEGION_RESTORE] = "Restaurar ajustes anteriores al preset",
-    [UI_MENU_LEGION_RESTORE_DESC] = "Devuelve cada ajuste que cambió el preset Legion a exactamente lo que guarda "
-                                    "totk.ini.before-legion: su valor ahí, o sin definir si la copia no tiene línea "
-                                    "para él. Los ajustes que el preset no tocó conservan sus valores actuales, "
-                                    "incluidos los cambios hechos desde entonces. La copia se borra cuando la "
-                                    "restauración queda escrita, así que la próxima aplicación hace una nueva. La "
-                                    "resolución, las sombras y la niebla se aplican tras reiniciar; el resto, al "
-                                    "momento.\nRendimiento: vuelve a lo que cuesten los ajustes restaurados; la "
-                                    "restauración en sí no ejecuta nada.",
-    [UI_MENU_LEGION_NO_BACKUP] = "Aún no hay copia: aplica primero el preset",
-    [UI_MENU_LEGION_APPLIED] = "Aplicado", [UI_MENU_LEGION_RESTORED] = "Restaurado",
     [UI_MENU_OUTPUT_RES] = "Resolución del juego",
     [UI_MENU_OUTPUT_RES_DESC] = "El tamaño en el que el juego dibuja su imagen e interfaz. Por encima de 1920 x 1080 "
                                 "el juego necesita más memoria de vídeo y tiempo de GPU. Un formato más ancho (21:9) "
@@ -6496,11 +6448,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MIRROR_LAZY_DESC] = "GPU discreta, modo de memoria espejo: copia solo los gránulos de 64 KiB de un espejo que el replay toca, cada uno en su primer uso, en vez del pool entero. Solo contar copia como Apagado y registra los gránulos que Encendido conservaría. Un lector que declare menos bytes de los que la GPU lee recibe VRAM vieja. Se lee al arrancar (mirror_lazy).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_MIRROR_LAZY_COUNT] = "Solo contar",
     [UI_MENU_DEBUG_ALL] = "Todos los diagnósticos de rendimiento",
-    [UI_MENU_DEBUG_ALL_DESC] = "Un solo interruptor para una sesión que tiene que mostrar dónde se va el tiempo de frame: activa trace (perf,gfx,sched,present), la caja negra de frames, pass crumbs, fx_times, el censo de sombras, fg_times, core_diag, plugin_trace y addr_report, digan lo que digan sus propias filas. Una clave puesta en el entorno sigue mandando, así un diagnóstico se puede apagar bajo él. La validación de Vulkan y las vistas visuales de depuración quedan fuera: cambian lo que se mide. Se lee al arrancar (debug_all), necesita reinicio.\nRendimiento: es diagnóstico; cuesta rendimiento y llena el registro, apágalo al jugar en serio.",
+    [UI_MENU_DEBUG_ALL_DESC] = "Un solo interruptor para una sesión que tiene que mostrar dónde se va el tiempo de frame: activa trace (perf,gfx,sched,present), la caja negra de frames, pass crumbs, fx_times, fg_times, core_diag, plugin_trace y addr_report, digan lo que digan sus propias filas. Una clave puesta en el entorno sigue mandando, así un diagnóstico se puede apagar bajo él. La validación de Vulkan y las vistas visuales de depuración quedan fuera: cambian lo que se mide. Se lee al arrancar (debug_all), necesita reinicio.\nRendimiento: es diagnóstico; cuesta rendimiento y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FX_TIMES] = "Tiempos GPU de efectos en el log",
     [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, sombras lejanas, agua, SSR, god rays, SMAA, la captura de nitidez por profundidad, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
-    [UI_MENU_SHADOW_CENSUS] = "Censo de sombras en el log",
-    [UI_MENU_SHADOW_CENSUS_DESC] = "Cuenta los pases de sombra del sol del juego por cascada (dibujos, instancias, triángulos estimados, familias de programa y los bloques de uniformes que cambian entre cascadas) y los escribe en el log como líneas shadow census, para el plan de mapa de sombras propio. La primera línea del log dice si está activo y por qué vía se activó. Se lee al arrancar (shadow_census).\nRendimiento: es diagnóstico; cuesta un poco en cada dibujo y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_SHADOW_FAR] = "Sombras lejanas",
     [UI_MENU_SHADOW_FAR_DESC] = "Las sombras del sol del juego terminan donde acaba su última cascada (160 m con el alcance del juego), así que colinas, árboles y ruinas lejanos no proyectan nada y el terreno lejano se ve plano. Propias dibuja un mapa de sombras propio del puerto para ese terreno lejano, más allá de las cascadas del juego; Propias+ llega más lejos con un mapa mayor. Se aplica al momento (shadow_far).\nRendimiento: cuesta tiempo de GPU y memoria de vídeo, Propias+ más que Propias; apagarlo libera fotogramas, sobre todo en campo abierto.",
     [UI_MENU_SHADOW_FAR_OWN] = "Propias", [UI_MENU_SHADOW_FAR_OWN_PLUS] = "Propias+",

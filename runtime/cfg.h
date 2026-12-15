@@ -49,22 +49,6 @@ int cfg_reset(const char *const *keys, int n);
 // 0 when the last cfg_save / cfg_save_to failed to write (the values stay set in memory, the next save tries again).
 int cfg_last_save_ok(void);
 
-// The Legion 1080p/144 preset (the Screen tab's two buttons): one coherent set for a GTX 1660 Ti at 1920x1080 on a
-// 144 Hz panel (120 fps cap with FSR 3 frame generation, XeGTAO medium, light volumetric fog, 1024 shadow map at
-// scale 2 with 250 % cascade range, SMAA T2x, moderate reflections, light god rays). Applying first flushes any
-// pending change to totk.ini, then copies totk.ini byte for byte to totk.ini.before-legion beside it and checks the
-// copy reads back identical; without that copy nothing is applied. A copy already there is kept, not overwritten, so
-// applying twice still restores the state from before the first apply. Restoring puts every preset key back to the
-// copy's exact state (its value, or unset when the copy has no line for it) through cfg_set / cfg_reset, so live
-// settings follow at once and unrelated settings changed since are kept; the copy is deleted once the restore is
-// written. Either direction refuses, changing nothing, while the environment sets a preset key: the environment
-// wins over totk.ini, so neither the preset nor the exact restore could take effect for that key. 1 on success.
-// The _to forms name the files (tests); the plain forms use totk.ini beside the executable.
-int cfg_legion_preset_apply(void);
-int cfg_legion_preset_restore(void);
-int cfg_legion_preset_backup(void);   // 1 while totk.ini.before-legion is there to restore from
-int cfg_legion_preset_apply_to(const char *ini, const char *backup);
-int cfg_legion_preset_restore_to(const char *ini, const char *backup);
 // Every setting with a value, for a bug report ("Copy system info"): the totk.ini and cfg_set keys (name without
 // TOTK_, upper case; from_env 0), then the known TOTK_ variables the environment sets (from_env 1).
 void cfg_each_active(void (*cb)(const char *key, const char *value, int from_env, void *ctx), void *ctx);
