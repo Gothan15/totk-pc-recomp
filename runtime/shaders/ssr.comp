@@ -1,20 +1,17 @@
 #version 450
-// Screen-space reflections (runtime/vk_ssr.c): the world mirrored on TotK's water and on its smooth surfaces (polished
-// stone, ice, metal). The game's water mirrors nothing: under a lit pillar it shows a glow that keeps none of the
-// pillar's shape. After the game has composed its lighting into the scene colour, each reflecting pixel traces its
+// Screen-space reflections (runtime/vk_ssr.c): the world mirrored on TotK's smooth surfaces (polished
+// stone, ice, metal). After the game has composed its lighting into the scene colour, each reflecting pixel traces its
 // mirrored view ray through the linear depth and mixes in the colour it hits, by Fresnel (Schlick: little looking
 // down, much at a glancing angle). A ray that hits nothing leaves the game's picture as it is.
 //
 // What reflects, read from the G-buffer (measured in frame dumps of 1.4.3 at Zora's Domain and on the surface):
-//   - Water: target 0 (RGBA8, an object class per pixel) holds 51 / 255 in red on water and nowhere else; green over
-//     0.3 is a character or what one holds, blue over 0.3 the Depths' gloom, and neither reflects. Water's F0 is 0.02.
 //   - Smooth surfaces: target 3 (RGBA8, the normal) keeps a smoothness in alpha: water about 250 / 255, Zora's Domain's
 //     luminous stone 140 to 190, rock, grass, wood and terrain below 100, the sky 0. Surfaces reflect from pc.surf.y
-//     on, fully 0.2 above it, with F0 pc.surf.z.
-// The normal: from the depth (the nearer neighbour each way), which is exact on flat water and floors. Target 3's RGB is
-// read as two 12-bit octahedral coordinates (x = R | G.hi << 8, y = G.lo | B << 4, z negated); that reading is right on
-// water, where it gives the ripples and is mixed in by pc.water.z, and off by steps of an eighth on other surfaces,
-// which therefore keep the depth's normal alone.
+//     on, fully 0.2 above it, with F0 pc.surf.z. Water is excluded by target 0 (RGBA8, an object class per pixel):
+//     51 / 255 in red on water and nowhere else; green over 0.3 is a character or what one holds and blue over 0.3
+//     the Depths' gloom, and neither reflects either.
+// The normal: from the depth (the nearer neighbour each way), which is exact on flat floors. Target 3's RGB, read as
+// two 12-bit octahedral coordinates, is off by steps of an eighth on these surfaces, so it is not used.
 // Soft surfaces (pc.blur.x > 0): the Fresnel rise at a glancing angle is damped by roughness and the colour comes from
 // the scene copy's blurred mips, blurrier the rougher the surface and the longer the ray.
 // The ray: in screen space, pc.ray.x steps that grow with distance, from the pixel to where the ray leaves the picture
@@ -36,7 +33,6 @@ layout(push_constant) uniform P {
     vec4 proj;    // projection x scale, y scale, far plane, near plane
     vec4 size;    // the scene's width and height; 1 / the copy's width and height
     vec4 ray;     // steps, debug view (1: what reflects, 2: the reflections alone), noise offset, longest ray (m)
-    vec4 water;   // strength (0: off), F0, the G-buffer normal's share (the ripples), edge fade
     vec4 surf;    // strength (0: off), the smoothness surfaces reflect from, F0, the blur's last mip
     vec4 blur;    // x: the blur's scale (0: sharp)
 } pc;
@@ -55,16 +51,6 @@ vec3 to_screen(vec3 v) {
     return vec3((0.5 + 0.5 * v.x * pc.proj.x * iw) * pc.size.x, (0.5 - 0.5 * v.y * pc.proj.y * iw) * pc.size.y, iw);
 }
 
-vec3 gbuf_normal(vec3 c) {
-    uvec3 b = uvec3(round(clamp(c, 0.0, 1.0) * 255.0));
-    float x = float(b.x | ((b.y >> 4u) << 8u)) / 4095.0 * 2.0 - 1.0;
-    float y = float((b.y & 15u) | (b.z << 4u)) / 4095.0 * 2.0 - 1.0;
-    float z = 1.0 - abs(x) - abs(y);
-    vec3 n = vec3(x, y, z);
-    if (z < 0.0) n = vec3((1.0 - abs(y)) * (x >= 0.0 ? 1.0 : -1.0), (1.0 - abs(x)) * (y >= 0.0 ? 1.0 : -1.0), z);
-    return normalize(vec3(n.x, n.y, -n.z));
-}
-
 // interleaved gradient noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014)
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
@@ -72,20 +58,14 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 vec4 reflection(ivec2 q, vec2 fp) {
     vec4 o = texelFetch(class_tex, q, 0);
     if (o.g > 0.3 || o.b > 0.3) return vec4(0.0);   // characters, the gloom
-    bool water = abs(o.r - 0.2) < 0.035;
-    vec4 nt = texelFetch(normal_tex, q, 0);
-    float gloss = nt.a;
-    float surf_w = 0.0;
-    if (water) {
-        if (pc.water.x <= 0.0) return vec4(0.0);
-    } else {
-        if (pc.surf.x <= 0.0) return vec4(0.0);
-        surf_w = smoothstep(pc.surf.y, pc.surf.y + 0.2, gloss);
-        if (surf_w <= 0.0) return vec4(0.0);
-    }
+    if (abs(o.r - 0.2) < 0.035) return vec4(0.0);   // water: the smoothest of all, and it does not reflect here
+    float gloss = texelFetch(normal_tex, q, 0).a;
+    if (pc.surf.x <= 0.0) return vec4(0.0);
+    float surf_w = smoothstep(pc.surf.y, pc.surf.y + 0.2, gloss);
+    if (surf_w <= 0.0) return vec4(0.0);
     float d = texelFetch(lin_depth, q, 0).r;
     if (d <= 0.0 || d >= 0.999) return vec4(0.0);   // nothing drawn, or the sky
-    if (pc.ray.y == 1.0) return water ? vec4(1.0, 0.0, 1.0, 0.5) : vec4(0.0, 1.0, 1.0, surf_w * 0.7);
+    if (pc.ray.y == 1.0) return vec4(0.0, 1.0, 1.0, surf_w * 0.7);
     float z = d * pc.proj.z;
     vec3 p = view_at(fp, z);
     vec3 v = normalize(p);
@@ -100,21 +80,17 @@ vec4 reflection(ivec2 q, vec2 fp) {
     float cl = length(c);
     vec3 ng = cl > 1e-12 ? c / cl : -v;
     if (dot(ng, -p) < 0.0) ng = -ng;
-    vec3 n = water ? normalize(mix(ng, gbuf_normal(nt.rgb), pc.water.z)) : ng;
-    vec3 r = reflect(v, n);
+    vec3 r = reflect(v, ng);
     float cosv = clamp(dot(-v, ng), 0.0, 1.0);
     float rough = 1.0 - clamp(gloss, 0.0, 1.0);
-    float fres = pc.water.y + (1.0 - pc.water.y) * pow(1.0 - cosv, 5.0);
-    if (!water) {
-        // Soft: the rise toward a glancing angle stops at the surface's smoothness, the usual damping of Schlick's
-        // term on rough surfaces; Sharp: as if polished
-        float top = pc.blur.x > 0.0 ? max(gloss, pc.surf.z) : 1.0;
-        fres = pc.surf.z + (top - pc.surf.z) * pow(1.0 - cosv, 5.0);
-    }
+    // Soft: the rise toward a glancing angle stops at the surface's smoothness, the usual damping of Schlick's
+    // term on rough surfaces; Sharp: as if polished
+    float top = pc.blur.x > 0.0 ? max(gloss, pc.surf.z) : 1.0;
+    float fres = pc.surf.z + (top - pc.surf.z) * pow(1.0 - cosv, 5.0);
     // The mix weight can only shrink from here (the edge fade and the facing are at most 1): a reflection whose
     // strongest possible weight is under one step of the scene's 10-bit blue cannot change the picture, so the
-    // ray is not marched at all. Looking down at water is the common case.
-    if (pc.ray.y != 2.0 && fres * (water ? pc.water.x : surf_w * pc.surf.x) < 1.0 / 255.0) return vec4(0.0);
+    // ray is not marched at all. Looking down at a floor is the common case.
+    if (pc.ray.y != 2.0 && fres * surf_w * pc.surf.x < 1.0 / 255.0) return vec4(0.0);
     // the ray in screen space: cut before the near plane, then where it leaves the picture
     float len = pc.ray.w;
     if (r.z > 0.0) len = min(len, (-pc.proj.w * 1.5 - p.z) / r.z);
@@ -132,7 +108,7 @@ vec4 reflection(ivec2 q, vec2 fp) {
     // ray marched at the full count samples the same texels again and again. A rough surface reads a blurred mip
     // and its hit need not be exact, so it marches fewer still. The halvings after a hit keep the hit precise.
     float steps = clamp(length(s1.xy - s0.xy) / 8.0, 8.0, max(pc.ray.x, 8.0));
-    if (!water) steps = max(8.0, steps * (1.0 - 0.5 * rough));
+    steps = max(8.0, steps * (1.0 - 0.5 * rough));
     float jit = fract(ign(fp) + pc.ray.z);
     bool hit = false;
     float t0 = 0.0, t1 = 0.0, prev_t = 0.0, prev_d = 1.0 / s0.z;
@@ -160,15 +136,12 @@ vec4 reflection(ivec2 q, vec2 fp) {
     }
     vec3 h = s0 + (s1 - s0) * t1;
     vec2 hu = h.xy / pc.size.xy;
-    float edge = clamp(min(min(hu.x, 1.0 - hu.x), min(hu.y, 1.0 - hu.y)) * pc.water.w, 0.0, 1.0);
-    // the colour: from the blurred mips by the cone's footprint at the hit. Water used to read
-    // mip 0 sharp, which aliased into blocks on rippled lakes; a gentle distance-based lod
-    // keeps it crystalline instead of pixelated.
-    float lod = water ? clamp(log2(1.0 + length(h.xy - s0.xy) * 0.012), 0.0, 2.5)
-                      : clamp(log2(1.0 + length(h.xy - s0.xy) * rough * rough * pc.blur.x), 0.0, pc.surf.w);
+    float edge = clamp(min(min(hu.x, 1.0 - hu.x), min(hu.y, 1.0 - hu.y)) * 12.0, 0.0, 1.0);
+    // the colour: from the blurred mips by the cone's footprint at the hit
+    float lod = clamp(log2(1.0 + length(h.xy - s0.xy) * rough * rough * pc.blur.x), 0.0, pc.surf.w);
     vec3 col = textureLod(scene_tex, h.xy * pc.size.zw, lod).rgb;
     float facing = clamp(1.0 - r.z * 2.0, 0.0, 1.0);   // a ray back toward the camera sees the unseen side: none
-    float w = fres * edge * facing * (water ? pc.water.x : surf_w * pc.surf.x);
+    float w = fres * edge * facing * surf_w * pc.surf.x;
     return vec4(col, pc.ray.y == 2.0 ? 1.0 : clamp(w, 0.0, 1.0));
 }
 

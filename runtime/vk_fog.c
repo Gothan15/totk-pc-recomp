@@ -1,6 +1,5 @@
-// Volumetric fog of our own (TOTK_VOL_FOG: vanilla, light or strong) and light volumetric clouds
-// (TOTK_VOL_CLOUDS: off or light, live) riding the same march, replacing the game's fog instead of
-// adding to it, as the water surface replaces the native water. Two halves:
+// Volumetric fog of our own (TOTK_VOL_FOG: vanilla, light or strong), replacing the game's fog instead of
+// adding to it. Two halves:
 //
 //   1. The native fog off. The open world's fog lives in the EnvPalette tables (FogStart/FogEnd distance
 //      fog, the Y-fog alpha and the volume-mask intensity), served once at start by romfs.c. With the
@@ -41,7 +40,6 @@
 static struct {
     int ok;                      // -1 not built, 0 failed, 1 ready
     int level;                   // the setting as of the last present (vk_fog_frame): 0 vanilla, 1 light, 2 strong
-    int clouds;                  // TOTK_VOL_CLOUDS=light as of the last present: the cloud band in the same march
     PFN_vkCmdPushDescriptorSetKHR push;
     VkSampler nearest, linear;
     struct { VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkPipeline pipe; } fog, blend, blend_scene;
@@ -57,10 +55,9 @@ static struct {
 void vk_fog_frame(void) {
     const char *v = cfg_value("TOTK_VOL_FOG");
     S.level = !strcmp(v, "light") ? 1 : !strcmp(v, "strong") ? 2 : 0;
-    S.clouds = !strcmp(cfg_value("TOTK_VOL_CLOUDS"), "light");
 }
 
-int vk_fog_wanted(void) { return S.ok != 0 && (S.level > 0 || S.clouds); }
+int vk_fog_wanted(void) { return S.ok != 0 && S.level > 0; }
 
 // The palette half, read where romfs.c serves the packs: 1 when the native open-world fog is to be turned
 // off at start because our fog replaces it.
@@ -229,7 +226,7 @@ static int work_for(VkExec *ex, uint32_t w, uint32_t h) {
 }
 
 void vk_fog_exec(VkExec *ex, const VkExecJob *j) {
-    if ((!S.level && !S.clouds) || !init()) return;
+    if (!S.level || !init()) return;
     const VkExecTarget *scene = &j->scene, *depth = &j->depth, *sun = &j->sun;
     if (!scene->img || !depth->img) return;
     uint32_t w = scene->width, h = scene->height;
@@ -262,8 +259,7 @@ void vk_fog_exec(VkExec *ex, const VkExecJob *j) {
                                                     VK_IMAGE_ASPECT_COLOR_BIT, 0, scene->base_layer, 1, 0)
                               : k->out_view;
     if (!sv || !dv || !ov) return;
-    // The nubes row prices the clouds alone; with the fog on too, the shared march is the niebla row.
-    VkFxTime fx = vk_fx_times_begin(ex->cb, S.clouds && !S.level ? VK_FX_CLOUDS : VK_FX_FOG);
+    VkFxTime fx = vk_fx_times_begin(ex->cb, VK_FX_FOG);
     vk_exec_barrier(ex);   // as the march and the shafts: final images, out of the feedback layout
     VkCommandBuffer cb = ex->cb;
     uint32_t hw = (w + 1) / 2, hh = (h + 1) / 2;
@@ -295,8 +291,7 @@ void vk_fog_exec(VkExec *ex, const VkExecJob *j) {
     fpc[24] = (float)(plat_now_ns() % 3600000000000ull) / 1e9f;   // the drift clock, wrapping hourly
     fpc[25] = up ? 1.0f : 0.0f;
     fpc[26] = vk_godrays_wanted() ? 1.0f : 0.0f;   // the shafts add the sun's light too: gentler phase, and
-                                                    // their mask reads the cloud-blended scene, so banks cut them
-    fpc[27] = S.clouds ? 1.0f : 0.0f;              // the light cloud band in the same march (vol_fog.comp)
+                                                    // their mask reads the fog-blended scene, so banks cut them
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.fog.pipe);
     rec_push(S.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, S.fog.layout, 0, 5, fw);
     vkCmdPushConstants(cb, S.fog.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof fpc, fpc);
@@ -349,9 +344,8 @@ void vk_fog_exec(VkExec *ex, const VkExecJob *j) {
     vk_fx_times_end(cb, fx);
     ex->recorded += in_place ? 8 : 9;
     if (!S.runs++)
-        rt_log("volumetric fog: %s%s on a %ux%u scene, %s, %s", S.level == 2 ? "strong" : S.level ? "light" : "vanilla",
-               S.clouds ? " with light clouds" : "", w, h,
-               S.level ? "replacing the native fog" : "clouds alone, native fog untouched",
+        rt_log("volumetric fog: %s on a %ux%u scene, replacing the native fog, %s",
+               S.level == 2 ? "strong" : "light", w, h,
                in_place ? "blended in place" : "through a work image (no storage usage on the scene colour)");
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
 }

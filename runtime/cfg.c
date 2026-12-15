@@ -45,7 +45,6 @@ static const char *const known[] = {
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
-    "AO_ADAPTIVE",
     "AO_MODE",
     "AO_QUALITY",
     "AO_RADIUS",
@@ -477,7 +476,6 @@ static const char *const known[] = {
     "VK_SUBGROUP_PIN",
     "VK_VALIDATION",
     "VMA_BLOCK_MIB",
-    "VOL_CLOUDS",
     "VOL_FOG",
     "VOLUME",
     "VOLUME_MASK_BIAS",
@@ -490,8 +488,6 @@ static const char *const known[] = {
     "VS_OUTS",
     "WALK_KEY",
     "WALK_SCALE",
-    "WATER_REFLECTIONS",
-    "WB_ASYNC",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FAST",
@@ -586,7 +582,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"CONSOLE", "diagnostics"},
     {"AO_MODE", "display"},
     {"AO_QUALITY", "display"},
-    {"AO_ADAPTIVE", "display"},
     {"AO_STRENGTH", "display"},
     {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
@@ -599,10 +594,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
-    {"WATER_REFLECTIONS", "display"},
     {"GOD_RAYS", "display"},
     {"VOL_FOG", "display"},
-    {"VOL_CLOUDS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
     {"DARK_NIGHTS", "display"},
@@ -777,7 +770,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"WB_EAGER", "diagnostics"},
     {"WB_FAST", "diagnostics"},
     {"WB_GRASS_LAG", "diagnostics"},
-    {"WB_ASYNC", "diagnostics"},
     {"HITCH_SPREAD", "diagnostics"},
     {"MV_SURVEY", "diagnostics"},
     {"PLUGIN_TRACE", "diagnostics"},
@@ -867,15 +859,12 @@ static const CfgMeta metas[] = {
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
-    {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
-    {"VOL_CLOUDS", "off", "off|light", LIVE},   // vk_fog.c: light cloud band in the fog march; off by default
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
-    {"AO_ADAPTIVE", "0", "0|1", LIVE},   // vk_contact.c: XeGTAO quality follows the frame time (off by default)
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
     {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
@@ -1084,7 +1073,6 @@ static const CfgMeta metas[] = {
     {"WB_FAST", "1", "0|1", RESTART},
     {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texture.c: previous grass cut map; 0 keeps only the newest copy
     {"WB_EAGER", "1", "0|1|check", RESTART},   // vk_texture.c: part of sync_ahead; 0 and check for comparing
-    {"WB_ASYNC", "0", "0|1", RESTART},   // vk_texture.c write_back_n: parallel part copies, joined before return
     {"HITCH_SPREAD", "1", "0|1", RESTART},   // vk_memory.c freeze_pass: ~1 ms freeze budget per submission
     {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: VK_AMD_buffer_marker only
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
@@ -1778,8 +1766,8 @@ int cfg_save(void) {
 }
 
 // ---- the Legion 1080p/144 preset (cfg.h): the keys it writes, in one table so apply and restore cannot drift apart.
-// AO is XeGTAO medium: this branch has no adaptive AO step-down, so medium is the steady choice for the card, and
-// nothing here waits on it. SMAA T2x stays named while frame generation runs (its temporal half stands down then,
+// AO is XeGTAO medium, the steady choice for the card. SMAA T2x stays named while frame generation runs
+// (its temporal half stands down then,
 // vk_smaa.c), so turning frame generation off later gets the full T2x back without touching AA again.
 static const struct { const char *key, *value; } legion_preset[] = {
     {"OUTPUT_RES", "1920x1080"},   // the 1080p of the preset's name
@@ -1793,7 +1781,6 @@ static const struct { const char *key, *value; } legion_preset[] = {
     {"SHADOW_RANGE", "250"},       // percent of the game's cascade reach: the last cascade ends at 400 m
     {"FXAA", "smaa_t2x"},
     {"AA_DEBUG", "0"},             // the SMAA debug split view is not part of the picture the preset asks for
-    {"WATER_REFLECTIONS", "natural"},
     {"SURFACE_REFLECTIONS", "soft"},
     {"GOD_RAYS", "light"},
 };

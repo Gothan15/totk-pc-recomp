@@ -217,8 +217,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
     [UI_MENU_AO_QUALITY] = "XeGTAO quality",
     [UI_MENU_AO_QUALITY_DESC] = "Higher presets sample more directions and take more GPU time.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame; each step down frees GPU time.",
-    [UI_MENU_AO_ADAPTIVE] = "Adaptive XeGTAO quality",
-    [UI_MENU_AO_ADAPTIVE_DESC] = "While frame times stay long, XeGTAO steps down from the quality above (never above it, never below low) and steps back up when there is headroom again, with a pause between steps so it does not oscillate. Off by default; the quality above is then used as set.\nPerformance: trades occlusion detail for frames only while the frame time needs it; off, it costs nothing.",
     [UI_MENU_AO_LOW] = "Low",
     [UI_MENU_AO_MEDIUM] = "Medium",
     [UI_MENU_AO_HIGH] = "High",
@@ -230,14 +228,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.\nPerformance: together with AO it measured about 5.3 ms of GPU time per frame on high; turning it off frees GPU time.",
-    [UI_MENU_WATER_REFLECTIONS] = "Water reflections",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "The world mirrored on the water, which the game's own water does not do. "
-                                       "Natural keeps the ripples in the reflection, Clear fewer of them. Only what "
-                                       "is on screen can be reflected, so reflections fade toward the picture's edges. "
-                                       "Applies at once.\nPerformance: the water pass measured about 0.49 ms of GPU time per frame.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Clear",
     [UI_MENU_SURFACE_REFLECTIONS] = "Surface reflections",
-    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The same on smooth surfaces: polished stone, ice, metal. Soft blurs the "
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The world mirrored on smooth surfaces: polished stone, ice, metal. Soft blurs the "
                                          "reflection more on rougher surfaces, Sharp mirrors on every smooth one. "
                                          "Applies at once.\nPerformance: costs GPU time depending on the scene; turning it off frees frames in polished interiors.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
@@ -250,9 +242,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG] = "Volumetric fog",
     [UI_MENU_VOL_FOG_DESC] = "Our own volumetric fog replacing the game's: the native distance fog, height fog and volume mask are turned off in the open-world palettes and a raymarched fog takes their place, pooling in low ground, drifting in banks, tinted by the scene's light and lit toward the sun or moon, covering the horizon where geometry stops. Caves keep their authored fog. Light is restrained, Strong banks thicker. With light shafts also on, the fog's sun glow eases off so the light is not doubled. Read at start, because the palettes load once.\nPerformance: a raymarch at half resolution; expect a few tenths of a millisecond of GPU in Light, more in Strong. Vanilla is free.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Light", [UI_MENU_VOL_FOG_STRONG] = "Strong",
-    [UI_MENU_VOL_CLOUDS] = "Volumetric clouds (light)",
-    [UI_MENU_VOL_CLOUDS_DESC] = "A light band of volumetric clouds in the same half-resolution march as the volumetric fog: a deck above the camera and a thinner sea below it, broken into drifting puffs with sky between them. It works with the fog vanilla (the game's fog untouched) or together with our fog. A bank in front of the sun cuts the light shafts, as a real cloud would. Applies at once.\nPerformance: off by default; in Light expect a few tenths of a millisecond of GPU at 1080p (the nubes row of fx times when the fog is vanilla; under 1 ms is the target). Off is free.",
-    [UI_MENU_VOL_CLOUDS_LIGHT] = "Light",
 
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
@@ -1111,11 +1100,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Контактные тени",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Мелкие тени от солнца, которых нет на картах теней: у ног, под камнями, в траве и "
                                      "складках. Считаются по экрану после освещения. Действует после перезапуска.",
-    [UI_MENU_WATER_REFLECTIONS] = "Отражения на воде",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "Мир отражается в воде, чего сама игра не делает. «Естественные» сохраняют рябь "
-                                       "в отражении, «Чистые» — меньше ряби. Отразиться может только то, что есть на "
-                                       "экране, поэтому к краям кадра отражения гаснут. Действует сразу.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Естественные", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Чистые",
     [UI_MENU_SURFACE_REFLECTIONS] = "Отражения на поверхностях",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "То же на гладких поверхностях: полированный камень, лёд, металл. «Мягкие» "
                                          "сильнее размывают отражение на шероховатых поверхностях, «Резкие» дают "
@@ -2373,11 +2357,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequenas sombras do sol que os mapas de sombra não pegam: nos pés, sob pedras, "
                                      "na grama e em dobras. Traçadas na tela depois da iluminação. Vale no próximo "
                                      "início.",
-    [UI_MENU_WATER_REFLECTIONS] = "Reflexos na água",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "O mundo espelhado na água, o que a água do próprio jogo não faz. Natural mantém "
-                                       "as ondulações no reflexo, Limpo menos delas. Só o que está na tela pode ser "
-                                       "refletido, então os reflexos somem perto das bordas da imagem. Vale na hora.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Limpo",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflexos em superfícies",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "O mesmo em superfícies lisas: pedra polida, gelo, metal. Suave desfoca mais "
                                          "o reflexo nas superfícies mais ásperas, Nítido espelha em toda superfície "
@@ -3233,10 +3212,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_DRAW_DISTANCE_EXTENDED] = "扩展 (1.50x)",
     [UI_MENU_CONTACT_SHADOWS] = "接触阴影",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "阴影贴图遗漏的细小太阳阴影：脚下、石头下、草丛和褶皱中。在光照之后于屏幕空间追踪。下次启动时生效。",
-    [UI_MENU_WATER_REFLECTIONS] = "水面反射",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "让世界倒映在水面上，游戏自身的水面没有这种倒影。“自然”保留倒影中的波纹，“清晰”波纹更少。"
-                                       "只有画面内的内容才能被反射，因此倒影在画面边缘会淡出。立即生效。",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "自然", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "清晰",
     [UI_MENU_SURFACE_REFLECTIONS] = "表面反射",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "同样作用于光滑表面：抛光石材、冰、金属。“柔和”在较粗糙的表面上让倒影更模糊，"
                                          "“锐利”让每个光滑表面都像镜子。立即生效。",
@@ -5563,8 +5538,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
     [UI_MENU_AO_QUALITY] = "Calidad de XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "Los ajustes más altos muestrean más direcciones y requieren más tiempo de GPU.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma; cada escalón que bajas libera GPU.",
-    [UI_MENU_AO_ADAPTIVE] = "Calidad adaptativa de XeGTAO",
-    [UI_MENU_AO_ADAPTIVE_DESC] = "Mientras el tiempo de fotograma se mantenga alto, XeGTAO baja escalones desde la calidad de arriba (nunca por encima de ella ni por debajo de baja) y vuelve a subir cuando sobra margen, con una pausa entre escalones para no oscilar. Apagada por defecto; entonces se usa la calidad de arriba tal cual.\nRendimiento: cambia detalle de oclusión por fotogramas solo mientras el tiempo de fotograma lo pide; apagada no cuesta nada.",
     [UI_MENU_AO_LOW] = "Baja",
     [UI_MENU_AO_MEDIUM] = "Media",
     [UI_MENU_AO_HIGH] = "Alta",
@@ -5590,12 +5563,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "alcance de briznas por el 36 % del área del mapa al 400 %. Más allá pagas área "
                                  "por detalle del mapa y el anillo lejano, no por briznas. Se aplica en el "
                                  "próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); 240 % es el punto dulce, 400 % cuesta CPU, GPU y memoria sin más briznas.",
-    [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
-                                       "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
-                                       "lo que está en pantalla, así que los reflejos se desvanecen hacia los bordes de la "
-                                       "imagen. Se aplica al momento.\nRendimiento: el pase de agua midió unos 0,49 ms de GPU por fotograma.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Claro",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflejos en superficies",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "Lo mismo en superficies lisas: piedra pulida, hielo, metal. Suave difumina "
                                          "más el reflejo en las superficies más rugosas, Nítido refleja en todas las lisas. "
@@ -5608,9 +5575,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG] = "Niebla volumétrica",
     [UI_MENU_VOL_FOG_DESC] = "Niebla volumétrica propia en lugar de la del juego: la niebla de distancia, la de altura y la máscara de volumen nativas se apagan en las paletas del mundo abierto y una niebla por raymarching ocupa su sitio, acumulándose en las zonas bajas, a la deriva en bancos, teñida por la luz de la escena e iluminada hacia el sol o la luna, y cubriendo el horizonte donde la geometría se acaba. Las cuevas conservan su niebla de autor. Ligera es contenida, Fuerte forma bancos más espesos. Con los haces de luz también encendidos, el resplandor solar de la niebla se suaviza para no duplicar la luz. Se lee al arrancar, porque las paletas se cargan una vez.\nRendimiento: un raymarch a media resolución; unos pocos décimas de milisegundo de GPU en Ligera, más en Fuerte. Vanilla no cuesta nada.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
-    [UI_MENU_VOL_CLOUDS] = "Nubes volumétricas (ligeras)",
-    [UI_MENU_VOL_CLOUDS_DESC] = "Una banda ligera de nubes volumétricas en el mismo raymarch a media resolución que la niebla volumétrica: una capa sobre la cámara y un mar más fino bajo ella, rotas en cúmulos a la deriva con cielo entre ellos. Funciona con la niebla vanilla (la del juego intacta) o junto a nuestra niebla. Un banco delante del sol corta los haces de luz, como una nube de verdad. Se aplica al momento.\nRendimiento: apagado por defecto; en Ligera espera unas décimas de milisegundo de GPU a 1080p (la fila nubes de fx times con la niebla vanilla; el objetivo es menos de 1 ms). Apagado no cuesta nada.",
-    [UI_MENU_VOL_CLOUDS_LIGHT] = "Ligeras",
 
     [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
     [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Donde las paletas propias de una región no están en el pack servido, se asigna una tabla de autor de reserva para que la noche de ese clima también oscurezca (el log nombra cada uno). Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",

@@ -449,9 +449,6 @@
 # mode, which takes effect after a restart.
 # ao_mode = ssao
 # ao_quality = high
-# Adaptive XeGTAO quality (0 = off, the default): while frame times stay long the preset steps down from
-# ao_quality (never above it, never below low) and steps back up with headroom, pausing between steps.
-# ao_adaptive = 0
 # ao_strength = 100
 # ao_radius = 100
 # A steady depth buffer for ReShade (Windows, a ReShade with full add-on support): 1 makes the game hand ReShade its
@@ -460,23 +457,16 @@
 # Add-ons tab, and keep ReShade's depth settings at their defaults (reversed, not upside down, far plane 1000): the
 # depth reads in metres up to 1 km. 0 (the default) leaves ReShade to find a depth buffer itself. Read at start.
 # reshade_depth = 0
-# Screen-space reflections, drawn into the lit scene right after the game's lighting. water_reflections mirrors the
-# world on the water, which the game's own water does not do: off, natural (the water's ripples stay in the
-# reflection) or clear (fewer of them). surface_reflections does the same on smooth surfaces such as polished stone,
-# ice and metal: off, soft (blurrier on rougher surfaces) or sharp. Only what is on screen can be reflected, so
-# reflections fade toward the picture's edges. Changes while the game runs take effect at once.
-# water_reflections = off
+# Screen-space reflections, drawn into the lit scene right after the game's lighting. surface_reflections mirrors
+# the world on smooth surfaces such as polished stone, ice and metal: off, soft (blurrier on rougher surfaces) or
+# sharp. Only what is on screen can be reflected, so reflections fade toward the picture's edges. Changes while
+# the game runs take effect at once.
 # surface_reflections = off
 # Screen-space light shafts (god rays) from the sun or the moon, drawn at the same point as the reflections: off,
 # light or strong. A radial gather toward the light's screen position over the bright sky, cut by silhouettes and
 # by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
 # fog is untouched. Changes while the game runs take effect at once.
 # god_rays = off
-# Light volumetric clouds in the same half-resolution march as the volumetric fog: a deck above the camera
-# and a thinner sea below it, drifting puffs with sky between them. Works with vol_fog vanilla (the game's
-# fog untouched) or together with our fog; a bank in front of the sun cuts the god rays. Off by default.
-# Changes while the game runs take effect at once.
-# vol_clouds = off
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated

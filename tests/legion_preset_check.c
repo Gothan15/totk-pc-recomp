@@ -79,12 +79,12 @@ static char *read_file(const char *path) {
 }
 static int eq(const char *a, const char *b) { return a && !strcmp(a, b); }
 
-// The preset's fourteen values, as cfg.c's table spells them.
+// The preset's thirteen values, as cfg.c's table spells them.
 static const struct { const char *key, *value; } PRESET[] = {
     {"TOTK_OUTPUT_RES", "1920x1080"}, {"TOTK_FPS_LIMIT", "120"}, {"TOTK_FRAME_GEN", "fsr3"},
     {"TOTK_AO_MODE", "xegtao"}, {"TOTK_AO_QUALITY", "medium"}, {"TOTK_VOL_FOG", "light"},
     {"TOTK_SHADOW_RES", "1024"}, {"TOTK_SHADOW_SCALE", "2"}, {"TOTK_SHADOW_RANGE", "250"},
-    {"TOTK_FXAA", "smaa_t2x"}, {"TOTK_AA_DEBUG", "0"}, {"TOTK_WATER_REFLECTIONS", "natural"},
+    {"TOTK_FXAA", "smaa_t2x"}, {"TOTK_AA_DEBUG", "0"},
     {"TOTK_SURFACE_REFLECTIONS", "soft"}, {"TOTK_GOD_RAYS", "light"},
 };
 enum { N_PRESET = sizeof PRESET / sizeof *PRESET };
@@ -141,7 +141,7 @@ int main(void) {
           "restore returns the set keys to their exact prior values, quotes and case read as cfg_load reads them");
     check(!cfg_get("TOTK_FRAME_GEN") && !cfg_get("TOTK_AO_MODE") && !cfg_get("TOTK_VOL_FOG") &&
               !cfg_get("TOTK_SHADOW_RES") && !cfg_get("TOTK_SHADOW_SCALE") && !cfg_get("TOTK_SHADOW_RANGE") &&
-              !cfg_get("TOTK_AA_DEBUG") && !cfg_get("TOTK_WATER_REFLECTIONS") &&
+              !cfg_get("TOTK_AA_DEBUG") &&
               !cfg_get("TOTK_SURFACE_REFLECTIONS"),
           "restore returns the keys the copy never set to unset");
     check(eq(cfg_get("TOTK_VOLUME"), "40"), "restore keeps unrelated settings changed since the preset");

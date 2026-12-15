@@ -2667,12 +2667,6 @@ static void wb_part_copy(WbPart *q, int fast) {
     free(buf);
 }
 
-typedef struct { WbPart *p; int np, stride, first, fast; } WbJob;
-static void wb_worker(void *arg) {
-    WbJob *j = arg;
-    for (int i = j->first; i < j->np; i += j->stride) wb_part_copy(&j->p[i], j->fast);
-}
-
 static void write_back_n(Tex **v, int n) {
     static int fast = -1;   // Both callers hold the texture lock.
     if (fast < 0) fast = cfg_bool("TOTK_WB_FAST");
@@ -2723,33 +2717,8 @@ static void write_back_n(Tex **v, int n) {
             if (d > wb_block_max_ns) wb_block_max_ns = d;
         }
     }
-    // Fase 3 (TOTK_WB_ASYNC=1, apagado por defecto): las copias CPU de las partes se reparten entre
-    // hilos y se espera a todos antes de volver, porque quien llama lee la memoria guest al salir
-    // (fence write-back). Solo si ninguna parte comparte almacenamiento con otra: con solapes el
-    // orden manda (la mas nueva gana) y se copia en serie como antes.
-    static int wb_async = -1;
-    if (wb_async < 0) wb_async = cfg_bool("TOTK_WB_ASYNC");
-    int disjoint = wb_async && np >= 2 && !nrec;   // check mode counts in wb_part_copy: serial
-    for (int i = 0; disjoint && i < np; i++)
-        for (int j = i + 1; j < np; j++) {
-            uint64_t a0 = p[i].e->pub.addr, a1 = a0 + p[i].e->t.L.size;
-            uint64_t b0 = p[j].e->pub.addr, b1 = b0 + p[j].e->t.L.size;
-            if (p[i].e != p[j].e && a0 < b1 && b0 < a1) disjoint = 0;
-        }
-    if (disjoint) {
-        int nw = np < 4 ? np : 4;
-        WbJob jobs[4];
-        PlatThread *th[3] = {0};
-        for (int w = 0; w < nw; w++) jobs[w] = (WbJob){p, np, nw, w, fast};
-        for (int w = 1; w < nw; w++) th[w - 1] = plat_thread_new(wb_worker, &jobs[w], "wb copy");
-        wb_worker(&jobs[0]);
-        for (int w = 1; w < nw; w++) {
-            if (th[w - 1]) plat_thread_join(th[w - 1]);
-            else wb_worker(&jobs[w]);   // sin hilo: esa parte se hace aqui, nunca se pierde
-        }
-    } else {
-        for (int i = 0; i < np; i++) wb_part_copy(&p[i], fast);
-    }
+    // Las copias van en serie, en orden: donde dos partes comparten almacenamiento la mas nueva gana.
+    for (int i = 0; i < np; i++) wb_part_copy(&p[i], fast);
     free(p);
     for (int i = 0; i < n; i++) {
         v[i]->gpu_dirty = 0;

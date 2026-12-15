@@ -32,7 +32,7 @@
 #define LOG_EVERY_NS 10000000000ull    // a summary line about every ten seconds of play
 #define HARVEST_MAX 64                 // pairs read back per begin, at most
 
-static const char *const fx_names[VK_FX_N] = {"contacto", "ao", "sombras lejanas", "ssr", "godrays", "niebla", "nubes",
+static const char *const fx_names[VK_FX_N] = {"contacto", "ao", "sombras lejanas", "ssr", "godrays", "niebla",
                                               "smaa", "aa", "nitidez profundidad", "color real", "color generado"};
 
 enum { ST_UNKNOWN, ST_OFF, ST_ON, ST_UNAVAILABLE };
@@ -108,7 +108,7 @@ static int fx_init_locked(VkCtx *c) {
     fx_ms_per_tick = (double)period / 1e6;
     fx_mask = bits >= 64 ? ~0ull : (1ull << bits) - 1;
     __atomic_store_n(&fx_state, ST_ON, __ATOMIC_RELEASE);
-    rt_log("fx times: GPU timestamps on for contacto, ao, sombras lejanas, ssr, godrays, niebla, nubes, smaa, aa, nitidez "
+    rt_log("fx times: GPU timestamps on for contacto, ao, sombras lejanas, ssr, godrays, niebla, smaa, aa, nitidez "
            "profundidad and the present "
            "colour pass (TOTK_FX_TIMES=1); a summary every ~10 s");
     return 1;
@@ -158,14 +158,14 @@ static void fx_summary_locked(char *line, size_t size) {
 static void fx_context_log(void) {
     rt_log("fx context: color_preset=%s brightness=%.0f contrast=%.0f saturation=%.0f gamma=%.2f "
            "auto_exposure=%s speed=%.0f comp=%+.0f god_rays=%s vol_fog=%s ao=%s/%s strength=%.0f radius=%.0f "
-           "aa=%s shadow_far=%s water=%s dark_nights=%s weather=unknown (no host source; label the route)",
+           "aa=%s shadow_far=%s dark_nights=%s weather=unknown (no host source; label the route)",
            cfg_value("TOTK_COLOR_PRESET"), cfg_double("TOTK_COLOR_BRIGHTNESS"), cfg_double("TOTK_COLOR_CONTRAST"),
            cfg_double("TOTK_COLOR_SATURATION"), cfg_double("TOTK_COLOR_GAMMA"),
            cfg_bool("TOTK_COLOR_AUTO_EXPOSURE") ? "on" : "off", cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED"),
            cfg_double("TOTK_COLOR_AUTO_EXPOSURE_COMP"), cfg_value("TOTK_GOD_RAYS"), cfg_value("TOTK_VOL_FOG"),
            cfg_value("TOTK_AO_MODE"), cfg_value("TOTK_AO_QUALITY"), cfg_double("TOTK_AO_STRENGTH"),
            cfg_double("TOTK_AO_RADIUS"), cfg_value("TOTK_FXAA"), cfg_value("TOTK_SHADOW_FAR"),
-           cfg_value("TOTK_WATER_REFLECTIONS"), cfg_value("TOTK_DARK_NIGHTS"));
+           cfg_value("TOTK_DARK_NIGHTS"));
 }
 
 VkFxTime vk_fx_times_begin(VkCommandBuffer cb, int effect) {

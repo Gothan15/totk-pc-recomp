@@ -23,11 +23,6 @@
 // writes when the settings change ("XeGTAO denoise active") names the chain, the stages and the radius that
 // actually ran, so a report can tell a denoise that never ran from one that ran at the wrong scale.
 // TOTK_XEGTAO_ATROUS=0 turns the a-trous stages off for a comparison (the tile denoise stays).
-// TOTK_AO_ADAPTIVE=1 (the menu toggle under the quality row, off by default) lets the XeGTAO preset follow
-// the frame time (vk_ao_snapshot): the smoothed frame interval stepping it down from the chosen quality
-// while frames stay long and back up with headroom, never above the chosen quality or below low, with a
-// wide band between the two thresholds and a dwell between steps so it cannot oscillate. Off, the chosen
-// quality is used exactly as set and nothing is measured.
 //
 // The AO composite is natural rather than a plain multiply (contact_shadow.comp): one distance fade (full to
 // 45 m, a 20% floor at 160 m held to 240 m, out by the 360 m domain end) so the fog already in the scene
@@ -118,10 +113,6 @@ static struct {
     int atrous;                        // TOTK_XEGTAO_ATROUS: the a-trous denoise stages after the main pass
     int ao_logged;                     // the AO buffer could not be made: logged once, the XeGTAO dispatch is skipped
     int ao_hour_bucket;                // the main-light elevation (tenths) the last "AO natural" log line named
-    int adapt_quality;                 // TOTK_AO_ADAPTIVE: the stepped XeGTAO quality, -1 = follow the setting
-    unsigned adapt_version;            // cfg_version the adaptive state was reset at
-    float adapt_ema_ms;                // smoothed frame interval the steps read, 0 = no sample yet
-    uint64_t adapt_last_ns, adapt_dwell_ns;   // last snapshot, and the earliest next step (hysteresis)
     struct {                           // the XeGTAO occlusion buffers the a-trous stages ping-pong (contact_shadow.comp):
         uint32_t w, h, fresh;          // scene size covered (only grows), layout barrier still due
         VkImage img[2];
@@ -322,8 +313,8 @@ int vk_contact_enabled(void) {
 int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
-        wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_WATER_REFLECTIONS"), "off") ||
-                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
+        wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") ||
+                 strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
                  strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla") ||
                  strcmp(cfg_value("TOTK_SHADOW_FAR"), "off");
         read = vk_ctx() != NULL;
@@ -341,13 +332,9 @@ static void request_pipeline(unsigned variant);
 
 VkAoSettings vk_ao_snapshot(void) {
     unsigned version = cfg_version();
-    // Adaptive quality reads the frame interval, so its snapshot is taken every frame; every other
-    // configuration keeps the cached one until a setting or a pipeline changes.
-    int adaptive = cfg_bool("TOTK_AO_ADAPTIVE");
-    if (!adaptive) C.adapt_quality = -1, C.adapt_ema_ms = 0.0f, C.adapt_last_ns = 0;
+    // The cached snapshot stands until a setting or a pipeline changes.
     if (C.settings_valid && C.settings_version == version &&
-        C.settings_gen == __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE) &&
-        !(adaptive && C.settings.mode == AO_XEGTAO))
+        C.settings_gen == __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE))
         return C.settings;
     vk_contact_enabled();
     VkAoSettings ao = {.mode = ao_mode(), .quality = 2, .strength = ao_strength(), .radius = ao_radius()};
@@ -359,45 +346,6 @@ VkAoSettings vk_ao_snapshot(void) {
                 break;
             }
         }
-    }
-    if (adaptive && ao.mode == AO_XEGTAO) {
-        // The chosen quality is the ceiling. A settings change (the toggle, the quality row, the mode)
-        // restarts from it; then the smoothed interval between snapshots -- one a drawn frame -- steps
-        // the preset down past 19 ms and back up only under 12.5 ms, at most one step per dwell, so a
-        // scene sitting on a threshold holds its quality instead of flickering between two.
-        uint64_t now = kern_now_ns();
-        if (C.adapt_version != version || C.adapt_quality < 0 || !C.adapt_last_ns) {
-            C.adapt_version = version, C.adapt_quality = (int)ao.quality;
-            C.adapt_ema_ms = 0.0f, C.adapt_last_ns = now, C.adapt_dwell_ns = now + 1000000000ull;
-        } else if (C.adapt_last_ns && now > C.adapt_last_ns) {
-            float dt_ms = (float)(now - C.adapt_last_ns) / 1e6f;
-            C.adapt_last_ns = now;
-            if (dt_ms > 250.0f)
-                C.adapt_ema_ms = 0.0f;   // a load or a menu: not a frame time, and no step on the way back
-            else
-                C.adapt_ema_ms = C.adapt_ema_ms > 0.0f ? C.adapt_ema_ms * 0.95f + dt_ms * 0.05f : dt_ms;
-            if (C.adapt_ema_ms > 0.0f && now >= C.adapt_dwell_ns) {
-                int step = C.adapt_ema_ms > 19.0f && C.adapt_quality > 0 ? -1
-                           : C.adapt_ema_ms < 12.5f && C.adapt_quality < (int)ao.quality ? 1
-                                                                                          : 0;
-                if (step) {
-                    C.adapt_quality += step;
-                    C.adapt_dwell_ns = now + 1500000000ull;
-                    rt_log("vk: AO adaptive: XeGTAO quality %s (smoothed frame %.1f ms)",
-                           ao_qualities[C.adapt_quality], C.adapt_ema_ms);
-                }
-            }
-        }
-        if (C.adapt_quality > (int)ao.quality) C.adapt_quality = (int)ao.quality;
-        uint32_t ceiling = ao.quality;
-        ao.quality = (uint32_t)C.adapt_quality;
-        // Every preset at or under the ceiling builds ahead of need, so a step never waits on a
-        // pipeline (the fallback below would drop the frame to game SSAO while it built).
-        for (uint32_t q = 0; q <= ceiling; q++) request_pipeline(1 + q);
-        if (!(__atomic_load_n(&C.pipeline_ready, __ATOMIC_ACQUIRE) & (1u << (1 + ao.quality))) &&
-            C.settings_valid && C.settings.mode == AO_XEGTAO &&
-            (__atomic_load_n(&C.pipeline_ready, __ATOMIC_ACQUIRE) & (1u << (1 + C.settings.quality))))
-            ao.quality = C.settings.quality;   // hold the running preset until the stepped one is ready
     }
     unsigned variant = ao.mode == AO_XEGTAO ? 1 + ao.quality : ao.mode == AO_SSDO ? 5 : 0, bit = 1u << variant;
     unsigned gen = __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE);

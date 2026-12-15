@@ -1,4 +1,4 @@
-"""Fase 4 visual guards (items 14, 19, 22, 23, 28): source-level checks, no game files.
+"""Fase 4 visual guards (items 14, 19, 22, 23): source-level checks, no game files.
 
     python tests/fase4_visual_check.py
 
@@ -13,8 +13,6 @@ Reads the shader and host sources and checks the invariants each item rests on:
     400 % map area, and the menu offers it;
 23  dark nights assign a fallback authored table to climates whose own palettes
     the served pack does not carry, checked member by member, and log each one;
-28  light clouds ride the fog march (off by default, live), with the slab noise
-    gated to the slabs and a step budget that keeps the band under the 1 ms target.
 """
 
 import math
@@ -90,19 +88,6 @@ check("23 fallback logged per climate", "fallback time table %s assigned" in dar
 check("23 own table wins", "if (allowed[k]) choice[k] = climate_tables[k].table;" in dark)
 climates = len(re.findall(r'\{"\w+Climate\w*", "MainField_', dark))
 check("23 climate table present", climates >= 10, f"{climates} MainField climates")
-
-# ---- 28: light clouds in the fog march
-fog = read("runtime/shaders/vol_fog.comp")
-check("28 cloud slabs", "cam_y + 240.0" in fog and "cam_y - 340.0" in fog)
-check("28 slab noise gated", "if (slab > 0.02)" in fog)
-check("28 clouds-only step budget", "fog_on > 0.5 ? (clouds > 0.5 ? 32 : 28) : 20" in fog)
-check("28 factor capped", "factor = min(factor, 0.85)" in fog)
-cfg = read("runtime/cfg.c")
-check("28 cfg row off by default, live", '{"VOL_CLOUDS", "off", "off|light", LIVE}' in cfg)
-check("28 cfg known + section", '"VOL_CLOUDS",' in cfg and '{"VOL_CLOUDS", "display"}' in cfg)
-vkfog = read("runtime/vk_fog.c")
-check("28 host reads setting live", 'cfg_value("TOTK_VOL_CLOUDS")' in vkfog and "fpc[27]" in vkfog)
-check("28 nubes fx row", "VK_FX_CLOUDS" in vkfog and '"nubes"' in read("runtime/vk_fx_times.c"))
 
 print("FAILURES:", fails if fails else "none")
 sys.exit(1 if fails else 0)

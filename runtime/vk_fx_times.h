@@ -17,8 +17,7 @@ enum {
     VK_FX_SHADOW_FAR,   // the own far shadow map and its composite (vk_shadow_far.c)
     VK_FX_SSR,
     VK_FX_GODRAYS,
-    VK_FX_FOG,   // the volumetric fog raymarch and its blend (vk_fog.c; with clouds too, the shared march)
-    VK_FX_CLOUDS,   // the light cloud band alone, fog vanilla (vk_fog.c)
+    VK_FX_FOG,   // the volumetric fog raymarch and its blend (vk_fog.c)
     VK_FX_SMAA,
     VK_FX_AA,   // the SMAA T2x resolve and the AA debug split, after the SMAA passes
     VK_FX_SHARPEN_DEPTH,   // the linear-depth copy the depth-aware sharpening reads (vk_color.c)

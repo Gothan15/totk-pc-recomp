@@ -200,8 +200,8 @@ void vk_contact_prepare(void);   // at device creation: the passes' layouts; the
 int vk_ao_needs_restart(void);   // always 0: the AO mode applies live (the scene images carry storage usage)
 void vk_contact_release(void);   // before the device goes away
 void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
-// vk_ssr.c: screen-space reflections on water and smooth surfaces (TOTK_WATER_REFLECTIONS, TOTK_SURFACE_REFLECTIONS).
-// vk_ssr_frame reads the settings at each present; vk_ssr_wanted: one is on and the pass can run on this device.
+// vk_ssr.c: screen-space reflections on smooth surfaces (TOTK_SURFACE_REFLECTIONS).
+// vk_ssr_frame reads the setting at each present; vk_ssr_wanted: it is on and the pass can run on this device.
 void vk_ssr_frame(void);
 int vk_ssr_wanted(void);
 void vk_ssr_release(void);       // before the device goes away
@@ -210,8 +210,7 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
-// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG) and the light cloud band in the same
-// march (TOTK_VOL_CLOUDS), recorded from vk_contact_exec before
+// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG), recorded from vk_contact_exec before
 // the shafts. vk_fog_frame reads the setting at each present; vk_fog_wanted: it is on and the passes can run.
 void vk_fog_frame(void);
 int vk_fog_wanted(void);
