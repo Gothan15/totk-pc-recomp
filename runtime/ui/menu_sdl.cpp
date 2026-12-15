@@ -47,6 +47,8 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
         if (!e->key.repeat && (e->key.scancode == SDL_SCANCODE_F1 ||
                                (e->key.scancode == SDL_SCANCODE_ESCAPE && !menu_is_open()))) {
             menu_toggle();
+            if (SDL_Window *win = gfx_window_sdl())
+                menu_is_open() ? SDL_StartTextInput(win) : SDL_StopTextInput(win);
             return;
         }
         if (e->key.scancode == SDL_SCANCODE_F10) {
@@ -57,6 +59,15 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
     case SDL_EVENT_KEY_UP:
         if (!menu_is_open()) return;
         if (ImGuiKey k = key_of(e->key.scancode)) menu_event_key(k, e->type == SDL_EVENT_KEY_DOWN);
+        return;
+    case SDL_EVENT_TEXT_INPUT:
+        if (menu_is_open())
+            for (const unsigned char *t = (const unsigned char *)e->text.text; *t;) {
+                unsigned int cp = *t++;
+                if (cp >= 0xC0) { int n = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : 1; cp &= 0x7F >> (n + 1);
+                    while (n-- && (*t & 0xC0) == 0x80) cp = (cp << 6) | (*t++ & 0x3F); }
+                if (cp >= 32) menu_event_char(cp);
+            }
         return;
     case SDL_EVENT_MOUSE_MOTION:
         if (menu_is_open()) menu_event_mouse_pos(e->motion.x * d, e->motion.y * d);
