@@ -1390,15 +1390,16 @@ static const char *debug_all_forced(const char *name) {
         {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
         {PREFIX "FX_TIMES", "1"}, {PREFIX "SHADOW_CENSUS", "1"}, {PREFIX "FG_TIMES", "1"},
         {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
+        {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL}, {PREFIX "SHADOW_FAR_DEBUG", NULL},
     };
     if (getenv(name)) return NULL;   // the environment wins, key by key
     const char *master = raw_get(PREFIX "DEBUG_ALL");
     if (!master || !*master || !strcasecmp(master, "auto")) return NULL;   // individual rows decide
     int on = !strcmp(master, "1") || !strcasecmp(master, "on");
-    int off = !strcmp(master, "0") || !strcasecmp(master, "off");
+    int off = !strcasecmp(master, "off");   // legacy 0 means auto, never force-off
     if (!on && !off) return NULL;
     for (size_t i = 0; i < sizeof forced / sizeof *forced; i++)
-        if (!strcasecmp(forced[i].key, name)) return on ? forced[i].value : (!strcasecmp(name, PREFIX "TRACE") ? "" : "0");
+        if (!strcasecmp(forced[i].key, name)) return on ? forced[i].value : (!strcasecmp(name, PREFIX "TRACE") ? "" : "0");   // NULL value: only forced off
     return NULL;
 }
 
