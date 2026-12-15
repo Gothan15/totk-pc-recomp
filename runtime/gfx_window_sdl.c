@@ -70,11 +70,12 @@ void gfx_window_sdl_run(void (*fn)(void *arg), void *arg) { run_on_window(fn, ar
 
 // ---- settings: size and fullscreen
 static char g_applied_size[32];
-static int g_applied_fs;
+static int g_applied_mode;
+static int g_mode = GFX_WINDOW_WINDOWED;   // the mode the window is in (window thread)
 
 static void note_applied(void) {
     snprintf(g_applied_size, sizeof g_applied_size, "%s", cfg_value("TOTK_WINDOW_SIZE"));
-    g_applied_fs = gfx_cfg_fullscreen();
+    g_applied_mode = gfx_cfg_window_mode();
 }
 
 static int is_fullscreen(void) { return (SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN) != 0; }
@@ -92,27 +93,46 @@ static void set_pixel_size(int w, int h) {
     SDL_SetWindowSize(g_win, (int)(w / scale + 0.5f), (int)(h / scale + 0.5f));
 }
 
-static void set_fullscreen(int on) {
+// Borderless is fullscreen at the desktop's mode; exclusive asks SDL for the display's own mode as the fullscreen
+// mode, which on Windows takes the display over. The swapchain follows the pixel size either way.
+static void set_mode(int mode) {
+    if (mode == g_mode) return;
     input_cursor_suspend(1);
-    SDL_SetWindowFullscreen(g_win, on);   // the desktop's mode: borderless over the display
+    if (mode == GFX_WINDOW_EXCLUSIVE) {
+        const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(g_win));
+        if (m) SDL_SetWindowFullscreenMode(g_win, m);
+    } else {
+        SDL_SetWindowFullscreenMode(g_win, NULL);   // the desktop's mode: borderless
+    }
+    SDL_SetWindowFullscreen(g_win, mode != GFX_WINDOW_WINDOWED);
     SDL_SyncWindow(g_win);
     input_cursor_suspend(0);
+    g_mode = mode;
+    gfx_window_mark_dirty();
+    rt_log("gfx: window mode %s", mode == GFX_WINDOW_EXCLUSIVE ? "exclusive"
+                                  : mode == GFX_WINDOW_BORDERLESS ? "borderless" : "windowed");
+}
+
+static void toggle_fullscreen(void) {
+    if (g_mode != GFX_WINDOW_WINDOWED) { set_mode(GFX_WINDOW_WINDOWED); return; }
+    int want = gfx_cfg_window_mode();
+    set_mode(want == GFX_WINDOW_WINDOWED ? GFX_WINDOW_BORDERLESS : want);
 }
 
 // Window thread: the window takes the size and fullscreen state of the settings when they changed. A window resized by
 // hand keeps its size when another setting changes.
 static void apply_settings(void) {
-    int size_changed = strcmp(cfg_value("TOTK_WINDOW_SIZE"), g_applied_size) != 0, fs = gfx_cfg_fullscreen();
-    int fs_changed = fs != g_applied_fs;
+    int size_changed = strcmp(cfg_value("TOTK_WINDOW_SIZE"), g_applied_size) != 0, mode = gfx_cfg_window_mode();
+    int mode_changed = mode != g_applied_mode;
     note_applied();
     if (size_changed) {
         int w, h;
         gfx_cfg_window_size(&w, &h);
         if (is_fullscreen()) SDL_SetWindowFullscreen(g_win, false);
         set_pixel_size(w, h);
-        if (is_fullscreen() || (fs && !fs_changed)) SDL_SetWindowFullscreen(g_win, true);
+        if (g_mode != GFX_WINDOW_WINDOWED) SDL_SetWindowFullscreen(g_win, true);
     }
-    if (fs_changed && fs != is_fullscreen()) set_fullscreen(fs);
+    if (mode_changed && mode != g_mode) set_mode(mode);
 }
 
 void gfx_window_apply_settings(void) {
@@ -166,11 +186,14 @@ static void handle(const SDL_Event *e) {
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN:
         if (e->key.scancode == SDL_SCANCODE_F11 && !e->key.repeat) {
-            set_fullscreen(!is_fullscreen());
-            cfg_set("TOTK_FULLSCREEN", is_fullscreen() ? "1" : "0");   // the menu shows it; the next start keeps it
+            toggle_fullscreen();
+            cfg_set("TOTK_WINDOW_MODE", g_mode == GFX_WINDOW_EXCLUSIVE ? "exclusive"
+                                        : g_mode == GFX_WINDOW_BORDERLESS ? "borderless" : "window");
+            cfg_set("TOTK_FULLSCREEN", g_mode != GFX_WINDOW_WINDOWED ? "1" : "0");
             cfg_save();
             note_applied();
         }
+        if (e->key.scancode == SDL_SCANCODE_F12 && !e->key.repeat) gfx_screenshot_request();
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_RESIZED:
@@ -268,7 +291,7 @@ static void open_window(void *arg) {
     note_applied();
     refresh_rate_update();
     if (cfg_get("TOTK_BACKGROUND_WINDOW")) rt_log("gfx: TOTK_BACKGROUND_WINDOW has no effect with SDL windows");
-    if (gfx_cfg_fullscreen()) SDL_SetWindowFullscreen(g_win, true);
+    if (gfx_cfg_window_mode() != GFX_WINDOW_WINDOWED) set_mode(gfx_cfg_window_mode());
     SDL_SyncWindow(g_win);
     input_sdl_window(g_win);
     open_ok = 1;
@@ -302,6 +325,8 @@ void wsys_client_size(int *w, int *h) {
 }
 
 int wsys_minimized(void) { return g_win && (SDL_GetWindowFlags(g_win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)); }
+
+void *wsys_monitor_handle(void) { return NULL; }   // exclusive is SDL's display mode here, no HMONITOR
 
 static void resize_window(void *arg) {
     const int *wh = arg;

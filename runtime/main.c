@@ -797,6 +797,7 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "--probe-crash-host")) return probe_crash(2);
     if (!strcmp(mode, "--probe-crash-race")) return probe_crash(3);
     if (!strcmp(mode, "--probe-cfg")) return probe_cfg();
+    if (!strcmp(mode, "--probe-dark-nights")) return probe_dark_nights();
 #ifdef _WIN32
     if (!strcmp(mode, "--probe-dpi")) return probe_dpi();   // the Win32 DPI awareness of totk.manifest
 #endif

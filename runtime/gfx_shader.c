@@ -26,7 +26,9 @@
 // Stored inputs: every translation also writes <cache>/in/<input id>.in (magic "TKSI"; stage, the full answers, the
 // control section, the code up to its length, c1), so a pipeline key record (vk_pipeline.c), which names its shaders by
 // input id, can be translated again under a new translator without guest memory (gfx_shader_load_input,
-// gfx_shader_prewarm).
+// gfx_shader_prewarm). Only the shaders pipeline-keys.bin names are retranslated before the guest runs; the recorded
+// and prepared variants follow on a background thread, and every other stored input waits until play asks for it, so
+// a translator change no longer retranslates the whole accumulated cache at boot.
 //
 // Reflection: every shader that enters the cache has its .res.json parsed into GfxShaderRes arrays and its SPIR-V
 // scanned for interface Locations and the workgroup size (gfx.h accessors at the end of the file).
@@ -333,6 +335,14 @@ void gfx_shader_set_host(int float64, uint32_t sbuf_align, const uint32_t subgro
     rt_log("gfx_shader: host options %s: own shader cache keys", (char *)buf + 37);
 }
 
+// The translator identity's first 8 bytes as hex, for records that must not outlive a translator change
+// (vk_pipeline.c's preparation skip list: a variant the driver died on under one translator is a different
+// SPIR-V module under the next, so its skip must not carry over).
+void gfx_shader_xlate_id(char out[17]) {
+    paths();
+    for (int i = 0; i < 8; i++) snprintf(out + 2 * i, 3, "%02x", xlate_id[i]);
+}
+
 // ---- the translator children
 
 static void child_stop(Svc *v) {
@@ -593,7 +603,10 @@ static GfxShader *disk_load_from(const uint8_t key[32], const uint8_t *iid, int 
     s->reflection = (char *)res;
     s->reflection_size = res_size;
     reflect(s);
-    if (s->stage == GFX_STAGE_FS) vk_hdr_shader_swap(&s->spirv, &s->words);   // the in-memory copy; the cache keeps its own
+    if (s->stage == GFX_STAGE_FS) {
+        vk_ao_patch_shader(&s->spirv, &s->words);
+        vk_hdr_shader_swap(&s->spirv, &s->words);
+    }   // the in-memory copy; the cache keeps its own
     return s;
 }
 
@@ -1616,80 +1629,96 @@ void gfx_shader_release_private(const GfxShader *s) {
 }
 
 // ---- boot prewarm (gfx_shader_prewarm)
+// Before the guest runs, only the shaders pipeline-keys.bin names are loaded, translating the ones the current
+// translator has not cached from their stored inputs: those are the pipelines the prewarm builds next. Every other
+// stored input used to be checked and retranslated here too, so the first boot under a new translator retranslated
+// the whole accumulated cache -- the prepared seed, variants of mods and game versions no longer installed, inputs
+// nothing has asked for in sessions -- before play. Now the recorded and prepared variants (gfx_shader_warm_list)
+// follow on one below-normal thread after the prewarm, and the rest is translated lazily when play meets it, as a
+// shader the cache has never held is. TOTK_PREWARM_IDLE=0 turns the background part off.
 
 typedef struct {
     const uint8_t (*named)[32];                            // loaded into memory, results in out
     size_t n_named;
     const GfxShader **out;
-    uint8_t (*other)[32];                                  // other stored inputs: translated when not cached, not loaded
-    size_t n_other;
     volatile int64_t next, done;
-    volatile int32_t missing, other_cached;
+    volatile int32_t missing;
 } Warm;
 
 static void warm_worker(void *arg) {
     Warm *w = arg;
     for (;;) {
         size_t i = (size_t)plat_inc64(&w->next) - 1;
-        if (i >= w->n_named + w->n_other) return;
-        if (i < w->n_named) {
-            if (!(w->out[i] = gfx_shader_load_input(w->named[i], 1))) plat_inc32(&w->missing);
-        } else {
-            const uint8_t *iid = w->other[i - w->n_named];
-            uint8_t key[32];
-            char hex[65], p[PATH_CAP + 80];
-            key_of_input(iid, key);
-            key_hex(key, hex);
-            snprintf(p, PATH_CAP + 80, "%s/%s.spv", cache_dir, hex);
-            if (pack_find(PACK_SPV, key) || file_exists(p)) plat_inc32(&w->other_cached);
-            else gfx_shader_load_input(iid, 1);
-        }
+        if (i >= w->n_named) return;
+        if (!(w->out[i] = gfx_shader_load_input(w->named[i], 1))) plat_inc32(&w->missing);
         plat_inc64(&w->done);
     }
 }
 
 static uint64_t warm_done(void *ctx) { return (uint64_t)__atomic_load_n(&((Warm *)ctx)->done, __ATOMIC_RELAXED); }
 
-static int iid_cmp(const void *x, const void *y) { return memcmp(x, y, 32); }
-
-typedef struct {
-    const uint8_t (*named)[32];
-    size_t n_named, n, cap;
-    uint8_t (*v)[32];
-} InList;
-
-static int in_collect(const char *file, void *ctx) {
-    InList *l = ctx;
-    char name[80];
-    uint8_t iid[32];
-    if (strlen(file) != 67) return 1;                      // 64 hex digits + ".in"
-    memcpy(name, file, 64);
-    name[64] = 0;
-    if (!hex32(name, iid) || (l->n_named && bsearch(iid, l->named, l->n_named, 32, iid_cmp))) return 1;
-    if (l->n == l->cap) {
-        size_t c = l->cap ? l->cap * 2 : 1024;
-        uint8_t (*t)[32] = realloc(l->v, c * 32);
-        if (!t) return 0;
-        l->v = t, l->cap = c;
-    }
-    memcpy(l->v[l->n++], iid, 32);
-    return 1;
+// 1 when the current translator's SPIR-V for iid is on disk (the pack first, then the loose file).
+static int spv_cached(const uint8_t iid[32]) {
+    uint8_t key[32];
+    char hex[65], p[PATH_CAP + 80];
+    key_of_input(iid, key);
+    if (pack_find(PACK_SPV, key)) return 1;
+    key_hex(key, hex);
+    snprintf(p, PATH_CAP + 80, "%s/%s.spv", cache_dir, hex);
+    return file_exists(p);
 }
 
-// The stored inputs not in named (sorted): ids parsed from the in/ file names.
-static size_t other_inputs(const uint8_t (*named)[32], size_t n_named, uint8_t (**out)[32]) {
-    char dir[PATH_CAP + 80];
-    snprintf(dir, sizeof dir, "%s/in", cache_dir);
-    InList l = {.named = named, .n_named = n_named};
-    char name[68];
-    for (uint32_t i = 0; i < pack_n; i++) {   // the packed inputs, under the name their loose file would have
-        if (pack_ix[i].kind != PACK_IN) continue;
-        key_hex(pack_ix[i].name, name);
-        memcpy(name + 64, ".in", 4);
-        if (!in_collect(name, &l)) break;
+// The recorded and prepared variants the boot prewarm did not name, translated in the background when the current
+// translator has not cached them: what play met before, the title and warm-up prepared variants, and every prepared
+// compute variant (a compute dispatch waits for its translation, a draw does not). The prepared rest waits for play.
+// One thread through the runtime translator pool, so an in-play translation always has a child of its own; the short
+// sleep after each translation lets a queued in-play job take the child this thread just freed.
+static void idle_worker(void *arg) {
+    (void)arg;
+    plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
+    double t0 = (double)plat_now_ms();
+    GfxWarmEnt *e = NULL;
+    size_t n = gfx_shader_warm_list(&e), cached = 0, translated = 0, failed = 0, unavailable = 0, lazy = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (e[i].prio > 2 && e[i].stage != GFX_STAGE_CS) {
+            lazy++;
+            continue;
+        }
+        if (spv_cached(e[i].iid)) {
+            cached++;
+            continue;
+        }
+        // Only a variant that really went to a translator earns the sleep below. One whose stored inputs are gone
+        // (a mod or game version no longer installed) fails its file opens at once, and sleeping after each of
+        // those held this thread, and its wakeups, for seconds over work that never reached a translator. The two
+        // outcomes are counted apart for the same reason: "failed" alone read as 355 broken translations where
+        // none had been attempted. The failure count is the pool's, so a translation failing in play at the same
+        // moment can land in it; the split is a diagnostic, not an account.
+        uint64_t fail0 = (uint64_t)n_failures;
+        if (gfx_shader_load_input(e[i].iid, 1)) {
+            translated++;
+            plat_sleep_ms(2);
+        } else if ((uint64_t)n_failures != fail0) {
+            failed++;
+            plat_sleep_ms(2);
+        } else {
+            unavailable++;
+        }
     }
-    plat_file_list(dir, ".in", in_collect, &l);   // in_store writes no loose file for a packed input: no duplicates
-    return *out = l.v, l.n;
+    free(e);
+    if (translated || failed || unavailable)
+        rt_log("gfx_shader: idle prewarm: %zu recorded and prepared variants, %zu already cached, %zu translated in "
+               "the background, %zu failed, %zu without stored inputs, %zu prepared left to play, in %.0f ms",
+               n, cached, translated, failed, unavailable, lazy, (double)plat_now_ms() - t0);
+}
+
+static volatile int32_t idle_started;
+
+static void idle_start(void) {
+    const char *e = cfg_get("TOTK_PREWARM_IDLE");
+    if ((e && !strcmp(e, "0")) || plat_cas32(&idle_started, 0, 1)) return;
+    if (!plat_thread_spawn(idle_worker, NULL, "shader idle", 0))
+        rt_log("gfx_shader: cannot start the idle prewarm; prepared variants translate when play meets them");
 }
 
 void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **out, int threads, int procs) {
@@ -1698,17 +1727,12 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
     memset(out, 0, n * sizeof *out);
     if (!cache_dir[0]) return;
     uint64_t xl0 = (uint64_t)n_xlated, fail0 = (uint64_t)n_failures;
-    uint8_t (*sorted)[32] = n ? malloc(n * 32) : NULL;
-    if (sorted) memcpy(sorted, iids, n * 32), qsort(sorted, n, 32, iid_cmp);
     Warm w = {.named = iids, .n_named = n, .out = out};
-    w.n_other = other_inputs(sorted, sorted ? n : 0, &w.other);
-    free(sorted);
-    size_t total = w.n_named + w.n_other;
     threads = threads < 1 ? 1 : threads > 64 ? 64 : threads;
-    if ((size_t)threads > total) threads = (int)(total ? total : 1);
+    if ((size_t)threads > n) threads = (int)(n ? n : 1);
     svc_set_limit(procs);
     lw_begin(LW_SHADERS);
-    lw_count(LW_SHADERS, total, warm_done, &w);
+    lw_count(LW_SHADERS, n, warm_done, &w);
     PlatThread *t[64];
     int k = 0;
     for (int i = 0; i < threads; i++)
@@ -1716,16 +1740,17 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
     if (!k) warm_worker(&w);
     for (int m = 0; m < k; m++)
         while (!plat_thread_join_ns(t[m], 2000000000u))
-            rt_log("gfx_shader: prewarm: %lld of %zu shaders, %llu translated, %.0f ms", (long long)w.done, total,
+            rt_log("gfx_shader: prewarm: %lld of %zu shaders, %llu translated, %.0f ms", (long long)w.done, n,
                    (unsigned long long)((uint64_t)n_xlated - xl0), (double)plat_now_ms() - t0);
     lw_count_end(LW_SHADERS);
     lw_end(LW_SHADERS);
     svc_set_limit(svc_runtime_limit());
-    rt_log("gfx_shader: prewarm: %zu shaders named by pipeline keys (%ld not available), %zu other stored inputs (%ld "
-           "cached); %llu translated, %llu failed, with up to %d translators and %d threads, in %.0f ms", w.n_named,
-           (long)w.missing, w.n_other, (long)w.other_cached, (unsigned long long)((uint64_t)n_xlated - xl0),
+    rt_log("gfx_shader: prewarm: %zu shaders named by pipeline keys (%ld not available); %llu translated, %llu "
+           "failed, with up to %d translators and %d threads, in %.0f ms; other stored inputs are not retranslated "
+           "at boot",
+           w.n_named, (long)w.missing, (unsigned long long)((uint64_t)n_xlated - xl0),
            (unsigned long long)((uint64_t)n_failures - fail0), procs, k, (double)plat_now_ms() - t0);
-    free(w.other);
+    idle_start();
 }
 const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words) {
     if (words) *words = s->words;

@@ -313,6 +313,33 @@ int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, 
                                                            // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
                                                            // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
 void cam_pack_served(void);                                // romfs.c serves the multiplied pack
+// ---- dark nights (dark_nights.c): TOTK_DARK_NIGHTS
+int dark_nights_level(void);                               // 0 off, 1 light, 2 strong
+int dark_nights_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                           void **out, size_t *out_n);     // the EnvPalette pack with darker night palettes,
+                                                           // malloc'd; 0 = off or cannot (logged)
+int dark_nights_bootup_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                             const void *envpal, size_t envpal_n, const void *timetable, size_t timetable_n,
+                             void **out, size_t *out_n);     // the Bootup pack with the surface and sky climates
+                                                           // that name no time table given one whose palettes
+                                                           // the EnvPalette pack carries, malloc'd;
+                                                           // 0 = off, already assigned or cannot (logged)
+int dark_nights_table_palettes_present(const void *data, size_t n, char *const *env_names);
+                                                           // a time table whose palettes are all EnvPalette
+                                                           // members; --probe-dark-nights
+int dark_nights_patch_table(void *data, size_t n, int level);   // a BYML palette table; --probe-dark-nights
+int dark_nights_get_f32(const void *data, size_t n, const char *path, float *v);   // a float field of that table; probe
+// ---- volumetric fog (vk_fog.c, dark_nights.c): TOTK_VOL_FOG
+int vol_fog_replaces_native(void);                         // light or strong: the native fog is turned off at start
+int vol_fog_pack_build(const char *rel, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
+                       void **out, size_t *out_n);         // the EnvPalette pack with its fog turned off,
+                                                           // malloc'd; 0 = vanilla or cannot (logged)
+int vol_fog_patch_table(void *data, size_t n);             // a BYML palette table; --probe-dark-nights
+int dark_nights_climate_assign(const void *data, size_t n, const char *tt, void **out, size_t *out_n);
+                                                           // a climate table given the time table tt: 1 and the
+                                                           // rewritten table, 0 already assigned, -1 refused
+int dark_nights_climate_tt(const void *data, size_t n, char *buf, size_t bufsz);
+                                                           // the time table a climate table names; probe
 // ---- game resolution (resolution.c): TOTK_OUTPUT_RES, TOTK_RENDER_SCALE
 uint64_t res_grass_heap_extra_kib(void);                   // TOTK_GRASS_RANGE: added to the HeapDef grass heap; 0 = none
 uint64_t res_grass_heap_extra_bytes(void);                 // the same, added to the application pool, 2 MiB steps
@@ -388,6 +415,7 @@ void frame_step_init(void);                                // after rt_patches_i
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
 uint64_t frame_step_cap_ns(void);                          // with the real-time step: the shortest frame in ns
 double frame_step_limit_hz(void);                         // the frame rate the limit gives (overlay); 0 unknown
+uint64_t frame_player_actor(void);
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
                                                            // (TOTK_FPS_LIMIT, live)
 double frame_step_now_s(void);                             // the step the game reads now (s): the one the frame being presented ran with
@@ -433,6 +461,7 @@ int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: fro
 // modules, registers its host functions, then seals (hostfn_seal, or implicitly at the first rt_call). Return the
 // process exit code.
 int probe_cfg(void);                                       // cfg_probe.c
+int probe_dark_nights(void);                               // dark_nights_probe.c
 int probe_dpi(void);                                       // dpi_probe_win.c (Windows only)
 int probe_mods(void);                                      // mods_probe.c
 void discord_init(void);                                   // discord_rpc.c: the Rich Presence thread, game runs only
