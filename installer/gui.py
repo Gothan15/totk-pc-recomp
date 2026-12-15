@@ -41,19 +41,36 @@ from . import ini
 from . import layout as layouts
 from . import recent
 from . import screens
+from . import selfupdate
 from .guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABELS, UI_LANGUAGES, Catalog, Form, Model,
                        Process, amount, default_game_language, describe_event, fsr_default, parse_line,
-                       system_dark_mode, windows_ui_language)
+                       windows_ui_language)
 
 POLL_MS = 100
 GLYPH = {PENDING: '\u25cb', RUNNING: '\u25b6', DONE: '\u2714', SKIPPED: '\u2013', FAILED: '\u2716'}
-COLOR = {PENDING: '#808080', RUNNING: '#1a5fb4', DONE: '#26a269', SKIPPED: '#808080', FAILED: '#c01c28'}
-HEADING = '#e6e6e6'  # section titles, the details link and the update line
-MUTED = '#a6a6a6'    # secondary text: the details and the footer notice
-DARK_FIELD = '#303030'
-DARK_BORDER = '#3b3b3b'
-NOTICE_BG = '#3a3020'
-NOTICE_FG = '#f0cf82'
+# Herencia, the usb_monitor panel theme (its globals.css light tokens, oklch converted to sRGB): ivory paper,
+# navy ink, polished steel and aged brass. The installer wears this one theme; there is no light/dark switch.
+HERENCIA = {
+    'bg': '#f0f3f6',        # background
+    'fg': '#121721',        # foreground
+    'card': '#fbfdfe',      # card / surface-1, the fields
+    'surface2': '#e9edf2',  # surface-2, troughs and hovered rows
+    'surface3': '#dbe0e7',  # surface-3
+    'primary': '#252629',   # primary, the main button
+    'primary_fg': '#fdfbf4',
+    'steel': '#5c6a7b',     # acero, links and the running step
+    'muted': '#525962',     # muted-foreground
+    'border': '#cfd4da',
+    'input': '#c5cbd2',
+    'ring': '#bc923f',      # aged brass, focus rings
+    'success': '#286a45',
+    'warning': '#a8742a',
+    'error': '#96353e',
+    'notice_bg': '#f7efdc',
+    'notice_fg': '#664d03',
+}
+COLOR = {PENDING: HERENCIA['muted'], RUNNING: HERENCIA['steel'], DONE: HERENCIA['success'],
+         SKIPPED: HERENCIA['muted'], FAILED: HERENCIA['error']}
 # The window's pixels at 100%: Tk scales the fonts by itself (tk scaling), these through installer/dpi.py.
 PAD = dpi.px(14)      # padding of the window and its frames
 WRAP = dpi.px(620)    # wrap width of the long labels
@@ -82,11 +99,12 @@ def fix_tcl_paths():
                 os.environ[var] = str(tcl / lib)
 
 
-def use_sun_valley(root, ui_font, dark=True):
-    """Switch between the dark and light Sun Valley themes.
+def use_sun_valley(root, ui_font):
+    """Dress the Sun Valley widgets in Herencia, the usb_monitor panel theme.
 
-    Sun Valley's theme files are loaded once. Switching themes afterwards only changes the active ttk theme; this avoids
-    recreating its named fonts and repeatedly converting their pixel sizes for Tk scaling.
+    Sun Valley still draws the widget shapes (its light sprites); every colour the window shows comes from
+    HERENCIA above, so the installer matches the panel and the overlay menu instead of following the
+    system light/dark setting. The theme files are loaded once.
     """
     loaded = getattr(root, '_sun_valley_loaded', False)
     try:
@@ -95,24 +113,22 @@ def use_sun_valley(root, ui_font, dark=True):
             # Prevent sv.tcl's global Tk palette handler from overwriting our per-widget colours.
             root.bind_class('Tk', '<<ThemeChanged>>', '')
         style = ttk.Style(root)
-        theme = 'sun-valley-dark' if dark else 'sun-valley-light'
-        namespace = 'sv_dark' if dark else 'sv_light'
-        style.theme_use(theme)
-        c = {k: root.tk.call('set', f'ttk::theme::{namespace}::colors(-{k})')
-             for k in ('fg', 'bg', 'disfg', 'selfg', 'selbg')}
-        field = DARK_FIELD if dark else c['bg']
-        style.configure('.', background=c['bg'], foreground=c['fg'], troughcolor=c['bg'], focuscolor=c['selbg'],
-                        selectbackground=c['selbg'], selectforeground=c['selfg'], insertwidth=1, insertcolor=c['fg'],
-                        fieldbackground=field, font='SunValleyBodyFont', borderwidth=0, relief='flat')
-        style.map('.', foreground=[('disabled', c['disfg'])])
+        style.theme_use('sun-valley-light')
+        c = HERENCIA
+        style.configure('.', background=c['bg'], foreground=c['fg'], troughcolor=c['surface2'],
+                        focuscolor=c['ring'], selectbackground=c['steel'], selectforeground=c['primary_fg'],
+                        insertwidth=1, insertcolor=c['fg'], fieldbackground=c['card'],
+                        font='SunValleyBodyFont', borderwidth=0, relief='flat')
+        style.map('.', foreground=[('disabled', c['muted'])])
         style.configure('TFrame', background=c['bg'])
         style.configure('TLabel', background=c['bg'], foreground=c['fg'])
-        style.configure('TEntry', fieldbackground=field, foreground=c['fg'])
-        style.configure('TCombobox', fieldbackground=field, foreground=c['fg'],
-                        selectbackground=c['selbg'], selectforeground=c['selfg'])
-        style.map('TCombobox', fieldbackground=[('readonly', field), ('disabled', field)])
+        style.configure('TEntry', fieldbackground=c['card'], foreground=c['fg'])
+        style.configure('TCombobox', fieldbackground=c['card'], foreground=c['fg'],
+                        selectbackground=c['steel'], selectforeground=c['primary_fg'])
+        style.map('TCombobox', fieldbackground=[('readonly', c['card']), ('disabled', c['surface2'])])
         style.configure('TCheckbutton', background=c['bg'], foreground=c['fg'])
-        style.configure('TProgressbar', background='#3b82f6' if dark else '#0078d4', troughcolor=field)
+        style.configure('TButton', background=c['card'], foreground=c['fg'])
+        style.map('TButton', foreground=[('disabled', c['muted']), ('pressed', c['fg']), ('active', c['fg'])])
         root.configure(background=c['bg'])
         for cls in ('TEntry', 'TCombobox'):
             root.option_add(f'*{cls}.font', 'SunValleyBodyFont')
@@ -133,6 +149,77 @@ def use_sun_valley(root, ui_font, dark=True):
                 f.configure(family=ui_font, weight='bold' if 'Semibold' in family else 'normal')
         root._sun_valley_loaded = True
     return c
+
+class ProgressBar(tk.Canvas):
+    """A thin Herencia progress bar: steel fill on a pale track, one rounded stroke.
+
+    Sun Valley's ttk.Progressbar is drawn from a 20x5 sprite; at the height this window gives it the sprite
+    stretches into two thick bands and the style colours tint the whole trough, which read as a double gold
+    bar. Drawing the bar ourselves keeps it a single slim line in the panel colours at any DPI. The small
+    API mirrors ttk.Progressbar (mode/value configure, start/stop) so the run screen drives it the same way.
+    """
+
+    def __init__(self, parent, maximum=1000):
+        self.thickness = dpi.px(6)
+        super().__init__(parent, height=self.thickness, borderwidth=0, highlightthickness=0,
+                         background=HERENCIA['bg'])
+        self.maximum = maximum
+        self.mode = 'determinate'
+        self.value = 0
+        self._phase = 0.0      # indeterminate segment position, 0..1 across the track
+        self._timer = None
+        self.bind('<Configure>', lambda _e: self._draw())
+
+    def cget(self, key):
+        if key == 'mode':
+            return self.mode
+        return super().cget(key)
+
+    def configure(self, **kw):
+        if 'mode' in kw:
+            self.mode = kw.pop('mode')
+        if 'value' in kw:
+            self.value = max(0, min(self.maximum, kw.pop('value')))
+        if kw:
+            super().configure(**kw)
+        self._draw()
+
+    config = configure
+
+    def start(self, _interval=15):
+        if self._timer is None:
+            self._tick()
+
+    def stop(self):
+        if self._timer is not None:
+            self.after_cancel(self._timer)
+            self._timer = None
+
+    def _tick(self):
+        self._phase = (self._phase + 0.012) % 1.3
+        self._draw()
+        self._timer = self.after(30, self._tick)
+
+    def _draw(self):
+        width = self.winfo_width()
+        if width <= 1:
+            return
+        self.delete('all')
+        y = self.thickness // 2
+        cap = self.thickness // 2
+        # The track, then the fill over it; round caps give both ends the panel's pill shape.
+        self.create_line(cap, y, width - cap, y, fill=HERENCIA['surface3'], width=self.thickness,
+                         capstyle='round')
+        if self.mode == 'indeterminate':
+            seg = width * 0.28
+            x0 = (width + seg) * (self._phase / 1.3) - seg
+            x1 = x0 + seg
+        else:
+            x0, x1 = cap, cap + (width - 2 * cap) * (self.value / self.maximum if self.maximum else 0)
+        x0, x1 = max(cap, x0), min(width - cap, x1)
+        if x1 > x0:
+            self.create_line(x0, y, x1, y, fill=HERENCIA['steel'], width=self.thickness, capstyle='round')
+
 
 class ScrollArea(ttk.Frame):
     """A screen's content scrolls while its action bar stays outside the viewport."""
@@ -237,7 +324,6 @@ class App:
         self.model = Model()
         self.process = None
         self.closing = False
-        self.dark_var = tk.BooleanVar(root, value=system_dark_mode())
         self.colors = {'steps': COLOR}
         self.scroll_areas = {}
         self.run_args = run_args or {}   # extra CLI options for tests: temp, verify
@@ -250,7 +336,11 @@ class App:
         self.programmatic = False
         for name in ('base', 'update'):
             self.vars[name].trace_add('write', lambda *_, n=name: self.touched.add(n) if not self.programmatic else None)
-        self.lang_code = default_game_language(ui_lang)
+        saved_game_lang = recent.read_text_option('game_lang')
+        self.lang_code = saved_game_lang if saved_game_lang in ini.LANGUAGE_CHOICES else default_game_language(ui_lang)
+        self.files_folded = False        # game-file rows hidden because dest already holds an install
+        self.files_expanded = False      # the user unfolded them for this dest; a dest change resets it
+        self.files_dest = None           # dest the fold state above belongs to
         self.screen = None
         self.fitted = None               # the (width, height) fit last gave the window
 
@@ -278,9 +368,6 @@ class App:
         version.pack(side='left', padx=(dpi.px(10), 0), pady=(dpi.px(6), 0))
         sw = ttk.Frame(top)
         sw.pack(side='right')
-        self.dark_toggle = ttk.Checkbutton(sw, variable=self.dark_var, command=self.toggle_theme)
-        self.bind_text(self.dark_toggle, 'text', 'ui.dark_mode')
-        self.dark_toggle.pack(side='left', padx=(0, dpi.px(8)))
         self.ui_var = tk.StringVar(value=self.cat.lang)   # the window language code; the box shows its name
         labels = [UI_LANGUAGE_LABELS[c] for c in UI_LANGUAGES]
         self.ui_box = ttk.Combobox(sw, values=labels, state='readonly', width=max(map(len, labels)) + 1)
@@ -345,7 +432,13 @@ class App:
 
     def pick_language(self, _event=None):
         self.ui_var.set(UI_LANGUAGES[self.ui_box.current()])
+        recent.save_option('ui_lang', self.ui_var.get())
         self.switch_language()
+
+    def pick_game_language(self, _event=None):
+        self.lang_touched = True
+        self.lang_code = self.selected_lang()
+        recent.save_option('game_lang', self.lang_code)
 
     def switch_language(self):
         self.cat.set_language(self.ui_var.get())
@@ -356,60 +449,39 @@ class App:
         self.fit(shrink=True)
 
     def apply_theme(self):
-        """Apply the selected Sun Valley theme and keep the custom Tk widgets in sync."""
-        dark = self.dark_var.get()
-        c = use_sun_valley(self.root, self.ui_font, dark=dark)
+        """Apply Herencia and keep the custom Tk widgets in sync. One theme, no light/dark switch."""
+        c = use_sun_valley(self.root, self.ui_font)
         if c is None:
-            self.dark_var.set(False)
-            self.dark_toggle.state(['disabled'])
             self.colors = {'steps': COLOR}
             return
 
-        if dark:
-            steps = {PENDING: '#888888', RUNNING: '#70a7ff', DONE: '#63c78b',
-                     SKIPPED: '#888888', FAILED: '#ff7474'}
-            heading, muted = HEADING, MUTED
-            notice_bg, notice_fg = NOTICE_BG, NOTICE_FG
-            error, version = '#ff7474', '#888888'
-            field, border = DARK_FIELD, DARK_BORDER
-            log_select_bg, log_select_fg = '#315a91', '#ffffff'
-            log_focus, warning = '#70a7ff', '#e5c07b'
-        else:
-            steps = {PENDING: '#808080', RUNNING: '#1a5fb4', DONE: '#26a269',
-                     SKIPPED: '#808080', FAILED: '#c01c28'}
-            heading, muted = '#303030', '#6b6b6b'
-            notice_bg, notice_fg = '#fff3cd', '#664d03'
-            error, version = '#c01c28', '#808080'
-            field, border = c['bg'], '#d0d0d0'
-            log_select_bg, log_select_fg = c['selbg'], c['selfg']
-            log_focus, warning = '#0078d4', '#8a5a00'
-
-        self.colors = {'steps': steps}
+        self.colors = {'steps': COLOR}
         style = ttk.Style(self.root)
-        style.configure('Title.TLabel', font=(self.ui_font, 15, 'bold'))
-        style.configure('Notice.TLabel', background=notice_bg, foreground=notice_fg, padding=dpi.px(8))
-        style.configure('Err.TLabel', foreground=error)
-        style.configure('Version.TLabel', foreground=version)
-        style.configure('Section.TLabel', foreground=heading, font=(self.ui_font, 10, 'bold'))
-        style.configure('Muted.TLabel', foreground=muted)
-        style.configure('Link.TLabel', foreground=heading)
-        style.configure('Status.TLabel', foreground=heading)
-        style.configure('Main.TButton', padding=(dpi.px(16), dpi.px(4)))
+        # Herencia's editorial serif for the title (Playfair Display in the panel, Georgia where it is absent)
+        style.configure('Title.TLabel', font=('Georgia', 15, 'bold'), foreground=c['fg'])
+        style.configure('Notice.TLabel', background=c['notice_bg'], foreground=c['notice_fg'], padding=dpi.px(8))
+        style.configure('Err.TLabel', foreground=c['error'])
+        style.configure('Version.TLabel', foreground=c['muted'])
+        style.configure('Section.TLabel', foreground=c['fg'], font=(self.ui_font, 10, 'bold'))
+        style.configure('Muted.TLabel', foreground=c['muted'])
+        style.configure('Link.TLabel', foreground=c['steel'])
+        style.configure('Status.TLabel', foreground=c['fg'])
+        # Sun Valley draws the button face from its sprite, so the main button is ink on card, not a dark fill
+        style.configure('Main.TButton', foreground=c['fg'], font=(self.ui_font, 10, 'bold'),
+                        padding=(dpi.px(16), dpi.px(4)))
+        style.map('Main.TButton', foreground=[('disabled', c['muted']), ('pressed', c['fg']),
+                                              ('active', c['fg'])])
 
         for area in self.scroll_areas.values():
             area.canvas.configure(background=c['bg'])
         warn_label = getattr(self, 'warn_label', None)
         if warn_label is not None:
-            warn_label.configure(foreground=warning)
+            warn_label.configure(foreground=c['warning'])
         log = getattr(self, 'log', None)
         if log is not None:
-            log.configure(background=field, foreground=c['fg'], insertbackground=c['fg'],
-                          selectbackground=log_select_bg, selectforeground=log_select_fg,
-                          highlightbackground=border, highlightcolor=log_focus)
-
-    def toggle_theme(self):
-        self.apply_theme()
-        self.fit(shrink=True)
+            log.configure(background=c['card'], foreground=c['fg'], insertbackground=c['fg'],
+                          selectbackground=c['steel'], selectforeground=c['primary_fg'],
+                          highlightbackground=c['border'], highlightcolor=c['ring'])
 
     def lang_label(self, code):
         return self.cat('lang.' + code)
@@ -512,49 +584,84 @@ class App:
         grid = ttk.Frame(content)
         grid.pack(fill='x')
         grid.columnconfigure(1, weight=1)
-        self.section(grid, 0, 'ui.section_files', dpi.px(6))
+        # The game-files header carries the fold link: it only shows when dest already holds an install
+        # (refresh_form), where the rows start folded and only the Install section is left open.
+        head = ttk.Frame(grid)
+        head.grid(row=0, column=0, columnspan=3, sticky='ew', pady=(dpi.px(6), dpi.px(2)))
+        self.label(head, 'ui.section_files', style='Section.TLabel').pack(side='left')
+        self.files_toggle = ttk.Label(head, style='Link.TLabel', cursor='hand2', takefocus=True)
+        self.bind_text(self.files_toggle, 'text', 'ui.show_files')
+        for seq in ('<Button-1>', '<Return>', '<space>'):
+            self.files_toggle.bind(seq, lambda _e: self.toggle_files())
+        self.files_toggle.pack(side='right', padx=(dpi.px(8), 0))
+        self.files_toggle.pack_forget()   # refresh_form packs it when an install is recognised
+        ttk.Separator(head).pack(side='left', fill='x', expand=True, padx=(dpi.px(8), 0), pady=(dpi.px(2), 0))
         rows = (('base', 'ui.base', 'ui.pick_game'), ('update', 'ui.update', 'ui.pick_update'),
                 ('keys', 'ui.keys', 'ui.pick_keys'))
         self.form_rows = {}
+        self.file_widgets = []   # every widget of the game-file rows, grid_remove()d while folded
         for i, (name, label_id, pick_id) in enumerate(rows, start=1):
             lab = self.label(grid, label_id)
             lab.grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
-            ttk.Entry(grid, textvariable=self.vars[name]).grid(row=i, column=1, sticky='ew', pady=gap)
+            entry = ttk.Entry(grid, textvariable=self.vars[name])
+            entry.grid(row=i, column=1, sticky='ew', pady=gap)
             b = self.button(grid, 'ui.browse', lambda n=name, p=pick_id: self.pick_file(n, p))
             b.grid(row=i, column=2, padx=(dpi.px(8), 0))
             self.form_rows[name] = lab
+            self.file_widgets += [lab, entry, b]
         i = len(rows) + 1
-        self.label(grid, 'ui.firmware').grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
-        ttk.Entry(grid, textvariable=self.vars['firmware']).grid(row=i, column=1, sticky='ew', pady=gap)
-        self.button(grid, 'ui.browse', self.pick_firmware).grid(row=i, column=2, padx=(dpi.px(8), 0))
+        lab = self.label(grid, 'ui.firmware')
+        lab.grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
+        entry = ttk.Entry(grid, textvariable=self.vars['firmware'])
+        entry.grid(row=i, column=1, sticky='ew', pady=gap)
+        b = self.button(grid, 'ui.browse', self.pick_firmware)
+        b.grid(row=i, column=2, padx=(dpi.px(8), 0))
+        self.file_widgets += [lab, entry, b]
         self.section(grid, i + 1, 'ui.section_install', dpi.px(12))
         i += 2
         self.label(grid, 'ui.game_language').grid(row=i, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
         self.lang_box = ttk.Combobox(grid, textvariable=self.vars['lang'], state='readonly', width=30)
         self.lang_box.grid(row=i, column=1, sticky='w', pady=gap)
         self.lang_touched = False
-        self.lang_box.bind('<<ComboboxSelected>>', lambda _e: setattr(self, 'lang_touched', True))
+        self.lang_box.bind('<<ComboboxSelected>>', self.pick_game_language)
         self.fill_languages()
         self.label(grid, 'ui.dest').grid(row=i + 1, column=0, sticky='w', pady=gap, padx=(0, dpi.px(12)))
         ttk.Entry(grid, textvariable=self.vars['dest']).grid(row=i + 1, column=1, sticky='ew', pady=gap)
         self.button(grid, 'ui.browse', self.pick_dest).grid(row=i + 1, column=2, padx=(dpi.px(8), 0))
         # On by default and named with its source and licence: the player sees what is downloaded and can untick it.
         # The source and licence line is the first one under More details.
-        self.dlss_var = tk.BooleanVar(value=True)
-        dlss = ttk.Checkbutton(content, variable=self.dlss_var)
+        saved = recent.read_option('dlss')
+        self.dlss_var = tk.BooleanVar(value=True if saved is None else saved)
+        dlss = ttk.Checkbutton(content, variable=self.dlss_var,
+                               command=lambda: recent.save_option('dlss', self.dlss_var.get()))
         self.bind_text(dlss, 'text', 'ui.dlss')
         dlss.pack(anchor='w', pady=(dpi.px(12), 0))
         # Ticked by default with an AMD display adapter only (guilogic.fsr_default); the player can tick it on any GPU.
         # Its source and licence line follows DLSS's under More details.
-        self.fsr_var = tk.BooleanVar(value=fsr_default(screens.windows_adapter_names()))
-        fsr = ttk.Checkbutton(content, variable=self.fsr_var)
+        saved = recent.read_option('fsr')
+        self.fsr_var = tk.BooleanVar(value=fsr_default(screens.windows_adapter_names()) if saved is None else saved)
+        fsr = ttk.Checkbutton(content, variable=self.fsr_var,
+                              command=lambda: recent.save_option('fsr', self.fsr_var.get()))
         self.bind_text(fsr, 'text', 'ui.fsr')
         fsr.pack(anchor='w', pady=(dpi.px(4), 0))
         if os.name == 'nt' or sys.platform == 'linux':
-            self.desktop_var = tk.BooleanVar(value=True)
-            desktop = ttk.Checkbutton(content, variable=self.desktop_var)
+            saved = recent.read_option('desktop_shortcut')
+            self.desktop_var = tk.BooleanVar(value=True if saved is None else saved)
+            desktop = ttk.Checkbutton(content, variable=self.desktop_var,
+                                      command=lambda: recent.save_option('desktop_shortcut', self.desktop_var.get()))
             self.bind_text(desktop, 'text', 'ui.desktop_shortcut')
             desktop.pack(anchor='w', pady=(dpi.px(4), 0))
+        # Pre-release updates: on by default on the rerun/dev channels (they publish as GitHub
+        # prereleases), off on main; the choice persists in setup.json and the next start's
+        # self-update check honours it (installer/selfupdate.py).
+        guardado = recent.read_pre_release()
+        self.pre_release_var = tk.BooleanVar(
+            value=guardado if guardado is not None
+            else selfupdate.pre_release_default(selfupdate.canal_actual(self.layout)))
+        pre = ttk.Checkbutton(content, variable=self.pre_release_var,
+                              command=lambda: recent.save_option('pre_release', self.pre_release_var.get()))
+        self.bind_text(pre, 'text', 'ui.pre_release')
+        pre.pack(anchor='w', pady=(dpi.px(4), 0))
         # The explanations stay out of the way until asked for: a link opens them under it
         self.details_toggle = ttk.Label(content, style='Link.TLabel', cursor='hand2', takefocus=True)
         self.bind_text(self.details_toggle, 'text', 'ui.more_details')
@@ -563,7 +670,7 @@ class App:
         self.details_toggle.pack(anchor='w', pady=(dpi.px(8), 0))
         self.details = ttk.Frame(content)   # packed after the link when open; no holder frame, as an emptied Tk frame keeps
         # the height its last child gave it
-        for id in ('ui.dlss_help', 'ui.fsr_help', 'ui.formats_help', 'ui.compressed_help', 'ui.firmware_help',
+        for id in ('ui.pre_release_help', 'ui.dlss_help', 'ui.fsr_help', 'ui.formats_help', 'ui.compressed_help', 'ui.firmware_help',
                    'ui.keys_private'):
             self.label(self.details, id, style='Muted.TLabel', wraplength=WRAP - dpi.px(16),
                        justify='left').pack(anchor='w', pady=(dpi.px(6), 0))
@@ -598,14 +705,8 @@ class App:
         self.phase_label.pack(anchor='w')
         bar_holder = ttk.Frame(content)
         bar_holder.pack(fill='x', pady=(dpi.px(4), dpi.px(6)))
-        self.bar = ttk.Progressbar(bar_holder, mode='determinate', maximum=1000)
-        self.bar.pack(fill='both', expand=True)
-        if os.name == 'nt' and ttk.Style(f).theme_use() == 'vista':
-            # The vista theme draws the bar 22 px high at every DPI and has no thickness option: the holder gives it the
-            # height it would have at 100%, scaled with the display. Every other theme draws its own height, and the
-            # holder follows it.
-            bar_holder.pack_propagate(False)
-            bar_holder.configure(height=dpi.px(22))
+        self.bar = ProgressBar(bar_holder, maximum=1000)
+        self.bar.pack(fill='x')
         self.space_label = ttk.Label(content, wraplength=WRAP, justify='left')
         self.space_label.pack(anchor='w')
         self.warn_label = ttk.Label(content, wraplength=WRAP, justify='left')
@@ -677,18 +778,44 @@ class App:
             if self.vars[name].get() != want:
                 self.set_prefill(name, want)
 
+    def toggle_files(self):
+        # Only reachable while an install is recognised: unfold, or fold back what the user unfolded.
+        self.files_expanded = self.files_folded
+        self.refresh_form()
+
     def refresh_form(self):
         form = self.form()
         state = form.installed_state()
         self.match_prefill(state)
+        if form.dest != self.files_dest:
+            self.files_dest, self.files_expanded = form.dest, False
+        # A recognised install needs no game files unless they turn out to be needed again: fold that
+        # section away and leave Install open. The header link unfolds it; a fresh dest always shows it.
+        folded = state is not None and not self.files_expanded
+        changed = folded != self.files_folded
+        self.files_folded = folded
+        for w in self.file_widgets:
+            if folded:
+                w.grid_remove()
+            else:
+                w.grid()
         if state is not None:
-            self.update_hint.configure(text=self.cat('ui.update_mode'))
+            if not self.files_toggle.winfo_manager():
+                self.files_toggle.pack(side='right', padx=(dpi.px(8), 0))
+        else:
+            self.files_toggle.pack_forget()
+        self.bound = [b for b in self.bound if b[0] is not self.files_toggle]
+        self.bind_text(self.files_toggle, 'text', 'ui.show_files' if folded else 'ui.hide_files')
+        if state is not None:
+            self.update_hint.configure(text=self.cat(
+                'ui.update_interrupted' if state.get('run') else
+                'ui.update_recovered' if not state else 'ui.update_mode'))
             recorded = ini.installed_language(form.dest.strip(), state)
             if recorded in ini.LANGUAGE_CHOICES and not self.lang_touched:
                 self.vars['lang'].set(self.lang_label(recorded))
         else:
             self.update_hint.configure(text='')
-        self.fit()
+        self.fit(shrink=changed and folded and self.screen == 'form')
 
     def pick_file(self, name, pick_id):
         # One filter for every game file: the setup tells an NSZ or XCZ from a plain file by its content (Check.unpack)
@@ -983,7 +1110,7 @@ def selftest(layout, shots=None):
     root = tk.Tk()
     root.geometry('+60+40')
     app = App(root, 'en', layout)
-    steps, mixed, toggle_labels = [], [], []
+    steps, mixed = [], []
 
     def shot(name):
         root.update()
@@ -992,16 +1119,10 @@ def selftest(layout, shots=None):
             grab(root, Path(shots) / f'{name}.png')
 
     def run_all():
-        app.dark_var.set(False)
-        app.toggle_theme()
-        shot('theme-light')
-        app.dark_var.set(True)
-        app.toggle_theme()
-        shot('theme-dark')
+        shot('theme-herencia')
         for lang in UI_LANGUAGES:
             app.ui_var.set(lang)
             app.switch_language()
-            toggle_labels.append(app.dark_toggle.cget('text') == app.cat('ui.dark_mode'))
             tag = lang
             app.vars['dest'].set('Z:/selftest/TotK')
             app.vars['base'].set('Z:/selftest/totk.xci')
@@ -1057,7 +1178,7 @@ def selftest(layout, shots=None):
     root.after(200, run_all)
     root.after(60000, root.destroy)   # never leaves a window open
     root.mainloop()
-    return 0 if len(steps) == len(UI_LANGUAGES) and all(steps) and mixed == [False] and all(toggle_labels) else 1
+    return 0 if len(steps) == len(UI_LANGUAGES) and all(steps) and mixed == [False] else 1
 
 
 def main(argv=None):
@@ -1076,8 +1197,18 @@ def main(argv=None):
     layout = layouts.find(args.root)
     if args.selftest:
         return selftest(layout, args.shots)
+    saved_ui = recent.read_text_option('ui_lang')
+    lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
+    # The setup updates itself before the window opens (installer/selfupdate.py); a staged python
+    # component relaunches through the launcher instead, which applies it before python starts. The
+    # game's rebuild runs skip the check: they start from the build kit, not from a release folder.
+    if not args.rebuild and selfupdate.check_and_update(layout, lang) == selfupdate.RESTART:
+        rc = selfupdate.relaunch(layout)
+        if rc is not None:
+            return rc
     fix_tcl_paths()
-    ui_lang = args.lang or windows_ui_language()
+    saved_ui = recent.read_text_option('ui_lang')
+    ui_lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
     self_update = args.self_update.resolve() if args.self_update else None
     if args.wait_pid and not game_exited(args.wait_pid):
         cat = Catalog(ui_lang)

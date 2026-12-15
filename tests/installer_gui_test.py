@@ -42,7 +42,7 @@ from installer.steps import Fonts, all_steps  # noqa: E402
 from installer.guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABELS,  # noqa: E402
                                 UI_LANGUAGES, Catalog, Form, Model, Process, amount, default_game_language,
                                 describe_event, fsr_default, parse_line, ui_language_for_langid,
-                                system_dark_mode, ui_language_for_locale, windows_ui_language)
+                                ui_language_for_locale, windows_ui_language)
 
 INSTALLED = ROOT / 'build' / 'install-test'
 FIXTURE = ROOT / 'build' / 'inst-gui' / 'e2e-install'
@@ -56,33 +56,6 @@ def fold(*events):
     for e in events:
         m.apply(e)
     return m
-
-
-class ThemeTest(unittest.TestCase):
-    @unittest.mock.patch.object(sys, 'platform', 'win32')
-    def test_windows_app_preference(self):
-        registry = unittest.mock.MagicMock(REG_DWORD=4)
-        with unittest.mock.patch.dict(sys.modules, winreg=registry):
-            for value, expected in ((0, True), (1, False)):
-                registry.QueryValueEx.return_value = (value, 4)
-                self.assertEqual(system_dark_mode(), expected)
-                self.assertEqual(registry.QueryValueEx.call_args.args[1], 'AppsUseLightTheme')
-            registry.OpenKey.side_effect = FileNotFoundError
-            self.assertFalse(system_dark_mode())
-
-    @unittest.mock.patch.object(sys, 'platform', 'linux')
-    @unittest.mock.patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS='test')
-    @unittest.mock.patch.object(subprocess, 'check_output')
-    def test_linux_desktop(self, read):
-        for reply, dark in ((b'(<<uint32 1>>,)\n', True), (b'(<uint32 2>,)', False), (b'(<<uint32 0>>,)', False)):
-            read.reset_mock()
-            read.return_value = reply
-            self.assertEqual(system_dark_mode(), dark)
-            self.assertEqual(read.call_count, 1)
-        read.side_effect = [FileNotFoundError, b"'prefer-dark'\n"]
-        self.assertTrue(system_dark_mode())
-        read.side_effect = subprocess.TimeoutExpired('theme', 0.25)
-        self.assertFalse(system_dark_mode())
 
 
 class ParseTest(unittest.TestCase):
@@ -240,6 +213,36 @@ class FormTest(unittest.TestCase):
                       lang='en-US', dest=str(self.dir / 'out'))
         values.update(kw)
         return Form(**values)
+
+    def install_folder(self, state_text=None):
+        dest = self.dir / 'game'
+        (dest / 'romfs').mkdir(parents=True, exist_ok=True)
+        (dest / 'exefs').mkdir(exist_ok=True)
+        (dest / 'romfs' / 'romfs.bin').write_bytes(b'romfs')
+        (dest / 'romfs' / 'index.json').write_text('{}')
+        (dest / 'exefs' / 'main').write_bytes(b'main')
+        (dest / 'totk.ini').write_text('[game]\n')
+        if state_text is not None:
+            (dest / 'totk-install.json').write_text(state_text)
+        return dest
+
+    def test_interrupted_update_is_recognised(self):
+        dest = self.install_folder('{"format": 1, "release": "1.0", "steps": {}, '
+                                   '"run": {"release": "1.1", "mode": "update", "step": "compile"}}')
+        form = self.form(dest=str(dest), base='', update='', keys='', lang='')
+        self.assertTrue(form.update_mode())
+        self.assertEqual(form.interrupted()['step'], 'compile')
+        self.assertEqual(form.problems(), [])   # continuing needs only the folder
+
+    def test_install_without_a_readable_record_is_recovered_not_refused(self):
+        for state_text in (None, '{corrupt'):
+            with self.subTest(state_text=state_text):
+                dest = self.install_folder(state_text)
+                form = self.form(dest=str(dest), base='', update='', keys='', lang='')
+                self.assertTrue(form.update_mode())
+                self.assertEqual(form.installed_state(), {})
+                self.assertEqual(form.problems(), [])
+                (dest / 'totk-install.json').unlink(missing_ok=True)
 
     def test_complete_form(self):
         self.assertEqual(self.form().problems(), [])
@@ -591,6 +594,33 @@ class RecentTest(unittest.TestCase):
             self.file.write_text(text, encoding='utf-8')
             self.assertEqual(recent.load(), {}, text)
 
+    def test_options_round_trip_and_survive_save(self):
+        self.installed()
+        for name in recent.OPTIONS:
+            self.assertIsNone(recent.read_option(name))
+            recent.save_option(name, False)
+            self.assertIs(recent.read_option(name), False)
+        recent.save_option('ui_lang', 'es')
+        recent.save_option('game_lang', 'es-419')
+        recent.save(self.dest, self.files())   # recording paths keeps every option
+        for name in recent.OPTIONS:
+            self.assertIs(recent.read_option(name), False)
+        self.assertEqual(recent.read_text_option('ui_lang'), 'es')
+        self.assertEqual(recent.read_text_option('game_lang'), 'es-419')
+        recent.save_option('desktop_shortcut', True)   # and an option keeps the paths
+        self.assertEqual(recent.load()['dest'], os.path.abspath(self.dest))
+        self.assertIs(recent.read_pre_release(), False)
+
+    def test_bad_options_dropped(self):
+        self.write(format=1, dlss='yes', fsr=1, ui_lang=5, game_lang='x' * 99)
+        self.assertIsNone(recent.read_option('dlss'))
+        self.assertIsNone(recent.read_option('fsr'))
+        self.assertIsNone(recent.read_text_option('ui_lang'))
+        self.assertIsNone(recent.read_text_option('game_lang'))
+        recent.save_option('nope', True)
+        recent.save_option('ui_lang', '')
+        self.assertIsNone(recent.read_text_option('ui_lang'))
+
     @unittest.skipIf(gui is None, 'no tkinter')
     def test_blocking_load_leaves_fields_empty(self):
         with unittest.mock.patch.object(recent, 'load', side_effect=lambda: time.sleep(5) or {'dest': 'x'}):
@@ -687,6 +717,33 @@ class SmallScreenTest(unittest.TestCase):
                 create.assert_called_once_with(Path(self.tmp.name), start_menu=True, desktop=desktop)
             else:
                 create.assert_not_called()
+
+    def test_game_files_fold_over_a_recognised_install(self):
+        app = self.app
+        self.assertFalse(app.files_folded)
+        self.assertTrue(all(w.winfo_manager() for w in app.file_widgets))
+        dest = Path(self.tmp.name) / 'installed'
+        dest.mkdir()
+        statefile.save(dest, statefile.empty('old'))
+        app.vars['dest'].set(str(dest))
+        self.root.update()
+        self.assertTrue(app.files_folded)
+        self.assertTrue(all(not w.winfo_manager() for w in app.file_widgets))
+        self.assertTrue(app.files_toggle.winfo_manager())
+        self.assertEqual(app.files_toggle.cget('text'), app.cat('ui.show_files'))
+        app.toggle_files()   # unfold on demand; the same dest keeps it unfolded
+        self.root.update()
+        self.assertFalse(app.files_folded)
+        self.assertTrue(all(w.winfo_manager() for w in app.file_widgets))
+        app.refresh_form()
+        self.assertFalse(app.files_folded)
+        app.toggle_files()   # and fold back
+        self.assertTrue(app.files_folded)
+        app.vars['dest'].set(str(Path(self.tmp.name) / 'fresh'))
+        self.root.update()
+        self.assertFalse(app.files_folded)
+        self.assertTrue(all(w.winfo_manager() for w in app.file_widgets))
+        self.assertFalse(app.files_toggle.winfo_manager())
 
     def test_form_fits_a_small_screen_with_large_fonts(self):
         self.assert_start_visible()
@@ -827,6 +884,33 @@ class PrefillTest(unittest.TestCase):
         self.update.unlink()
         gui.App.match_prefill(self.app, self.state('totk-1.4.3.nsp', 10))
         self.assertEqual(self.shown()['update'], '')
+
+
+class MainTest(unittest.TestCase):
+    def test_main_builds_one_app(self):
+        # Two App() on one root drew the header and footer twice, one window under the other.
+        import ast
+        tree = ast.parse((ROOT / 'installer' / 'gui.py').read_text(encoding='utf-8'))
+        main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main')
+        apps = [n for n in ast.walk(main) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name) and n.func.id == 'App']
+        self.assertEqual(len(apps), 1)
+
+    @unittest.skipIf(gui is None, 'no tkinter')
+    def test_main_passes_saved_ui_language_to_app(self):
+        # #136 renamed the second ui_lang assignment in main() to lang, so it died with
+        # NameError before App() and totk-setup.exe never opened; --selftest returns earlier.
+        layout = object()
+        root = unittest.mock.Mock()
+        with unittest.mock.patch.object(gui.layouts, 'find', return_value=layout), \
+             unittest.mock.patch.object(gui.recent, 'read_text_option', return_value='es'), \
+             unittest.mock.patch.object(gui.selfupdate, 'check_and_update', return_value=None), \
+             unittest.mock.patch.object(gui, 'fix_tcl_paths'), \
+             unittest.mock.patch.object(gui.tk, 'Tk', return_value=root), \
+             unittest.mock.patch.object(gui, 'App') as app:
+            self.assertEqual(gui.main([]), 0)
+        app.assert_called_once_with(root, 'es', layout, rebuild=None, self_update=None)
+        root.mainloop.assert_called_once_with()
 
 
 class SmokeTest(unittest.TestCase):

@@ -97,11 +97,17 @@ loads the saves 1.4.3 wrote.
    hashes and the game version's patch page) and link
    them with the prebuilt runtime library for the host's level (`libtotkrt.a` or `libtotkrt-v2.a`) into `totk.exe`
    (`build_game.py --runtime-lib`; about 3 min on 24 cores).
-7. **Prepare** (only when the runtime, the translator or the game version changed, not for a new lift) the RomFS
-   patches and the shaders (`tools/make_romfs_patches.py`, `tools/prepare_shaders.py`,
+7. **Prepare** the RomFS patches and the shaders (`tools/make_romfs_patches.py`, `tools/prepare_shaders.py`,
    `totk.exe --prepare-shaders`) in the install folder, then fold the shader cache's loose files (four per shader, about
-   117,000) into `shader-cache/shader-cache.pack` (`tools/pack_shader_cache.py`). totk.exe reads the pack first and
-   writes the translations it makes in play as loose files; running the tool again with the game closed folds those in.
+   117,000) into `shader-cache/shader-cache.pack` (`tools/pack_shader_cache.py`). The two halves are keyed apart
+   (`installer/steps.py` Prepare): the patches on the extraction and their tools, the shaders on the extraction, the
+   shader list, their tools and the translator identity (`totk_xlate.id`, a hash of the translator's sources) -- not
+   on the runtime as a whole and not on the translator exe's bytes. An ordinary update, and a translator rebuilt
+   from the same sources, therefore copies the new `totk_xlate.exe` over and redoes neither half: no seed walk, no
+   driver warm-up of every prepared variant, no pack rewrite, and the shader cache is kept. A new translator
+   identity still re-prepares and drops the old cache, whose keys no longer name anything. totk.exe reads the pack
+   first and writes the translations it makes in play as loose files; running the tool again with the game closed
+   folds those in.
    The patches are written five times: `romfs-patches`, `romfs-patches-xbox` and `romfs-patches-xbox-label`
    (`--prompts`: Xbox button prompts for `prompts = xbox`, the first for `pad_layout = nintendo`, the second for `xbox`
    and `auto`), `romfs-patches-playstation` and `romfs-patches-playstation-xbox` (PlayStation prompts for
@@ -148,7 +154,19 @@ loads the saves 1.4.3 wrote.
 11. **Clean up** the temp folder, except the generated C and the objects (about 1.3 GB), and write
    `build-cache/rebuild.txt` in the install folder.
 
-A cancelled or failed setup resumes from the last finished step (`totk-install.json`).
+A cancelled, failed or killed setup resumes from the last finished step (`totk-install.json`). While a run is
+going it journals itself in that file (`run`: the release it is updating to, the step running, the steps finished),
+written before each step touches the folder; the recorded `release` moves only when a run finishes whole, in the
+same write that clears the journal. A half-updated folder is therefore never counted as installed: the next setup
+on it detects the journal, keeps the finished steps, verifies every kept step's output in full (the RomFS hash,
+the build kit against the setup's files, the exe/index/DLL hashes, every patch folder against its manifest, the
+shader pack's index) and redoes from zero any step whose output was left half written or has since corrupted.
+The window says so on the form when the chosen folder holds such a journal. A folder whose `totk-install.json`
+was lost or corrupted but whose files are an installation (`romfs/`, `exefs/`, the game) is recognised by them:
+the unreadable record is moved aside (`totk-install.json.corrupt-<time>`, never deleted), the extraction is
+adopted only when its full RomFS hash verifies (no game files or keys needed then; one that does not verify asks
+for them and extracts again), and everything else is rebuilt from zero, keeping `mods/`, `profile/` and
+`totk.ini`. A record a newer installer wrote is never touched.
 
 ## Rebuilding for the mods
 
@@ -159,6 +177,17 @@ of lift (discovery and a hash of the kept chunks; 7 s for one changed cheat word
 whole lift) and the compile of the chunks that hold its sites, not a full compile, and the shaders stay prepared. A
 cheat set added or removed before others in the patch file moves their set indices, so the chunks of their sites are
 lifted too. A change to `recomp/*.py` lifts everything.
+
+Mod plugins add a service stage before the lift: a provisional exe runs each plugin's init to record its hooks
+(`tools/exefs_plugins.py`), and the lift then builds with those patch sets. Its result is kept in
+`build-cache/plugin-service/` under a fingerprint of what it depends on (the game's ExeFS modules, the patch sets
+in force, the plugin files, the stage's tools, the lifter and the runtime files an init executes — not the whole
+runtime, so a menu or renderer release reuses it). While the fingerprint holds, the service lift, its compile and
+the init runs are skipped. When the stage does run and the game and plugins are unchanged, its lift is seeded with
+the last result's `entry` lines: they split main at the hook return addresses, and because a chunk's cache key
+covers every function start of its module, the final lift then reuses the service lift's chunks instead of lifting
+main whole a second time. A plugin the game found stale (`build-cache/plugins.stale`) always runs the stage again.
+Each lift pass logs its reused and regenerated chunk counts.
 
 `build-cache/rebuild.txt` holds the command that opens the setup window in its rebuild mode on the install folder
 (`installer/gui.py --rebuild <install folder>`, started through `python -c` so the release folder is on `sys.path`
@@ -192,7 +221,11 @@ python -m installer --base FILE --update FILE --keys FILE --lang CODE --dest DIR
   Chinese text, and only when `shared-fonts/` is not already in the install folder.
 - stdout: one JSON event per line, types `start`, `plan`, `step` (started, done, skipped), `progress` (step, phase,
   done/total/unit), `space` (bytes needed and free on the install disk and the temp disk), `warning`, `error`, `end` (`installer/events.py`). Messages are ids with parameters;
-  `installer/text/en.json` holds their English text. The human-readable log goes to `<temp>/logs/`.
+  `installer/text/en.json` holds their English text. The human-readable log goes to `<temp>/logs/` and reads as
+  sentences, not JSON: the setup release and folders, the recorded state it found (release, game version, steps
+  recorded, an interrupted run's journal, a rebuilt record), the plan with the reason each step runs or is
+  skipped, every full verification of kept output and its result, each step with its seconds, and a closing
+  summary of what ran and whether the recorded release moved or the folder was left half updated for the next run.
 - Exit codes: 0 done, 1 failed, 2 bad command line, 3 cancelled. The window cancels with Ctrl+Break to the
   installer's process group.
 - Each step records a key over its inputs (runner.py). A step with the recorded key and intact output is skipped, so
@@ -200,8 +233,8 @@ python -m installer --base FILE --update FILE --keys FILE --lang CODE --dest DIR
 - Peak space on the install disk is about 36 GiB, not 22: the extraction copies both Program NCAs (16.3 GiB) next to
   the merged RomFS (15.9 GiB) before it deletes them. The check computes the exact figure.
 - Window (`python -m installer.gui`, `installer/gui.py` draws, `installer/guilogic.py` decides): form (game files and
-  install sections, the explanations under More details, the share notice next to Start) in the Sun Valley ttk theme
-  (`installer/vendor/sv_ttk/`, the platform theme when it does not load), step list with progress, space line,
+  install sections, the explanations under More details, the share notice next to Start) in Herencia, the usb_monitor panel theme (ivory paper, navy ink, steel and brass; no light/dark switch),
+  over the Sun Valley ttk widget shapes (`installer/vendor/sv_ttk/`, the platform theme when it does not load), step list with progress, space line,
   collapsible log, Cancel (Ctrl+Break to the CLI's process group, then it waits for the exit), finish screen with Open
   folder. English, Russian, Brazilian Portuguese, Simplified Chinese, German, French, Spanish, Italian, Dutch, Japanese,
   Korean or Vietnamese (`guilogic.UI_LANGUAGES`), chosen from the Windows display language (every Chinese, zh-TW and zh-HK

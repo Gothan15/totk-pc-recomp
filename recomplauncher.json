@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "TotK Recomp",
-  "repo": "valentderah/totk-pc-recomp",
+  "repo": "Gothan15/totk-pc-recomp",
   "inputs": [
     {
       "id": "game",

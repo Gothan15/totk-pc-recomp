@@ -16,6 +16,11 @@ download only the parts that changed. Top folder python/ is the component python
 compilador and everything else is codigo. manifiesto.json is also written INTO the folder before
 the full zip is made, so the full zip carries it and an installed setup knows its own components.
 
+The manifiesto also carries 'canal': the branch this build came from (GITHUB_REF_NAME in the
+Setup workflow — rerun, dev or main; 'local' outside it). installer/selfupdate.py only ever
+updates a setup from the newest release of that same branch, so a rerun/dev setup (prerelease
+channel) never crosses to the stable main Latest, nor the reverse.
+
 Every zip is deterministic (1980 timestamps, sorted entries): two builds of the same sources agree
 byte for byte. Compression is LZMA at level 9, except the python component, which stays deflate:
 a launcher that unpacks python before any Python exists cannot be counted on to open LZMA (the
@@ -25,6 +30,7 @@ same reasoning as the Astral Chain fork; its python part would gain only a few M
 import argparse
 import hashlib
 import json
+import os
 import zipfile
 from pathlib import Path
 
@@ -35,6 +41,8 @@ PARTES_ORDEN = ('python', 'compilador', 'codigo')
 PARTE_ZIP = {'python': zipfile.ZIP_DEFLATED, 'compilador': zipfile.ZIP_LZMA, 'codigo': zipfile.ZIP_LZMA}
 # Top folders that belong to no component: the updater's own scratch and staging folders.
 SIN_COMPONENTE = ('temp', 'actualizacion')
+# The release branches a manifiesto may stamp as its channel; anything else is a local build.
+CANALES = ('rerun2', 'rerun', 'dev', 'main')
 
 
 def sha256_file(path):
@@ -107,13 +115,17 @@ def main():
         componentes.append({'nombre': nombre, 'archivo': zp.name, 'sha256': sha256_file(zp),
                             'bytes': zp.stat().st_size, 'contenido': _contenido(files)})
 
-    # The manifest carries each zip's hash and size (to verify a download) and each component's
-    # content hash (to decide whether it changed at all).
-    texto = json.dumps({'formato': 1, 'componentes': componentes}, indent=1, ensure_ascii=False) + '\n'
+    # The manifest carries each zip's hash and size (to verify a download), each component's
+    # content hash (to decide whether it changed at all) and the channel branch it was built
+    # from, so the self-update never crosses branches (installer/selfupdate.py).
+    canal = os.environ.get('GITHUB_REF_NAME')
+    canal = canal if canal in CANALES else 'local'
+    texto = json.dumps({'formato': 1, 'canal': canal, 'componentes': componentes},
+                       indent=1, ensure_ascii=False) + '\n'
     (out / 'manifiesto.json').write_text(texto, encoding='utf-8', newline='\n')
     dest.mkdir(parents=True, exist_ok=True)
     (dest / 'manifiesto.json').write_text(texto, encoding='utf-8', newline='\n')
-    print(f'manifiesto.json: {len(componentes)} componentes')
+    print(f'manifiesto.json: {len(componentes)} componentes, canal {canal}')
 
     # The full zip last, once manifiesto.json is in the folder: every file under the folder's own
     # name, LZMA like upstream's release zip.
