@@ -393,7 +393,8 @@ def lifted_version():
 
 
 def profiles():
-    """{version tag: .profdata} of build/pgo (tools/pgo.py merge). A profile trained on another recomp/, or with other
+    """{version tag: .profdata} of build/pgo (tools/pgo.py merge, local). A profile trained on another
+    recomp/, or with other
     runtime headers inlined into the generated C, than the ones shipped still works but misses the functions whose
     code changed since: warn, so the next release retrains."""
     tree = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD:recomp'], capture_output=True, text=True).stdout.strip()
