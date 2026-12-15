@@ -53,7 +53,7 @@
 
 #define WEAK __attribute__((weak))
 
-typedef struct { VkImage image, gen; VkFormat format, gen_format; int w, h, has_crop, crop[4]; uint64_t frame, at, queued, value, pid; double step; } PresentJob;   // pid: the frame's present ID (vk_reflex_frame); gen: its generated picture (vk_fg_present_gen)
+typedef struct { VkImage image, gen; VkFormat format, gen_format; int w, h, has_crop, crop[4]; uint64_t frame, at, queued, value, pid, drawn; double step; } PresentJob;   // pid: the frame's present ID (vk_reflex_frame); gen: its generated picture (vk_fg_present_gen); drawn: the frame's last submission value, captured in present_image (TOTK_FG_DRAWN)
 
 static PlatMutex pl = PLAT_MUTEX_INIT;
 static PlatCond pcv = PLAT_COND_INIT;   // job queued, job taken, job submitted
@@ -89,10 +89,12 @@ typedef struct {
     uint64_t n[FS_N];
     uint64_t pairs, alone, t0, t1;   // frames presented as a pair and alone, the window's first and last present
     double gpu_wait, late;           // ms: waited for the GPU before the generated picture; the game's frame past its time
+    uint64_t drawn_late, drawn_excess;   // pairs where vk_sync_issued() at the present thread already passed the job's drawn, and by how many submissions in all
 } FgStats;
 static FgStats fs_win, fs_run;
 static uint64_t fs_last, fs_last_gen;   // the last present (0 after a gap) and the last generated one
 static double fs_iv;                    // ns between generated pictures, smoothed (factor 0.1, Savage Wind's)
+static uint64_t fs_last_real;           // fase 3: last real present, for symmetric spacing (present_pair)
 
 static void fs_add(FgStats *s, int k, double ms) {
     unsigned b = ms <= 0 ? 0 : ms / FS_BIN_MS >= FS_BINS ? FS_BINS - 1 : (unsigned)(ms / FS_BIN_MS);
@@ -116,10 +118,14 @@ static void fs_log(const FgStats *s, const char *what) {
     }
     rt_log("fg present %s: %.1f fps shown, %.1f drawn (%llu frames as pairs, %llu alone) over %.1f s; intervals mean %.3f "
            "sd %.3f p99 %.2f ms; generated to game's %.3f sd %.3f, game's to generated %.3f sd %.3f; waited for the GPU "
-           "%.3f ms a pair, game's frame late %.3f ms a pair (means)", what, (s->n[FS_ALL] + 1) / wall,
+           "%.3f ms a pair, game's frame late %.3f ms a pair (means); drawn captured late on %llu of %llu pairs "
+           "(%.1f%%), mean excess %.2f submissions", what, (s->n[FS_ALL] + 1) / wall,
            (s->pairs + s->alone) / wall, (unsigned long long)s->pairs, (unsigned long long)s->alone, wall, m[FS_ALL],
            sd[FS_ALL], fs_p99(s, FS_ALL), m[FS_GEN_REAL], sd[FS_GEN_REAL], m[FS_REAL_GEN], sd[FS_REAL_GEN],
-           s->pairs ? s->gpu_wait / s->pairs : 0, s->pairs ? s->late / s->pairs : 0);
+           s->pairs ? s->gpu_wait / s->pairs : 0, s->pairs ? s->late / s->pairs : 0,
+           (unsigned long long)s->drawn_late, (unsigned long long)s->pairs,
+           s->pairs ? 100.0 * (double)s->drawn_late / (double)s->pairs : 0,
+           s->drawn_late ? (double)s->drawn_excess / (double)s->drawn_late : 0);
 }
 
 // A present at now of kind k (FS_GEN_REAL: the game's frame after a generated picture; FS_REAL_GEN: a generated
@@ -163,7 +169,16 @@ static void present_pair(const PresentJob *j, uint64_t gpu, uint64_t f) {
     uint64_t t0 = kern_now_ns();
     gpu_wait(gpu);
     uint64_t t1 = kern_now_ns();
-    wait_until(j->at);
+    // Fase 3, pacing simetrico (TOTK_FG_PACING=symmetric, por defecto): la mitad del intervalo dibujado
+    // manda en los dos huecos (real->generada y generada->real), con suelo en la mitad del periodo que
+    // da el limite (cap 120: 8,33 ms por foto mostrada). Antes la generada salia al tiempo del pacer y
+    // solo el segundo hueco era fs_iv/2, asi que un frame tardio dejaba huecos desiguales. legacy = antes.
+    int symmetric = strcmp(cfg_value("TOTK_FG_PACING"), "legacy") != 0;
+    double cap = (double)frame_step_cap_ns();   // periodo dibujado que da el limite (mitad del mostrado x2)
+    double half = (fs_iv > cap ? fs_iv : cap) / 2;
+    uint64_t gen_at = j->at;
+    if (symmetric && fs_last_real && fs_last_real + (uint64_t)half > gen_at) gen_at = fs_last_real + (uint64_t)half;
+    wait_until(gen_at);
     uint64_t now = kern_now_ns();
     double dt = fs_last_gen ? (double)(now - fs_last_gen) : 0;
     if (dt > 0 && dt < 1e8) fs_iv = fs_iv > 0 ? fs_iv + (dt - fs_iv) * 0.1 : dt;
@@ -171,9 +186,11 @@ static void present_pair(const PresentJob *j, uint64_t gpu, uint64_t f) {
     fs_present(now, FS_REAL_GEN);
     vk_present_flip();
     gpu_wait(f);
-    uint64_t at = now + (uint64_t)(fs_iv / 2);
+    half = symmetric ? ((fs_iv > cap ? fs_iv : cap) / 2) : fs_iv / 2;
+    uint64_t at = now + (uint64_t)half;
     if (fs_iv > 0) wait_until(at);
     uint64_t t2 = kern_now_ns();
+    fs_last_real = t2;
     fs_present(t2, FS_GEN_REAL);
     vk_present_flip();
     fs_win.gpu_wait += (t1 - t0) / 1e6, fs_run.gpu_wait += (t1 - t0) / 1e6;
@@ -264,8 +281,23 @@ static void pt_done(void *arg) {
 static void present_main(void *arg) {
     (void)arg;
     perf_core_thread(PCORE_PRESENT);
-    uint64_t last = 0, last_queued = 0;
+    uint64_t last = 0, last_queued = 0, last_at = 0;
+    // TOTK_PRESENT_READY (0 off, 1 on, ab): the host present goes out once the GPU finished the frame and its blit,
+    // and at least one frame-limit period after the previous one. With an immediate present the picture reaches the
+    // screen when the GPU executes the present, so a present made at the pacer's slot while the replay and the GPU are
+    // still on the frame shows it at their varying end, not on the slot grid; waiting for the frame first and spacing
+    // from the previous present keeps the shown times on the grid, the way a flip queue presents a finished frame at
+    // its slot (DXGI, Android Swappy).
     int ready_mode = rt_knob("PRESENT_READY", "0");
+    // TOTK_FG_DRAWN (job, the default, or issued): which submission value present_pair waits for before the generated
+    // picture. "job" is the frame's own last submission, captured in present_image when the job was queued; "issued"
+    // reads vk_sync_issued() here, when this thread takes the job after pacing the previous pair, by when the
+    // asynchronous replay and frame-ahead may already have submitted work past this frame, and the generated picture
+    // then waits for that too. Read once; the fg present log counts how often issued had passed the job's value.
+    const char *fg_drawn = cfg_get("TOTK_FG_DRAWN");
+    int drawn_issued = fg_drawn && !strcmp(fg_drawn, "issued");
+    if (fg_drawn && *fg_drawn && strcmp(fg_drawn, "job") && !drawn_issued)
+        rt_log("vk: TOTK_FG_DRAWN=%s not understood (job or issued), using job", fg_drawn);
     plat_mutex_lock(&pl);
     for (;;) {
         while (!pending) plat_cond_wait(&pcv, &pl);
@@ -276,9 +308,12 @@ static void present_main(void *arg) {
         if (flight_on) vk_thumbs_frame(j.frame);
         vk_reflex_present_frame(j.pid);   // the present of this blit, and the submission after it, are the frame's
         vk_reflex_submit_frame(j.pid);
-        // the frame's last submission, its interpolation included: no submission goes out before p_done counts this
-        // blit (vk_present_drain)
-        uint64_t drawn = j.gen ? vk_sync_issued() : 0;
+        // The frame's last submission, its interpolation included (TOTK_FG_DRAWN above): the job's value, captured
+        // when the frame was queued, unless the knob asks for the newest issued now. The excess of issued over the
+        // job's value is counted either way, so both modes report how late the old capture was.
+        uint64_t issued = j.gen ? vk_sync_issued() : 0;
+        uint64_t drawn = drawn_issued || !j.drawn ? issued : j.drawn;
+        uint64_t drawn_excess = issued > j.drawn ? issued - j.drawn : 0;
         int pair = j.gen && vk_present_blit_pair(j.gen, j.gen_format, j.image, j.format, j.w, j.h, j.has_crop ? j.crop : NULL);
         if (!j.gen) vk_present_blit(j.image, VK_IMAGE_LAYOUT_GENERAL, j.format, j.w, j.h, j.has_crop ? j.crop : NULL);
         uint64_t f = vk_sync_submit(NULL, 0);   // a timeline value after the blit: deferred destruction waits for the blit too
@@ -301,6 +336,10 @@ static void present_main(void *arg) {
         uint64_t t0 = kern_now_ns(), ready_at = t0;
         if (pair) {
             present_pair(&j, drawn, f);
+            if (drawn_excess) {
+                fs_win.drawn_late++, fs_run.drawn_late++;
+                fs_win.drawn_excess += drawn_excess, fs_run.drawn_excess += drawn_excess;
+            }
         } else {
             // FIFO and mailbox already wait for the blit semaphore before display. In Immediate, optionally wait
             // for the GPU before queuing the present, but keep the original slot so a late frame cannot shift the next.
@@ -348,6 +387,12 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     static volatile int32_t n_skipped;
     vk_exec_frame_log(t, frame);
     vk_dlaa_frame();
+    vk_ssr_frame();
+    vk_godrays_frame();
+    vk_fog_frame();
+    vk_color_frame();
+    vk_shadow_own_frame();
+    vk_shadow_census_frame();
     vk_mvsurvey_frame();
     vk_mvprev_frame();
     vk_mem_census(frame);
@@ -380,6 +425,10 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
         for (int i = 0; i < 4; i++) j.crop[i] = crop[i];
     }
     vk_upload_flush(0);   // an upload vk_texture_get just recorded goes before the blit
+    // The frame's last submission, its interpolation included, read now on the replay (or submitting) thread: by the
+    // time the present thread takes the job it has paced the previous pair, and newer work may be issued already
+    // (TOTK_FG_DRAWN in present_main). Only a pair waits on it; without a generated picture nothing changes.
+    j.drawn = j.gen ? vk_sync_issued() : 0;
     plat_mutex_lock(&pl);
     if (!present_thread) {
         if (!plat_thread_spawn(present_main, NULL, "vk present", 0)) rt_fatal("vk: cannot start the present thread");

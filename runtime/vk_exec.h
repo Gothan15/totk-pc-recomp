@@ -36,7 +36,7 @@ enum {
 };
 
 // One render target of OP_SET_RT, resolved to its vk_texture.c image for the current command buffer.
-typedef struct {
+typedef struct VkExecTarget {
     const tex_t *tex;                    // texture pin of ex->rt (nvn_pins_sweep keeps it); NULL: no target in this slot
     VkImage image;                       // VK_NULL_HANDLE: no target or not renderable (logged once)
     VkFormat format;                     // view format: the view's when it reinterprets a same-size format
@@ -50,6 +50,15 @@ typedef struct {
     const VkTexImage *img;               // the image (fb_usage, fb_learned)
     uint8_t scale;                       // VkTexImage.scale
 } VkExecTarget;
+
+// The host effects after the lighting composite (contact shadows, reflections, god rays) can write the
+// B10G11R11 scene colour in place when its image was made with storage usage (vk_scene_storage_wanted,
+// vk_contact.c: contact shadows, a Vulkan AO mode or one of those effects on at the start). Without it they
+// write a work image and blit it back, which is also what an effect switched on in play does until a restart.
+static inline int vk_exec_scene_in_place(const VkExecTarget *scene) {
+    return scene->img && scene->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !scene->level &&
+           (scene->img->usage & VK_IMAGE_USAGE_STORAGE_BIT);
+}
 
 // TOTK_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
 typedef struct {
@@ -68,8 +77,16 @@ typedef struct {
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
 // decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
 // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), or frame generation's copy of the picture before the HUD (vk_dlaa.c:
-// vk_dlaa_hud_plan, vk_dlaa_exec). The chunk that holds the op records it.
-enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD };
+// vk_dlaa_hud_plan, vk_dlaa_exec), or SMAA's passes over the scene in the game's FXAA's place (vk_smaa.c:
+// vk_smaa_plan, vk_smaa_exec). The chunk that holds the op records it.
+enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SMAA };
+enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO, AO_SSDO };
+typedef struct {
+    int mode;
+    uint32_t quality;
+    float strength, radius;
+} VkAoSettings;
+
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     uint32_t pos;                        // vk_exec.c: that op's position (VkExec.pos before it), what run_job matches:
@@ -83,10 +100,19 @@ typedef struct VkExecJob {
                                          // (no img: none in this frame)
     VkTextureRef encl;                   // contact: the enclosure cube, if still live at execution
     float pc[16];                        // the march's push constants
+    float znear;                         // contact: the camera's near plane in metres; the game's linear depth target holds
+                                         // (z - znear) / (zfar - znear) with zfar = pc[2] (0: treated as z / zfar)
+    VkExecTarget aux[2];                 // contact: the G-buffer's targets 0 and 3 for the reflections (vk_ssr.c)
+    float fx_fade;                       // contact: 0 in the title and the game's menus, ramping to 1 in play
+                                         // (vk_contact.c menu gate); effects scale their strength by it
+    float cam_view[12];                  // contact: the scene camera block's view rows 0-2 (3x4, world to view),
+                                         // for the own far shadow map's world-space patch matrix; zero: none read
 } VkExecJob;
 
-// An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them).
-typedef struct { uint64_t lo, hi; const uint8_t *data; } VkExecUpd;
+// An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them). old, set by
+// the scan with TOTK_CHUNK_LEAN: an earlier GPU write of the submission (a copy, a fill, a shader's storage write) covers
+// part of the range, so a chunk copies the update at once instead of overlaying it.
+typedef struct { uint64_t lo, hi; const uint8_t *data; int old; } VkExecUpd;
 
 struct VkExecDraw;   // vk_exec_draw.c: the memos and command buffer state of one recording context
 
@@ -109,6 +135,7 @@ typedef struct VkExec {
 
     // ---- render targets (OP_SET_RT) and the current pass
     p_set_rt rt;                         // last OP_SET_RT payload (a change ends the open pass); rt.n 0, no depth: none
+    VkAoSettings ao;                     // snapshotted for the frame and copied into each replay chunk
     int rt_resolved;                   // color[] and depth hold this command buffer's images for rt
     VkExecTarget color[8], depth;        // resolved targets
     uint32_t pass_w, pass_h, pass_layers;            // render area and layer count of the open (or next) pass
@@ -148,7 +175,8 @@ typedef struct VkExec {
     p_prog_stage prog_st[3];
     NVNbufferRange vbuf[16];             // OP_BIND_VBUF
     p_bind_buf ubo[6][18], ssbo[6][16];  // OP_BIND_UBO / OP_BIND_SSBO per stage and index
-    uint64_t tex[6][128], samp[6][128], img[6][32];   // OP_BIND_TEX / OP_BIND_SAMP / OP_BIND_IMG handles per stage
+    uint64_t tex[6][128], img[6][32];   // OP_BIND_TEX / OP_BIND_IMG handles per stage (OP_BIND_SAMP keeps none: a
+                                        // texture handle carries its sampler id, so nothing read the sampler slots)
 
     // ---- vk_exec_xfer.c slots (render enable, conditional rendering): left empty by vk_exec.c
     int render_disabled;                 // OP_RENDER_ENABLE false or a failed OP_RENDER_COND: clears and draws skip
@@ -196,9 +224,12 @@ typedef struct VkExec {
     uint64_t pipe_gen, pipe_dyn;
     uint32_t fbl_serial;
 
-    // ---- vk_exec_xfer.c: the occlusion query of the open pass and the queries closed since the last report or reset
+    // ---- vk_exec_xfer.c: the occlusion query of the open pass and the queries closed since the last flush
     int oq_open;                         // slot of the active query, -1 none
     uint32_t *oq_seg, oq_nseg, oq_capseg;
+    uint32_t oq_seg_base;                // start of current segment inside oq_seg
+    void *oq_ops;                        // batched OqOp entries flushed at submission/chunk end
+    uint32_t oq_nops, oq_capops;
     int oq_lost;                         // the segment missed a draw (ring full)
 
     struct VkExecDraw *draw;             // vk_exec_draw.c, made on the context's first draw op
@@ -215,6 +246,8 @@ typedef struct VkExec {
     uint32_t wpos_i, wpos_end;           // the next of them, and the end of the chunk's
     uint32_t pos;                        // ops of the submission up to and with it (the scan's too)
 } VkExec;
+
+VkAoSettings vk_ao_snapshot(void);
 
 #define VK_EXEC_STATE_BEGIN offsetof(VkExec, rt)
 #define VK_EXEC_STATE_END offsetof(VkExec, fr)
@@ -261,6 +294,11 @@ int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img)
 // The recording threads of the chunked replay as this run read TOTK_REPLAY_WORKERS (0 off), -1 before the first
 // submission read it (the settings menu shows it).
 int vk_exec_replay_workers(void);
+// TOTK_CHUNK_LEAN for the chunked submission being recorded (1: its chunks overlay uniform updates as the sequential
+// replay does), and vk_exec_draw.c's hook at the start of a chunk's recording.
+int vk_exec_chunk_lean(void);
+void vk_exec_draw_chunk_begin(VkExec *ex);
+void vk_exec_draw_epoch_bump(VkExec *ex);   // the scan's state copied back: generation memos stop answering
 // vk_exec_draw.c, for the state scan of a chunked replay: the storage ranges the shaders of a draw (dispatch 0) or a
 // dispatch at state s write, as {address, size} into out; their count, or -1 when there are more than max or a stage's
 // shader is not known yet (no context has translated it). Reads uniform blocks through s->upd like a chunk.
@@ -343,6 +381,25 @@ void vk_contact_pass_begin(VkExec *ex);
 void vk_contact_flush(VkExec *ex);
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j);
 void vk_contact_exec(VkExec *ex, const VkExecJob *j);
+// vk_reshade.c: reshade_depth on (read once), and the frame's linear depth into ReShade's depth image (from
+// vk_contact_exec, at the composite).
+int vk_reshade_depth_on(void);
+void vk_reshade_record(VkExec *ex, const VkExecTarget *depth, float zfar);
+// vk_color.c: the frame's linear depth copied for the depth-aware sharpening on the present colour pass
+// (from vk_contact_exec, at the composite, when vk_sharpen_depth_wanted).
+void vk_color_depth_record(VkExec *ex, const VkExecJob *j);
+// vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
+// projection in pc[0..2]). Nothing when both settings are off.
+void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
+// vk_godrays.c: the light shafts, recorded by vk_contact_exec after the reflections from the same job (scene, depth,
+// the sun target and the projection and light direction in pc[0..6]). Nothing when the setting is off.
+void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
+// vk_fog.c: the volumetric fog, recorded by vk_contact_exec before the shafts from the same job (scene,
+// depth, the sun target, the enclosure cube, the projection, light direction and cam_view rows).
+// Nothing when the setting is vanilla.
+void vk_fog_exec(VkExec *ex, const VkExecJob *j);
+void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances, uint64_t ibuf, int32_t base,
+                           int32_t base_inst);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

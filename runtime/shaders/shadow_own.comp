@@ -1,0 +1,124 @@
+#version 450
+// The own far shadow map's composite (runtime/vk_shadow_own.c, shadow_far = own|own_plus). Two cascades of
+// our own, P1 for receivers 120-320 m out and P2 for 320-640 m, each a 2048 D16 map the guest's far-cascade
+// casters were re-drawn into with our matrix patched over theirs. This pass darkens the composed scene
+// colour only where the game's own sun visibility (the half-resolution lighting target's alpha) says the
+// pixel is in direct sun, so the far map never double-darkens what the game's cascades already shadow, and
+// caves and night (visibility 0) are untouched. The receiver's view-space position comes from the linear
+// depth, its normal from that depth's neighbours (as contact_shadow.comp), pushed along the normal by a
+// texel-scaled bias before the map lookup; PCF is 3x3 on P1 and 5x5 on P2. The bands cross-fade at 300-320 m,
+// fade in over 120-160 m where the game's cascades take over, and fade out by 640 m and at the map edges.
+// Debug (shadow_far_debug): 1 the shadow factor in grey, 2 the two maps side by side, 3 the coverage tint.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;   // the lit scene colour, darkened in place
+layout(binding = 1) uniform sampler2D lin_depth;             // (z - near) / (far - near), full resolution
+layout(binding = 2) uniform sampler2D sun_vis;               // half-resolution lighting: alpha is sun visibility
+layout(binding = 3) uniform sampler2D map_p1;                // own cascade P1, D16 sampled as float
+layout(binding = 4) uniform sampler2D map_p2;                // own cascade P2
+layout(binding = 5) uniform Params {
+    mat4 m1;       // view space -> P1 clip space (rows u, v, depth, w; depth 0 at the sun side, 1 far)
+    mat4 m2;       // view space -> P2 clip space
+    vec4 proj;     // projection x scale, y scale, far plane, near plane (0: depth is z / far)
+    vec4 size;     // scene width, height, 1/width, 1/height
+    vec4 light;    // view-space direction toward the sun (xyz), strength 0..1 (w)
+    vec4 params;   // debug mode, normal-bias scale, P1 age fade, P2 age fade
+    vec4 bands;    // P1 near, P1 fade-in end, P1 far (= P2 near), P2 far, in metres of view depth
+    vec4 misc;     // P1 texel in metres, P2 texel in metres, P1 valid, P2 valid
+} pc;
+
+float metres(float d) {
+    return pc.proj.w + d * (pc.proj.z - pc.proj.w);
+}
+
+vec3 view_pos(ivec2 px, float z) {
+    vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec3 pos_at(ivec2 px) {
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    ivec2 q = clamp(px, ivec2(0), last);
+    return view_pos(q, metres(texelFetch(lin_depth, q, 0).x));
+}
+
+// The surface normal from the linear depth, nearer neighbour per axis (contact_shadow.comp's way), toward
+// the camera.
+vec3 normal_at(ivec2 px, vec3 p) {
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    vec3 l = pos_at(px - ivec2(1, 0)), r = pos_at(px + ivec2(1, 0));
+    vec3 d = pos_at(px - ivec2(0, 1)), u = pos_at(px + ivec2(0, 1));
+    bool take_r = px.x == 0 || (px.x < last.x && abs(r.z - p.z) < abs(p.z - l.z));
+    bool take_u = px.y == 0 || (px.y < last.y && abs(u.z - p.z) < abs(p.z - d.z));
+    vec3 dx = take_r ? r - p : p - l;
+    vec3 dy = take_u ? u - p : p - d;
+    vec3 n = normalize(cross(dx, dy));
+    return dot(n, p) > 0.0 ? -n : n;
+}
+
+// One cascade's shadow at a receiver: 0 lit, 1 shadowed, faded at the map's edges. The stored depth is
+// smaller toward the sun, so a texel nearer the sun than the receiver (by more than the depth bias, in
+// stored-depth units) shadows it.
+float cascade_shadow(sampler2D map, mat4 m, vec3 p, vec3 n, float texel_m, int radius) {
+    vec3 q = p + n * (texel_m * pc.params.y) + pc.light.xyz * (texel_m * 0.5);
+    vec4 clip = m * vec4(q, 1.0);
+    vec2 uv = clip.xy * 0.5 + 0.5;
+    float edge = smoothstep(0.0, 0.03, uv.x) * smoothstep(1.0, 0.97, uv.x) *
+                 smoothstep(0.0, 0.03, uv.y) * smoothstep(1.0, 0.97, uv.y);
+    if (edge <= 0.0 || clip.z < 0.0 || clip.z > 1.0) return 0.0;
+    ivec2 base = clamp(ivec2(clamp(uv, 0.0, 1.0) * 2048.0), ivec2(radius), ivec2(2047 - radius));
+    float bias = 0.0005 + texel_m * 0.001;
+    float sum = 0.0, taps = 0.0;
+    for (int dy = -radius; dy <= radius; dy++)
+        for (int dx = -radius; dx <= radius; dx++) {
+            sum += texelFetch(map, base + ivec2(dx, dy), 0).x < clip.z - bias ? 1.0 : 0.0;
+            taps += 1.0;
+        }
+    return sum / taps * edge;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    vec3 colour = imageLoad(scene, px).rgb;
+    float debug = pc.params.x;
+    if (debug == 2.0) {   // the two maps side by side, depth as grey (dark: near the sun, a caster)
+        vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
+        ivec2 t = ivec2(vec2(fract(uv.x * 2.0), uv.y) * 2048.0);
+        float d = uv.x < 0.5 ? texelFetch(map_p1, t, 0).x : texelFetch(map_p2, t, 0).x;
+        imageStore(scene, px, vec4(vec3(d), 1.0));
+        return;
+    }
+    float raw = texelFetch(lin_depth, px, 0).x;
+    float z = metres(raw);
+    float w1 = smoothstep(pc.bands.x, pc.bands.y, z) * (1.0 - smoothstep(pc.bands.z - 20.0, pc.bands.z, z)) *
+               pc.misc.z * pc.params.z;
+    float w2 = smoothstep(pc.bands.z - 20.0, pc.bands.z, z) * (1.0 - smoothstep(pc.bands.w - 40.0, pc.bands.w, z)) *
+               pc.misc.w * pc.params.w;
+    if (raw >= 0.9999 || (w1 <= 0.0 && w2 <= 0.0)) {
+        if (debug > 0.0) imageStore(scene, px, vec4(colour * 0.5, 1.0));
+        return;
+    }
+    vec3 p = view_pos(px, z);
+    vec3 n = normal_at(px, p);
+    float lit = smoothstep(0.0, 0.3, dot(n, pc.light.xyz));
+    float vis = texelFetch(sun_vis, px / 2, 0).a;
+    float gate = smoothstep(0.75, 0.95, vis);   // only where the game's visibility says full sun
+    float shadow = 0.0;
+    if (w1 > 0.0) shadow += w1 * cascade_shadow(map_p1, pc.m1, p, n, pc.misc.x, 1);
+    if (w2 > 0.0) shadow += w2 * cascade_shadow(map_p2, pc.m2, p, n, pc.misc.y, 2);
+    shadow /= max(w1 + w2, 0.001);
+    float band = clamp(w1 + w2, 0.0, 1.0);
+    if (debug == 1.0) {
+        imageStore(scene, px, vec4(vec3(1.0 - shadow * gate * lit), 1.0));
+        return;
+    }
+    if (debug == 3.0) {
+        vec3 tint = vec3(w1, w2, gate * lit) * (0.35 + 0.65 * shadow);
+        imageStore(scene, px, vec4(colour * 0.4 + tint, 1.0));
+        return;
+    }
+    float factor = 1.0 - pc.light.w * band * gate * lit * shadow;
+    imageStore(scene, px, vec4(colour * factor, 1.0));
+}

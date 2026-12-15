@@ -56,7 +56,8 @@ int menu_cursor_dialogue(void);
 // A menu screen (not the ability wheel, a D-pad strip or the map) has the game's focus box, whichever device was used
 // last: input.c turns the scroll wheel into steps of its focus. 0 with the menu cursor off.
 int menu_cursor_menu(void);
-// A D-pad strip's screen (ShortCut_00) is open; it has no focus box while held. 0 with the menu cursor off.
+// A D-pad strip's screen (ShortCut_00) is open, or the chest's full-pouch strip (TreasureFullShortCut_00);
+// neither has a focus box. 0 with the menu cursor off.
 int menu_cursor_strip(void);
 // The Purah Pad's camera is open: its frame and pointer without the map the Scope has. 0 with the menu cursor off.
 int menu_cursor_camera(void);
@@ -65,10 +66,22 @@ int menu_cursor_camera(void);
 // parts layout parts with root pane root (usable_out: it can be pressed), 0 none; the load list's first entry with a
 // save; the focus to node (1 once it is there)
 int menu_ui_open(const char *layout);
+// menu_cursor.c: the title or a game menu is up (not dialogue, the wheel, strips, the Purah camera or play):
+// the host effects stay off there and fade back in on return to play (vk_contact.c, vk_color.c).
+int menu_fx_blocked(void);
+// menu_cursor.c: the title menu or one of its save lists is up (Title_00, SystemLoadList_00, SystemSaveLoad_00):
+// the title keeps the game's own picture whole, so the present effects that a game menu keeps (SMAA in the
+// FXAA's place, the FSR 1 window scale) and frame generation stay off there too. Cached like
+// menu_fx_blocked.
+int menu_title_open(void);
 int menu_ui_focus(char *screen, size_t n, uint64_t *node);
 uint64_t menu_ui_button(const char *parts, const char *root, int *usable_out);
 uint64_t menu_ui_first_save(void);
 int menu_ui_focus_to(uint64_t node);
+// menu_cursor.c: relabel the load list entry at rank (newest first) from the game's autosave label to label
+// (UTF-8), only when that entry's label buffer is its own and the new text fits; 1 done, 0 not (the entries'
+// texts are logged once per list opening either way, so a miss shows what the game put there)
+int menu_ui_quicksave_label(int rank, const char *label);
 // quicksave.c (TOTK_QUICKSAVE): keys: the keys held now, its two keys (TOTK_QUICKSAVE_KEY, TOTK_QUICKLOAD_KEY) start
 // it when pressed and act is set, and are cleared from down either way; request: save (0) or load (1), as the keys
 // and the script lines QUICKSAVE / QUICKLOAD do; guest: once per game pad read on the game thread, where quick save

@@ -81,7 +81,9 @@ static struct {
     int push_stage;                    // GFX_STAGE_* whose set is pushed with independent layouts
     int no_push;                       // TOTK_PUSH_STAGE=none (default on ANV): every set comes from the pools
     int gpl;                           // draws whose pipeline is building get a fast-linked one (vk_caps.gpl)
-    struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
+    struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4];
+             uint64_t opt_builds, opt_parked, opt_by_uses, opt_by_age, opt_never, draws_fast, draws_opt;
+             double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max, opt_ms, opt_max, swap_ms, swap_max; } g;
     int vs_outs_all;                   // TOTK_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
     int dyn_vi, dyn_clamp, dyn_poly, dyn_blend_en, dyn_blend_eq, dyn_wmask, dyn_a2c;
     uint32_t spv_mark;                 // nonzero: the value of the constant make_module adds (spirv_mark)
@@ -151,6 +153,8 @@ typedef struct Pipe {
     const struct Layout *lay;          // graphics: the layout it was entered with
     VkPipeline fast;                   // GPL: the fast-linked pipeline (kept until shutdown: recorded draws use it)
     uint8_t fast_tried;
+    uint32_t uses;                     // lookups that drew the fast pipeline while its optimised build was parked
+    uint8_t seen_marked;               // a draw asked for it this session: its key record's last-seen is current
     size_t key_size;
     uint8_t key[];
 } Pipe;
@@ -195,11 +199,50 @@ static void cache_path_init(void) {
 // session, 5.7 GB written). The caches only grow, so an equal size means nothing new.
 static size_t saved_size;
 
+static int fast_only(void);
+static int cache_gc_on(void);          // cache_gc (below, with the pipeline keys)
+static int pipe_cache_max_mib(void);   // pipe_cache_max_mib
+
 static void cache_load(VkCtx *c) {
     cache_path_init();
+    // pipe_fast_only leaves nothing in that file to hit, and a cache loaded anyway is not dropped: the driver carries
+    // every entry it was handed into the next save, so a session under the setting would copy the hundreds of
+    // megabytes of optimised builds an earlier session wrote back out at the autosave and at exit, for pipelines it
+    // never builds. Such a session starts empty instead. Without GPL there is no fast link to keep, so the setting is
+    // inert and the cache loads as before.
+    int load = !fast_only() || !P.gpl;
+    // pipe_cache_max_mib: the driver's cache is opaque -- no entry of it can be named, let alone pruned -- so
+    // over the cap it is regenerated instead: the old file is renamed aside (one generation kept, rename it
+    // back to undo) and this session starts empty. The prewarm rebuilds the pipelines pipeline-keys.bin
+    // references into the fresh cache (the driver's own disk cache carries the compiles, so the start costs
+    // what a start without the file costs), and the next save writes a cache of referenced pipelines only,
+    // without the dead generations of old mods, settings and variants the old file had accumulated. A cache
+    // that is still over the cap after regenerating rotates again next start; the log says to raise the cap.
+    if (load && cache_gc_on() && pipe_cache_max_mib() > 0 && P.cache_path[0]) {
+        FILE *probe = fopen(P.cache_path, "rb");
+        long len = -1;
+        if (probe) {
+            fseek(probe, 0, SEEK_END);
+            len = ftell(probe);
+            fclose(probe);
+        }
+        if (len > (long)pipe_cache_max_mib() * 1024 * 1024) {
+            char old[PLAT_PATH_MAX * 2 + 8];
+            snprintf(old, sizeof old, "%s.old", P.cache_path);
+            remove(old);
+            if (!rename(P.cache_path, old))
+                rt_log("vk_pipeline: %s is %.1f MB, over the %d MiB cap (pipe_cache_max_mib): renamed to %s and "
+                       "regenerated from the referenced pipelines; raise the cap if it is still over it after "
+                       "this start", P.cache_path, (double)len / 1e6, pipe_cache_max_mib(), old);
+            else
+                rt_log("vk_pipeline: %s is %.1f MB, over the %d MiB cap (pipe_cache_max_mib), but could not be "
+                       "renamed aside; it is read as before", P.cache_path, (double)len / 1e6,
+                       pipe_cache_max_mib());
+        }
+    }
     void *data = NULL;
     size_t size = 0;
-    FILE *f = P.cache_path[0] ? fopen(P.cache_path, "rb") : NULL;
+    FILE *f = (load && P.cache_path[0]) ? fopen(P.cache_path, "rb") : NULL;
     if (f) {
         fseek(f, 0, SEEK_END);
         long len = ftell(f);
@@ -217,6 +260,10 @@ static void cache_load(VkCtx *c) {
         }
     }
     if (size) rt_log("vk_pipeline: cache read: %.1f MB", (double)size / 1e6);
+    if (!load && P.cache_path[0])
+        rt_log("vk_pipeline: %s not read: pipe_fast_only builds no pipeline an entry of it could hit", P.cache_path);
+    if (fast_only() && !P.gpl)
+        rt_log("vk_pipeline: pipe_fast_only has no effect without the graphics pipeline library (TOTK_GPL)");
     VkPipelineCacheCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size,
                                     .pInitialData = size ? data : NULL};
     if (vkCreatePipelineCache(c->device, &ci, NULL, &P.cache) != VK_SUCCESS) {
@@ -2062,9 +2109,18 @@ static VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const Layout *lc
 // cache_use). Compute pipelines stay synchronous: a skipped
 // dispatch can change what the game computes.
 //
-// Two queues: draws' misses (A.head) and the boot prebuild (A.low, see "pipeline keys" below). Workers take the low
-// queue only when the other is empty and run its jobs at PLAT_PRIO_BELOW_NORMAL, so guest threads win. A draw
-// that finds a prebuild job still queued moves it to the draw queue; one that finds it running raises its worker.
+// Two queues: draws' misses (A.head) and the low queue (A.low: the boot prebuild, see "pipeline keys" below, and
+// optimised builds behind a fast link). Workers take the low queue only when the other is empty and run its jobs at
+// PLAT_PRIO_BELOW_NORMAL, so guest threads win. A draw that finds a prebuild job still queued moves it to the draw
+// queue; one that finds it running raises its worker. Optimised builds join the low queue at its tail (FIFO: the
+// pipeline fast-linked first is optimised first) and at most TOTK_PIPE_OPT_WORKERS of them run at once (default 1:
+// on a CPU-bound machine three below-normal builds still take SMT siblings and driver locks from the replay), and
+// only after the pipeline proved it is used: a fast-linked pipeline's job is parked (A.parked, no worker, not in
+// A.inflight) until TOTK_PIPE_OPT_USES lookups drew it (default 4; 0 builds at once, as before) or it was drawn at
+// least twice and 15 s passed (opt_age_scan, for pipelines the draw memo mostly serves). A pipeline drawn once
+// keeps its fast link for the session and never pays the monolithic build. Prebuild jobs are exempt from both the
+// parking and the cap: a recorded pipeline already proved its use in an earlier session, and the boot prewarm
+// waits for them. The `opt:` log line (opt_report) counts what this saves and what it costs.
 typedef struct Job {
     struct Job *next, *prev;           // prev: low queue only
     Pipe *p;
@@ -2072,6 +2128,8 @@ typedef struct Job {
     uint32_t fs_off;
     uint8_t low;                       // in the low queue, or running at below-normal priority
     uint8_t prebuild, demanded;        // from the key file; a draw asked for it before it was ready
+    uint8_t parked, counted;           // parked: waiting for uses (A.parked); counted: stats and keys noted at parking
+    double fast_ms, low_ms;            // now_ms() of the fast link and of joining the low queue (the opt: line)
     int worker;                        // running on A.thread[worker]; -1 queued
     VkPipeState s;
     GKey k;
@@ -2085,8 +2143,10 @@ static struct {
     PlatThread *thread[MAX_WORKERS];
     uint8_t prio_low[MAX_WORKERS];     // worker runs below normal (under P.lock)
     Job *head, *tail;                  // draws' misses
-    Job *low, *low_tail;               // prebuild
-    uint32_t inflight;                 // queued or running, both queues
+    Job *low, *low_tail;               // prebuild and optimised builds, FIFO
+    Job *parked;                       // optimised builds waiting for their pipeline to prove its use
+    int draining;                      // workers_drain: no parked job is promoted any more
+    uint32_t inflight;                 // queued or running, both queues (parked jobs are not counted)
     int low_running;                   // pool workers running a job taken from the low queue
     PlatCond idle;           // with P.lock: no job queued or running
 } A = {.idle = PLAT_COND_INIT};
@@ -2102,24 +2162,41 @@ static struct {
 // built the pipeline and appended by the present thread (vk_pipeline_autosave) or at exit (vk_pipeline_save). A file
 // with another magic, version or record size is ignored and rewritten. Bump KEYS_VERSION when VkPipeState or the
 // record changes meaning without changing size.
-#define KEYS_VERSION 3                 // 3: shaders named by input id (gfx_shader.c)
+//
+// Expiry (cache_gc, cache_gc_sessions): a record carries the last session a draw asked for its pipeline
+// (last_seen; a prebuild alone does not count, or nothing would ever expire). Sessions are counted from the
+// records themselves -- this session is one past the newest last_seen in the file -- so no counter file can
+// disagree with the records. At open, records no draw has asked for in more than cache_gc_sessions sessions
+// (default 8, 0: never) are dropped and the file is compacted at the first flush: a pipeline from a zone not
+// revisited stops being rebuilt at every start, and if play asks for it again it is simply recorded anew.
+// Version 3 records have no last_seen (the field was padding): they are taken as seen in the first session
+// under this scheme, so expiry starts counting from the upgrade, never retroactively. Compaction and the
+// last-seen updates are written whole and atomically (plat_file_write_atomic) at the first flush and at exit;
+// the 2 s appends in between carry new records only, so a crash loses at most one session of last-seen
+// updates, which only delays an expiry. The records stay in memory for the session (about a megabyte), which
+// is what makes the whole-file write and the seen marking cheap.
+#define KEYS_VERSION 4                 // 4: last_seen (3: shaders named by input id, gfx_shader.c)
 typedef struct { char magic[8]; uint32_t version, rec_size; } KeysHeader;
 typedef struct {
     uint8_t vs[32], fs[32];            // gfx_shader_input_id of each stage; fs all zero with has_fs 0
-    uint32_t has_fs, pad;
+    uint32_t has_fs, last_seen;        // last_seen: session a draw last asked for it (0: not yet, version 3)
     VkPipeState s;                     // vs, fs zero
 } KeyRec;
 static struct {
     char path[PLAT_PATH_MAX * 2];
     int stopped;                       // under P.lock: no more writes until the next boot checks the tail
     int header_ok;                     // the file exists with our header: append
-    uint64_t *seen;                    // open addressing set of record hashes (0 empty)
+    uint64_t *seen;                    // open addressing map of record hash -> index + 1 in file (0 empty)
+    uint32_t *seen_idx;
     uint32_t seen_cap, seen_n;
     KeyRec *pend;                      // records not written yet
     uint32_t pend_n, pend_cap;
-    uint8_t *file;                     // the file as read at boot, until the prewarm is done with it
-    size_t file_n;                     // records in it
-    PlatMutex io;                        // one writer
+    uint8_t *file;                     // every kept record, all session: the prewarm's list and the compaction's
+    size_t file_n, file_cap;           // records in it, and its capacity
+    uint32_t session;                  // this session's number (one past the newest last_seen at open)
+    int rewrite;                       // the file is rewritten whole at the next flush (migration, compaction)
+    uint32_t seen_gen;                 // last-seen updates not yet written whole (a generation, for the flush)
+    PlatMutex io;                      // one writer
     // prebuild progress (under P.lock)
     int loading;                       // the prewarm still queues records
     int warm;                          // vk_pipeline_prewarm owns the file (prebuild_start leaves it)
@@ -2128,72 +2205,173 @@ static struct {
     double t0;                         // now_ms() when the prebuild started
 } K = {.io = PLAT_MUTEX_INIT};
 
+// cache_gc (default 1): the collection of the shader pack (tools/pack_shader_cache.py, at pack time), the
+// pipeline-keys expiry below and the pipeline-cache cap (cache_load) share the switch. Read once: a restart
+// setting, so a session never changes its mind halfway.
+static int cache_gc_on(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_bool("TOTK_CACHE_GC");
+    return v;
+}
+
+// pipe_cache_max_mib (default 256, 0: no cap): cache_load regenerates pipeline-cache.bin over it.
+static int pipe_cache_max_mib(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_int("TOTK_PIPE_CACHE_MAX_MIB");
+    return v < 0 ? 0 : v;
+}
+
+// cache_gc_sessions (default 8, 0: records never expire): sessions without a draw before a record is dropped.
+static int cache_gc_sessions(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_int("TOTK_CACHE_GC_SESSIONS");
+    return v < 0 ? 0 : v;
+}
+
 static uint64_t rec_hash(const KeyRec *r) {
-    uint64_t h = fnv(FNV0, r, sizeof *r);
+    // last_seen is not part of the record's identity: the same pipeline seen in another session is the same record.
+    uint64_t h = fnv(FNV0, r, 68);    // vs, fs, has_fs
+    h = fnv(h, &r->s, sizeof r->s);
     return h ? h : 1;
 }
 
-// 1 if h was new. Caller holds P.lock.
-static int seen_add(uint64_t h) {
+// The index of h's record, or -1. Caller holds P.lock.
+static int seen_find(uint64_t h) {
+    if (!K.seen_cap) return -1;
+    uint32_t j = (uint32_t)h & (K.seen_cap - 1);
+    while (K.seen[j]) {
+        if (K.seen[j] == h) return (int)K.seen_idx[j] - 1;
+        j = (j + 1) & (K.seen_cap - 1);
+    }
+    return -1;
+}
+
+// Maps h to record idx. Caller holds P.lock.
+static void seen_put(uint64_t h, uint32_t idx) {
     if ((K.seen_n + 1) * 2 > K.seen_cap) {
         uint32_t cap = K.seen_cap ? K.seen_cap * 2 : 4096;
         uint64_t *t = calloc(cap, sizeof *t);
-        if (!t) return 1;
+        uint32_t *ti = calloc(cap, sizeof *ti);
+        if (!t || !ti) {
+            free(t), free(ti);
+            return;
+        }
         for (uint32_t i = 0; i < K.seen_cap; i++) {
             if (!K.seen[i]) continue;
             uint32_t j = (uint32_t)K.seen[i] & (cap - 1);
             while (t[j]) j = (j + 1) & (cap - 1);
-            t[j] = K.seen[i];
+            t[j] = K.seen[i], ti[j] = K.seen_idx[i];
         }
-        free(K.seen);
-        K.seen = t, K.seen_cap = cap;
+        free(K.seen), free(K.seen_idx);
+        K.seen = t, K.seen_idx = ti, K.seen_cap = cap;
     }
     uint32_t j = (uint32_t)h & (K.seen_cap - 1);
     while (K.seen[j]) {
-        if (K.seen[j] == h) return 0;
+        if (K.seen[j] == h) {
+            K.seen_idx[j] = idx + 1;
+            return;
+        }
         j = (j + 1) & (K.seen_cap - 1);
     }
-    K.seen[j] = h;
+    K.seen[j] = h, K.seen_idx[j] = idx + 1;
     K.seen_n++;
-    return 1;
 }
 
 static void rec_fill(KeyRec *r, const VkPipeState *s) {
     memset(r, 0, sizeof *r);
     memcpy(r->vs, gfx_shader_input_id(s->vs), 32);
     if (s->fs) memcpy(r->fs, gfx_shader_input_id(s->fs), 32), r->has_fs = 1;
+    r->last_seen = K.session;
     r->s = *s;
     r->s.vs = r->s.fs = NULL;
     r->s.prim_restart = 0;   // dynamic state: the same pipeline either way
 }
 
-// A pipeline was built for a draw: queue its record for the file. Caller holds P.lock.
+// A draw asked for pipeline s (built now, or found prebuilt): its record is current as of this session, and a
+// pipeline with no record yet gets one queued for the file. Caller holds P.lock.
 static void keys_note(const VkPipeState *s) {
     if (!A.on || !K.path[0] || K.stopped) return;
     static const uint8_t none[32];
     if (s->fs && !memcmp(gfx_shader_input_id(s->fs), none, 32)) return;   // the runtime's own shader (gfx_shader_own)
     KeyRec r;
     rec_fill(&r, s);
-    if (!seen_add(rec_hash(&r))) return;
+    int at = seen_find(rec_hash(&r));
+    if (at >= 0) {
+        KeyRec *have = (KeyRec *)K.file + at;
+        if (have->last_seen != K.session) have->last_seen = K.session, K.seen_gen++;
+        return;
+    }
+    if (K.file_n == K.file_cap) {
+        size_t cap = K.file_cap ? K.file_cap * 2 : 1024;
+        uint8_t *t = realloc(K.file, cap * sizeof(KeyRec));
+        if (!t) return;
+        K.file = t, K.file_cap = cap;
+    }
     if (K.pend_n == K.pend_cap) {
         uint32_t cap = K.pend_cap ? K.pend_cap * 2 : 64;
         KeyRec *t = realloc(K.pend, cap * sizeof *t);
         if (!t) return;
         K.pend = t, K.pend_cap = cap;
     }
+    ((KeyRec *)K.file)[K.file_n] = r;
+    seen_put(rec_hash(&r), (uint32_t)K.file_n);
+    K.file_n++;
     K.pend[K.pend_n++] = r;
 }
 
-// Appends the pending records (present thread or exit; never the render thread).
-static void keys_flush(void) {
+// Writes the pending records (present thread or exit; never the render thread). force (the exit save) also
+// writes the last-seen updates whole; a pending migration or compaction is written whole at any flush. The
+// whole write is atomic, so a crash mid-write leaves the previous file whole and the expiry is simply
+// applied again at the next open.
+static void keys_flush(int force) {
     if (!K.path[0]) return;
     plat_mutex_lock(&K.io);
     plat_mutex_lock(&P.lock);
-    KeyRec *r = K.pend;
-    uint32_t n = K.stopped ? 0 : K.pend_n;
-    K.pend = NULL, K.pend_n = K.pend_cap = 0;
+    // A stopped recording (a failed append or trim, an unreadable file) writes nothing more this run:
+    // later appends would misalign the file, and a whole rewrite would clobber a file that could not be read.
+    int whole = !K.stopped && (K.rewrite || (force && K.seen_gen));
+    KeyRec *all = NULL;
+    size_t all_n = 0;
+    uint32_t gen = K.seen_gen, pend_at = K.pend_n;
+    if (whole && (all = malloc((K.file_n + 1) * sizeof *all))) {
+        memcpy(all, K.file, K.file_n * sizeof *all);
+        all_n = K.file_n;
+    } else {
+        whole = 0;
+    }
+    KeyRec *r = NULL;
+    uint32_t n = 0;
+    if (!whole) {
+        r = K.pend;
+        n = K.stopped ? 0 : K.pend_n;
+        K.pend = NULL, K.pend_n = K.pend_cap = 0;
+    }
     plat_mutex_unlock(&P.lock);
-    if (n) {
+    if (whole) {
+        size_t bytes = sizeof(KeysHeader) + all_n * sizeof(KeyRec);
+        uint8_t *buf = malloc(bytes + 1);
+        int ok = buf != NULL;
+        if (ok) {
+            KeysHeader h = {{'T', 'O', 'T', 'K', 'P', 'K', 'E', 'Y'}, KEYS_VERSION, sizeof(KeyRec)};
+            memcpy(buf, &h, sizeof h);
+            memcpy(buf + sizeof h, all, all_n * sizeof(KeyRec));
+            ok = plat_file_write_atomic(K.path, buf, bytes);
+        }
+        free(buf);
+        plat_mutex_lock(&P.lock);
+        if (ok) {
+            K.header_ok = 1, K.rewrite = 0;
+            if (K.seen_gen == gen) K.seen_gen = 0;
+            // The snapshot's pending records are in the file now; ones noted during the write stay pending
+            // and are appended by the next flush, after the whole file they follow.
+            if (K.pend_n > pend_at) memmove(K.pend, K.pend + pend_at, (K.pend_n - pend_at) * sizeof *K.pend);
+            K.pend_n -= pend_at < K.pend_n ? pend_at : K.pend_n;
+        } else {
+            rt_log("vk_pipeline: cannot write %s", K.path);
+        }
+        plat_mutex_unlock(&P.lock);
+        free(all);
+    } else if (n) {
         FILE *f = fopen(K.path, K.header_ok ? "ab" : "wb");
         int ok = f != NULL;
         if (ok && !K.header_ok) {
@@ -2216,7 +2394,8 @@ static void keys_flush(void) {
     plat_mutex_unlock(&K.io);
 }
 
-// Reads the key file into K.file and its record hashes into the set. Caller holds P.lock (ensure_init).
+// Reads the key file into K.file and its record hashes into the map, dropping the expired records (above).
+// Caller holds P.lock (ensure_init).
 static void keys_open(void) {
     if (!A.on || !P.cache_path[0]) return;
     snprintf(K.path, sizeof K.path, "%s", P.cache_path);
@@ -2224,6 +2403,7 @@ static void keys_open(void) {
     if (fslash > slash) slash = fslash;
     snprintf(slash ? slash + 1 : K.path, sizeof K.path - (size_t)(slash ? slash + 1 - K.path : 0), "pipeline-keys.bin");
     gfx_shader_record_at(K.path);   // shader-answers.bin next to it (gfx_shader.c)
+    K.session = 1;
     FILE *f = fopen(K.path, "rb");
     if (!f && errno == ENOENT) return;
     KeysHeader h;
@@ -2231,28 +2411,60 @@ static void keys_open(void) {
     if (!f || fseek(f, 0, SEEK_END) || (len = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) goto failed;
     if (len >= (long)sizeof h && fread(&h, sizeof h, 1, f) != 1) goto failed;
     if (len < (long)sizeof h || memcmp(h.magic, "TOTKPKEY", 8) ||
-        h.version != KEYS_VERSION || h.rec_size != sizeof(KeyRec)) {
-        fclose(f);
+        (h.version != 3 && h.version != KEYS_VERSION) || h.rec_size != sizeof(KeyRec)) {
         rt_log("vk_pipeline: %s has another format or version; it is rewritten", K.path);
+        K.rewrite = 1;   // rewritten whole at the first flush (keys_flush)
+        fclose(f);
         return;
     }
     size_t n = ((size_t)len - sizeof h) / sizeof(KeyRec);
+    int torn = len != (long)(sizeof h + n * sizeof(KeyRec));   // a torn append: trimmed below
     if (n) {
         K.file = malloc(n * sizeof(KeyRec));
         if (!K.file || fread(K.file, sizeof(KeyRec), n, f) != n) goto failed;
+        K.file_n = K.file_cap = n;
+    }
+    K.header_ok = 1;
+    if (h.version != KEYS_VERSION) {   // migration: last_seen starts counting now
+        K.rewrite = 1;
     }
     fclose(f);
-    K.file_n = n;
-    K.header_ok = 1;
-    for (size_t i = 0; i < n; i++) seen_add(rec_hash((const KeyRec *)K.file + i));
-
-    // Keep the complete prefix in place. Rewriting it with "wb" could lose it on a second interrupted write.
-    size_t whole = sizeof h + n * sizeof(KeyRec);
-    if (whole != (size_t)len) {
+    KeyRec *recs = (KeyRec *)K.file;
+    uint32_t newest = 0;
+    for (size_t i = 0; i < K.file_n; i++)
+        if (recs[i].last_seen > newest) newest = recs[i].last_seen;
+    K.session = newest + 1;
+    int keep_sessions = cache_gc_on() ? cache_gc_sessions() : 0;
+    size_t kept = 0, expired = 0;
+    for (size_t i = 0; i < K.file_n; i++) {
+        if (!recs[i].last_seen) recs[i].last_seen = K.session;   // version 3: seen now, expiry counts from here
+        if (keep_sessions && K.session - recs[i].last_seen > (uint32_t)keep_sessions) {
+            expired++;
+            continue;
+        }
+        if (seen_find(rec_hash(&recs[i])) >= 0) continue;        // a duplicate the appends left: compact it away
+        recs[kept] = recs[i];
+        seen_put(rec_hash(&recs[kept]), (uint32_t)kept);
+        kept++;
+    }
+    if (expired || kept != K.file_n) K.rewrite = 1;
+    if (expired)
+        rt_log("vk_pipeline: pipeline keys: %zu records not asked for by a draw in over %d sessions dropped, "
+               "%zu kept (session %u); the file is compacted at the first save", expired, keep_sessions, kept,
+               K.session);
+    K.file_n = kept;
+    if (torn) {
+        // Keep the complete prefix in place. Rewriting it with "wb" could lose it on a second interrupted
+        // write; a pending whole rewrite (migration, compaction) is atomic and drops the tail either way,
+        // so a failed trim only stops the recording when no such rewrite is coming.
+        size_t whole = sizeof h + n * sizeof(KeyRec);
         if (plat_file_truncate(K.path, whole))
             rt_log("vk_pipeline: trimmed incomplete tail of %s to %zu bytes", K.path, whole);
-        else {
-            K.stopped = 1;
+        else if (K.rewrite) {
+            K.header_ok = 0;   // appends must not follow the tail until the whole rewrite lands
+            rt_log("vk_pipeline: cannot trim %s; it is rewritten whole at the first save", K.path);
+        } else {
+            K.header_ok = 0, K.stopped = 1;
             rt_log("vk_pipeline: cannot trim %s; key recording stopped for this run", K.path);
         }
     }
@@ -2262,11 +2474,95 @@ failed:
     if (f) fclose(f);
     free(K.file);
     K.file = NULL;
+    K.file_n = K.file_cap = 0;
     K.stopped = 1;
     rt_log("vk_pipeline: cannot read %s; key recording stopped for this run", K.path);
 }
 
 static double now_ms(void) { return (double)plat_now_ns() / 1e6; }
+
+// pipe_fast_only (opt-in, default 0; upstream #1323, where it defaults on): a graphics pipeline is the fast link of
+// its four stage libraries and nothing more, at boot (the prewarm) and during play alike; the optimised build never
+// replaces it, and the pipeline cache file is neither read nor written (cache_load/cache_save). Upstream measured
+// the prewarm dropping from about 37 s to 2.9 s with the same frame rate on a submit-bound machine; here it stays
+// off until an A/B on the target GPU shows the fast-linked code renders no slower, because that is the risk: the
+// shader codegen behind a fast link can be worse than the optimised build's. TOTK_PIPE_FAST_ONLY=1 turns it on.
+static int fast_only(void) {
+    static int v = -1;
+    if (v < 0) v = cfg_bool("TOTK_PIPE_FAST_ONLY");   // a restart setting: the value is fixed for the session
+    return v;
+}
+
+// TOTK_PIPE_OPT_WORKERS (default 1, 1..3): optimised builds running at once from the low queue. The old rule let
+// every worker but one take low work (3 of 4); the reserved worker for a waiting draw's libraries stays.
+static int opt_workers(void) {
+    static int v = -1;
+    if (v < 0) { int n = cfg_int("TOTK_PIPE_OPT_WORKERS"); v = n < 1 ? 1 : n > 3 ? 3 : n; }
+    return v;
+}
+
+// TOTK_PIPE_OPT_USES (default 4, 0..1000): lookups drawing the fast pipeline before its optimised build is queued;
+// 0 queues it at once, as before the parking existed.
+static int opt_uses(void) {
+    static int v = -1;
+    if (v < 0) { int n = cfg_int("TOTK_PIPE_OPT_USES"); v = n < 0 ? 0 : n > 1000 ? 1000 : n; }
+    return v;
+}
+
+// Caller holds P.lock. 1 when a worker may take the low queue's head: prebuild heads keep the old rule (the boot
+// prewarm's own threads do most of that work anyway), an optimised head is capped by TOTK_PIPE_OPT_WORKERS.
+static int low_may_run(void) {
+    if (!A.low) return 0;
+    int cap = A.low->prebuild ? MAX_WORKERS : opt_workers();
+    if (A.low_running >= cap) return 0;
+    // With 3 or more workers one never takes low-queue work, so a waiting draw's library starts at once
+    // (not with TOTK_PIPE_WAIT=draw).
+    return A.threads < 3 || !U.on || A.low_running < A.threads - 1;
+}
+
+// Caller holds P.lock; j is in no queue. The optimised build joins the low queue at its tail.
+static void low_push(Job *j) {
+    j->low = 1, j->worker = -1, j->low_ms = now_ms(), P.g.requeued++;
+    j->prev = A.low_tail, j->next = NULL;
+    if (A.low_tail) A.low_tail->next = j;
+    else A.low = j;
+    A.low_tail = j;
+    plat_cond_signal(&work_cv);
+}
+
+// Caller holds P.lock; j is in no queue and A.inflight counts it. Parks j until its pipeline proves its use, or
+// queues it low at once when the proof is already there (or parking is off, or j is a prebuild job). Parking notes
+// the pipeline in the stats and the key file now: the fast pipeline is built and drawn, and a parked job that
+// never runs must still carry over to the next boot's prewarm.
+static void opt_queue(Job *j) {
+    if (j->prebuild || fast_only() || !opt_uses() || (int)j->p->uses >= opt_uses()) {
+        low_push(j);
+        return;
+    }
+    j->low = 1, j->worker = -1, j->parked = 1;
+    if (!j->fast_ms) j->fast_ms = now_ms();
+    j->prev = NULL, j->next = A.parked;
+    A.parked = j;
+    P.g.opt_parked++;
+    if (!j->counted) {
+        j->counted = 1;
+        P.stats.graphics++, P.stats.async_built++;
+        keys_note(&j->s);
+    }
+    if (!--A.inflight) plat_cond_broadcast(&A.idle);
+}
+
+// Caller holds P.lock; j is parked. Queues its optimised build low (FIFO) and counts it in A.inflight again.
+static void opt_promote(Job *j, int by_age) {
+    Job **at = &A.parked;
+    while (*at && *at != j) at = &(*at)->next;
+    if (*at) *at = j->next;
+    j->next = j->prev = NULL, j->parked = 0;
+    if (by_age) P.g.opt_by_age++;
+    else P.g.opt_by_uses++;
+    A.inflight++;
+    low_push(j);
+}
 
 // Caller holds P.lock.
 static void prebuild_report(void) {
@@ -2278,9 +2574,7 @@ static void pipe_worker(void *arg) {
     int me = (int)(intptr_t)arg;
     plat_mutex_lock(&P.lock);
     for (;;) {
-        // With 3 or more workers one never takes low-queue work, so a waiting draw's library starts at once
-        // (not with TOTK_PIPE_WAIT=draw).
-        while (!U.head && !A.head && !(A.low && (A.threads < 3 || !U.on || A.low_running < A.threads - 1))) {
+        while (!U.head && !A.head && !low_may_run()) {
             U.idle++;
             plat_cond_wait(&work_cv, &P.lock);
             U.idle--;
@@ -2312,50 +2606,84 @@ static void pipe_worker(void *arg) {
             A.prio_low[me] = j->low;
             plat_thread_priority(j->low ? PLAT_PRIO_BELOW_NORMAL : PLAT_PRIO_NORMAL);
         }
-        // Step 1 for a job a draw waits for: its stage libraries and the fast link. Step 2, the optimised build, goes to
-        // the head of the low queue, so a burst of new pipelines gets every fast link before any optimised build.
-        if (P.gpl && (!j->prebuild || j->demanded) && !j->p->info.pipeline && !j->p->fast_tried && j->p->lay) {
+        // A low job whose pipeline a draw fast-linked while it queued still has to prove its use before the
+        // optimised build runs (job_lower parks most of these; this catches the rest).
+        if (lowrun && j->p->fast && !j->prebuild && !fast_only() && opt_uses() && (int)j->p->uses < opt_uses()) {
+            A.low_running -= lowrun;
+            plat_cond_broadcast(&work_cv);   // the freed low slot may let a waiting worker take the next low job
+            opt_queue(j);
+            continue;
+        }
+        // Step 1 for a job a draw waits for: its stage libraries and the fast link. Step 2, the optimised build,
+        // is parked until the pipeline proves its use, then joins the low queue's tail: a burst of new pipelines
+        // gets every fast link before any optimised build, and the first linked is the first optimised.
+        int linked = 0;   // pipe_fast_only: the job ends with the fast link, no optimised build behind it
+        if (P.gpl && (!j->prebuild || j->demanded || fast_only()) && !j->p->info.pipeline && !j->p->fast_tried &&
+            j->p->lay) {
             int final;
             VkPipeline f = gpl_link(&j->s, &j->k, j->p->lay, 1, &final);   // releases P.lock while building
             j->p->fast_tried = 1;
             if (f && !j->p->info.pipeline) {
                 j->p->fast = j->p->info.pipeline = f, P.g.wlinks++;
+                j->fast_ms = now_ms();
                 plat_cond_broadcast(&done_cv);
-                j->low = 1, j->worker = -1, P.g.requeued++;
-                j->prev = NULL, j->next = A.low;
-                if (A.low) A.low->prev = j;
-                else A.low_tail = j;
-                A.low = j;
-                A.low_running -= lowrun;
-                continue;
+                linked = 1;
+                if (!fast_only()) {
+                    A.low_running -= lowrun;
+                    opt_queue(j);
+                    continue;
+                }
             } else if (f) {
                 vkDestroyPipeline(P.device, f, NULL);
             }
         }
-        plat_mutex_unlock(&P.lock);
-        VkPipeline pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
-        plat_mutex_lock(&P.lock);
-        if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-        if (pipe && j->p->fast) P.g.swaps++;
+        // A draw may have linked this pipeline itself and lowered the job to the low queue for the optimised build;
+        // under pipe_fast_only that build never happens, so the job just completes. (Upstream #1323 misses this path.)
+        if (!linked && fast_only() && j->p->fast) linked = 1;
+        VkPipeline pipe = VK_NULL_HANDLE;
+        if (!linked) {
+            int background = j->low && !j->prebuild;   // an optimised build behind a fast link, not a draw's miss
+            double t0 = now_ms();
+            plat_mutex_unlock(&P.lock);
+            pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
+            plat_mutex_lock(&P.lock);
+            if (background) {
+                double ms = now_ms() - t0;
+                P.g.opt_builds++, P.g.opt_ms += ms;
+                if (ms > P.g.opt_max) P.g.opt_max = ms;
+            }
+            if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
+            if (pipe && j->p->fast) {
+                P.g.swaps++;
+                if (j->fast_ms) {
+                    double ms = now_ms() - j->fast_ms;
+                    P.g.swap_ms += ms;
+                    if (ms > P.g.swap_max) P.g.swap_max = ms;
+                }
+            }
+        }
         j->p->building = 0;
         j->p->job = NULL;
-        if (pipe) {
-            P.stats.graphics++, P.stats.async_built++;
-            if (!j->prebuild) keys_note(&j->s);
+        if (linked || pipe) {
+            if (!j->counted) {
+                P.stats.graphics++, P.stats.async_built++;
+                if (!j->prebuild) keys_note(&j->s);
+            }
         } else {
             P.stats.failures++;
             rt_log("vk_pipeline: graphics pipeline not built: pipeline creation failed");
         }
         if (j->prebuild) {
-            if (pipe) K.built++;
+            if (linked || pipe) K.built++;
             else K.failed++;
             K.promoted += j->demanded;
             if (!--K.left && !K.loading) prebuild_report();
         }
         A.low_running -= lowrun;
+        plat_cond_broadcast(&work_cv);   // a capped low queue may run again, and this worker may take a draw first
         if (!--A.inflight) plat_cond_broadcast(&A.idle);
         plat_cond_broadcast(&done_cv);
-        if (pipe && (!j->prebuild || j->demanded)) perf_count(PERF_CNT_PIPE_ASYNC);   // a draw waited for it
+        if ((linked || pipe) && (!j->prebuild || j->demanded)) perf_count(PERF_CNT_PIPE_ASYNC);   // a draw waited
         free(j);
     }
     return;
@@ -2378,11 +2706,12 @@ static int workers_start(void) {
 
 static void workers_drain(void) {
     plat_mutex_lock(&P.lock);
-    K.loading = 0;
-    for (Job *j = A.low, *n; j; j = n) {   // queued prebuild jobs are dropped, not built
+    K.loading = 0, A.draining = 1;
+    for (Job *j = A.low, *n; j; j = n) {   // queued low jobs are dropped, not built
         n = j->next;
         j->p->building = 0, j->p->job = NULL;
-        A.inflight--, K.left--;
+        A.inflight--;
+        if (j->prebuild) K.left--;
         free(j);
     }
     A.low = A.low_tail = NULL;
@@ -2392,13 +2721,30 @@ static void workers_drain(void) {
         free(j);
     }
     U.head = U.tail = NULL;
-    while (A.inflight) plat_cond_wait(&A.idle, &P.lock);
+    for (;;) {   // a worker may park a job while the drain waits: drop those too, they never proved their use
+        for (Job *j = A.parked, *n; j; j = n) {
+            n = j->next;
+            j->p->building = 0, j->p->job = NULL;
+            P.g.opt_never++;
+            free(j);
+        }
+        A.parked = NULL;
+        if (!A.inflight) break;
+        plat_cond_wait(&A.idle, &P.lock);
+    }
     while (U.running) plat_cond_wait(&done_cv, &P.lock);
     plat_mutex_unlock(&P.lock);
 }
 
 void vk_pipeline_async_enable(void) {
     U.on = strcmp(cfg_value("TOTK_PIPE_WAIT"), "draw") != 0;
+    if (fast_only())
+        rt_log("vk_pipeline: fast link only (pipe_fast_only): a graphics pipeline is the fast link of its stage "
+               "libraries, the optimised build never replaces it, and the pipeline cache is neither read nor written");
+    else
+        rt_log("vk_pipeline: optimised builds behind a fast link: %d at once (pipe_opt_workers), queued after %d "
+               "uses of the fast pipeline (pipe_opt_uses; 0 queues at once), FIFO in the low queue",
+               opt_workers(), opt_uses());
     const char *e = cfg_get("TOTK_PIPE_SYNC");
     if (e && *e && strcmp(e, "0")) return;
     A.on = 1;
@@ -2449,8 +2795,16 @@ static Pipe *pipe_miss(const VkPipeState *s, const GKey *k, uint64_t h, int mode
     if (!why && !layout_covers(s, l, span - 1, lack, sizeof lack)) why = lack, l = NULL;
     VkPipeline pipe = VK_NULL_HANDLE;
     Job *j = NULL;
+    int linked = 0;
     if (!why && mode && workers_start() && (j = calloc(1, sizeof *j))) {
         *j = (Job){.l = l, .fs_off = span - 1, .low = mode == 2, .prebuild = mode == 2, .worker = -1, .s = *s, .k = *k};
+    } else if (!why && fast_only() && P.gpl && l) {
+        // Synchronous build (async off or no workers): the fast link here too, not the optimised build. GPL cannot
+        // express every pipeline (shared layout, feedback loop); those fall back to the optimised build below.
+        int final;
+        pipe = gpl_link(s, k, l, 1, &final);   // releases P.lock while building a library
+        linked = pipe != VK_NULL_HANDLE;
+        if (!linked && !(pipe = create_graphics(s, k, l, span - 1))) why = "pipeline creation failed";
     } else if (!why && !(pipe = create_graphics(s, k, l, span - 1))) {
         why = "pipeline creation failed";
     }
@@ -2461,7 +2815,16 @@ static Pipe *pipe_miss(const VkPipeState *s, const GKey *k, uint64_t h, int mode
         P.stats.graphics++;
         if (mode != 2) keys_note(s);
     }
+    if (linked) {   // gpl_link released P.lock: another thread may have entered this pipeline meanwhile
+        Pipe *have = pipe_find(k, sizeof *k, h);
+        if (have) {
+            if (have->info.pipeline) vkDestroyPipeline(P.device, pipe, NULL);
+            else have->fast = have->info.pipeline = pipe, have->fast_tried = 1;
+            return have;
+        }
+    }
     Pipe *p = pipe_add(k, sizeof *k, h, pipe, l, l ? &B : NULL, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx_shader_inputs(s->vs, NULL));
+    if (p && linked) p->fast = pipe, p->fast_tried = 1;
     if (!j || !p) {
         free(j);
         return p;
@@ -2485,10 +2848,22 @@ static Pipe *pipe_miss(const VkPipeState *s, const GKey *k, uint64_t h, int mode
     return p;
 }
 
-// A job still in the draw queue goes to the head of the low queue: its pipeline has (or is about to have) a fast-linked
-// one, so the optimised build waits behind other draws' misses. Caller holds P.lock.
+// A queued job's pipeline has (or is about to have) a fast-linked one, so its optimised build leaves the draw
+// queue: parked until the pipeline proves its use when the fast link is already there, else to the low queue's
+// tail (FIFO), where the worker parks it if a draw links it meanwhile. Caller holds P.lock.
 static void job_lower(Job *j) {
-    if (!j || j->worker >= 0 || j->low) return;
+    if (!j || j->worker >= 0 || j->parked) return;
+    if (j->low) {   // already low (lowered before the draw linked): only parking can still apply
+        if (!j->p->fast || j->prebuild || fast_only() || !opt_uses() || (int)j->p->uses >= opt_uses()) return;
+        if (j->prev) j->prev->next = j->next;
+        else A.low = j->next;
+        if (j->next) j->next->prev = j->prev;
+        else A.low_tail = j->prev;
+        j->next = j->prev = NULL;
+        if (!j->fast_ms) j->fast_ms = now_ms();
+        opt_queue(j);
+        return;
+    }
     if (A.head == j) {
         if (!(A.head = j->next)) A.tail = NULL;
     } else {
@@ -2497,11 +2872,10 @@ static void job_lower(Job *j) {
         if (!q) return;
         if (!(q->next = j->next)) A.tail = q;
     }
-    j->low = 1, P.g.requeued++;
-    j->prev = NULL, j->next = A.low;
-    if (A.low) A.low->prev = j;
-    else A.low_tail = j;
-    A.low = j;
+    j->next = j->prev = NULL;
+    if (j->p->fast && !j->fast_ms) j->fast_ms = now_ms();
+    if (j->p->fast) opt_queue(j);
+    else low_push(j);
 }
 
 // A draw waits for pipeline s: its missing pre-rasterization and fragment shader libraries go to the head of the
@@ -2569,6 +2943,10 @@ static VkPipeline graphics(const VkPipeState *s, const VkPipeInfo **info, int as
     } else {
         p = pipe_miss(s, &k, h, async, &queued);
     }
+    // A draw asked for this pipeline: its key record's last-seen is this session (once per pipeline, so the
+    // record hash is paid once, not per draw). A prebuild alone never marks it, which is what lets records
+    // of zones not revisited expire (the pipeline keys section).
+    if (p && !p->seen_marked) p->seen_marked = 1, keys_note(s);
     // A draw that would wait (wait_ms) gets its missing shader libraries built at once, the vertex and fragment ones in
     // parallel on idle workers (lib_wait; about 0.12 ms per library from the driver's disk cache, 5-180 ms cold), and
     // links them here: its own job may queue behind optimised builds of earlier pipelines. The job then only does the
@@ -2606,6 +2984,7 @@ static VkPipeline graphics(const VkPipeState *s, const VkPipeInfo **info, int as
         if (final) p->fast_tried = 1;
         if (f && !p->info.pipeline) {
             p->fast = p->info.pipeline = f;
+            if (p->job && !p->job->fast_ms) p->job->fast_ms = now_ms();
             job_lower(p->job);
             plat_cond_broadcast(&done_cv);
         } else if (f) {
@@ -2620,6 +2999,15 @@ static VkPipeline graphics(const VkPipeState *s, const VkPipeInfo **info, int as
             plat_cond_wait_ms(&done_cv, &P.lock, (uint32_t)(end - now) + 1);
         if (wait_ms) perf_end(PERF_PIPE, p0);
         if (wait_ms && !p->building) perf_count(PERF_CNT_PIPE_WAIT);
+    }
+    // The cheap use count: one increment on a lookup that is about to draw the fast pipeline while its optimised
+    // build is parked (the lookup already holds P.lock). Reaching pipe_opt_uses queues the build, FIFO.
+    if (p && p->fast && p->info.pipeline == p->fast) {
+        P.g.draws_fast++;
+        if (p->job && p->job->parked && ++p->uses >= (uint32_t)opt_uses() && opt_uses() > 0)
+            opt_promote(p->job, 0);
+    } else if (p && p->fast && p->info.pipeline) {
+        P.g.draws_opt++;
     }
     int wait = p && p->building && !p->info.pipeline;
     if (wait) P.stats.pending_skips++;
@@ -2657,14 +3045,26 @@ static void warm_builder(void *arg) {
         else A.low_tail = NULL;
         j->next = j->prev = NULL;
         j->low = 0;                    // not on a pool thread: promote() has nothing to raise
-        plat_mutex_unlock(&P.lock);
-        VkPipeline pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
-        plat_mutex_lock(&P.lock);
-        if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-        if (pipe && j->p->fast) P.g.swaps++;
+        int linked = 0;
+        VkPipeline pipe = VK_NULL_HANDLE;
+        if (fast_only() && P.gpl && j->p->lay && !j->p->info.pipeline && !j->p->fast_tried) {
+            int final;
+            VkPipeline f = gpl_link(&j->s, &j->k, j->p->lay, 1, &final);   // releases P.lock while building a library
+            j->p->fast_tried = 1;
+            if (f && !j->p->info.pipeline) j->p->fast = j->p->info.pipeline = f, P.g.wlinks++, linked = 1;
+            else if (f) vkDestroyPipeline(P.device, f, NULL);
+        }
+        if (!linked && fast_only() && j->p->fast) linked = 1;   // a draw linked it; no optimised build behind it
+        if (!linked) {
+            plat_mutex_unlock(&P.lock);
+            pipe = create_graphics(&j->s, &j->k, j->l, j->fs_off);
+            plat_mutex_lock(&P.lock);
+            if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
+            if (pipe && j->p->fast) P.g.swaps++;
+        }
         j->p->building = 0;
         j->p->job = NULL;
-        if (pipe) {
+        if (linked || pipe) {
             P.stats.graphics++, P.stats.async_built++, K.built++;
         } else {
             P.stats.failures++, K.failed++;
@@ -2787,9 +3187,7 @@ void vk_pipeline_prewarm(void) {
     rt_log("vk_pipeline: prewarm: %zu records in %s: %u pipelines built, %u failed, %u already built, %u dropped "
            "(shader neither cached nor stored); shaders %.0f ms, pipelines %.0f ms on %d threads, total %.0f ms",
            n, K.path, K.built, K.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
-    free(K.file);
-    K.file = NULL;
-    plat_mutex_unlock(&P.lock);
+    plat_mutex_unlock(&P.lock);   // K.file stays: the records are the session's, for seen marking and compaction
     lw_count_end(LW_PIPELINES);
     lw_end(LW_PIPELINES);
     lb_start(pr_hist, fs_hist);
@@ -2802,8 +3200,6 @@ static void prebuild_start(void) {
     if (K.file && !K.warm) {
         rt_log("vk_pipeline: prebuild off%s; %zu records not built",
                !cfg_bool("TOTK_PIPE_PREBUILD") ? " (TOTK_PIPE_PREBUILD=0)" : " (no boot prewarm)", K.file_n);
-        free(K.file);
-        K.file = NULL;
     }
     plat_mutex_unlock(&P.lock);
 }
@@ -2825,6 +3221,18 @@ static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
     if (vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
     plat_mutex_unlock_shared(&cache_use);
     vkDestroyShaderModule(P.device, m, NULL);
+    return pipe;
+}
+
+// A runtime-owned compute pipeline (vk_contact.c's AO passes) built through P.cache once it exists, so
+// pipeline-cache.bin keeps it for the next start; without the cache yet, a plain build. Any thread. It does not call
+// ensure_init: that takes vk_init's lock, which the device teardown holds while it waits for vk_contact.c's builder.
+VkPipeline vk_pipeline_compute_cached(VkDevice device, const VkComputePipelineCreateInfo *ci) {
+    VkPipeline pipe = VK_NULL_HANDLE;
+    cache_use_build();
+    VkPipelineCache cache = __atomic_load_n(&P.ready, __ATOMIC_ACQUIRE) ? P.cache : VK_NULL_HANDLE;
+    if (vkCreateComputePipelines(device, cache, 1, ci, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
+    plat_mutex_unlock_shared(&cache_use);
     return pipe;
 }
 
@@ -2884,8 +3292,12 @@ static struct {
 // While lb_warm_prepared builds, slot k of <dir>/shader-prepare-journal.bin holds the variant its worker k has handed to
 // the driver (input id and stage; zeros between variants). The writes go straight to the OS, so they outlast the
 // process, and a run that finishes deletes the file. The next preparation or boot (skip_init) moves the variants a
-// leftover journal names into <dir>/shader-prepare-skip.txt with this GPU and driver version, and preparation and the
-// boot prebuild (lb_worker) skip what that file lists for them. The variants the other workers were building at the
+// leftover journal names into <dir>/shader-prepare-skip.txt with this GPU, driver version and translator identity,
+// and preparation and the boot prebuild (lb_worker) skip what that file lists for them. The translator identity
+// matters: a variant is a different SPIR-V module under another translator, so a skip earned under one (say, a
+// translator bug that emitted invalid SPIR-V) must not skip the fixed module forever; lines without it, written
+// before it was recorded, are stale and ignored. The journal carries its identity in a sidecar
+// (shader-prepare-journal.id) for the same reason. The variants the other workers were building at the
 // crash are skipped along with the culprit; like it, they build at their first draw, where the driver can still crash.
 // Another driver version builds them again, and so does deleting the file. tools/prepare_shaders.py runs the build
 // again (--warm-shaders) after a run that left a journal.
@@ -2924,19 +3336,32 @@ static int hex_digit(int c) {
 static void skip_init(const char *dir) {
     if (SK.loaded) return;
     SK.loaded = 1;
-    char jp[PLAT_PATH_MAX * 2 + 48], sp[PLAT_PATH_MAX * 2 + 48], key[32];
+    char jp[PLAT_PATH_MAX * 2 + 48], ip[PLAT_PATH_MAX * 2 + 48], sp[PLAT_PATH_MAX * 2 + 48], key[32], xid[17];
     snprintf(jp, sizeof jp, "%s/shader-prepare-journal.bin", dir);
+    snprintf(ip, sizeof ip, "%s/shader-prepare-journal.id", dir);
     snprintf(sp, sizeof sp, "%s/shader-prepare-skip.txt", dir);
     gpu_key(key, sizeof key);
+    gfx_shader_xlate_id(xid);
     uint64_t jn = 0, sn = 0;
     uint8_t *j = plat_file_read(jp, &jn);
     char *s = (char *)plat_file_read(sp, &sn);
     int keep_journal = 0;
+    if (j) {   // a journal from another translator names modules that no longer exist; discard, do not skip
+        uint64_t in = 0;
+        char *id = (char *)plat_file_read(ip, &in);
+        if (!id || in < 16 || memcmp(id, xid, 16)) {
+            rt_log("vk_pipeline: discarding a leftover shader preparation journal from another translator; "
+                   "its variants build again");
+            free(j), j = NULL;
+        }
+        free(id);
+    }
     if (j) {
         static const char head[] =
             "# Shader variants the graphics driver was building when the process died during preparation\n"
-            "# (runtime/vk_pipeline.c skip_init): input id, stage, GPU vendor:device:driver version. Preparation skips\n"
-            "# them on that GPU and driver. Delete this file to build them again.\n";
+            "# (runtime/vk_pipeline.c skip_init): input id, stage, GPU vendor:device:driver version, translator\n"
+            "# identity. Preparation skips them on that GPU, driver and translator. Delete this file to build\n"
+            "# them again.\n";
         size_t cap = (s ? sn : sizeof head) + (jn / JR_SLOT + 1) * 128, len = 0;
         char *out = malloc(cap);
         int added = 0;
@@ -2950,7 +3375,7 @@ static void skip_init(const char *dir) {
                 if (!set) continue;
                 char hex[65];
                 for (int b = 0; b < 32; b++) snprintf(hex + 2 * b, 3, "%02x", j[o + b]);
-                len += (size_t)snprintf(out + len, cap - len, "%s %s %s\n", hex, stage_name(j[o + 32]), key);
+                len += (size_t)snprintf(out + len, cap - len, "%s %s %s %s\n", hex, stage_name(j[o + 32]), key, xid);
                 added++;
             }
             out[len] = 0;   // parsed below as the list's text
@@ -2966,14 +3391,14 @@ static void skip_init(const char *dir) {
         free(out);
         free(j);
     }
-    if (!keep_journal) plat_file_delete(jp);
+    if (!keep_journal) plat_file_delete(jp), plat_file_delete(ip);
     for (char *line = s, *next; line && *line; line = next) {
         next = strchr(line, '\n');
         if (next) *next++ = 0;
-        char hex[65], st[16], k[32];
+        char hex[65], st[16], k[32], x[32];
         uint8_t iid[32];
-        int ok = line[0] != '#' && sscanf(line, "%64s %15s %31s", hex, st, k) == 3 && strlen(hex) == 64 &&
-                 !strcmp(k, key);
+        int ok = line[0] != '#' && sscanf(line, "%64s %15s %31s %31s", hex, st, k, x) == 4 && strlen(hex) == 64 &&
+                 !strcmp(k, key) && !strcmp(x, xid);
         for (int b = 0; ok && b < 32; b++) {
             int hi = hex_digit(hex[2 * b]), lo = hex_digit(hex[2 * b + 1]);
             if (hi < 0 || lo < 0) ok = 0;
@@ -3343,6 +3768,12 @@ static void lb_warm_prepared(const char *dir) {
     snprintf(jp, sizeof jp, "%s/shader-prepare-journal.bin", dir);
     SK.journal = plat_fs_create(jp, NULL);   // skip_init removed a leftover one
     if (!SK.journal) rt_log("vk_pipeline: cannot create %s: a driver crash in this run will not be recorded", jp);
+    else {   // the journal's translator, so a later translator discards it instead of skipping fixed modules
+        char ip[PLAT_PATH_MAX * 2 + 48], xid[17];
+        snprintf(ip, sizeof ip, "%s/shader-prepare-journal.id", dir);
+        gfx_shader_xlate_id(xid);
+        plat_file_write_atomic(ip, xid, 16);
+    }
     LB.n = n, LB.idle = 0, LB.t0 = now_ms();
     static const uint32_t no_pr[16], no_fs[4];
     lb_state(no_pr, no_fs);
@@ -3352,7 +3783,11 @@ static void lb_warm_prepared(const char *dir) {
         if ((t[k] = plat_thread_new(lb_warm_worker, (void *)(intptr_t)k, "lib warm"))) k++;
     if (!k) lb_warm_worker((void *)(intptr_t)0);
     for (int i = 0; i < k; i++) plat_thread_join(t[i]);
-    if (SK.journal) plat_file_close(SK.journal), SK.journal = NULL, plat_file_delete(jp);   // every build returned
+    if (SK.journal) {   // every build returned
+        char ip[PLAT_PATH_MAX * 2 + 48];
+        snprintf(ip, sizeof ip, "%s/shader-prepare-journal.id", dir);
+        plat_file_close(SK.journal), SK.journal = NULL, plat_file_delete(jp), plat_file_delete(ip);
+    }
     lb_report("preparation done");
     // with gpl off only compute variants are built: say so, rather than count the skipped ones as built
     unsigned long long skipped = LB.skipped;
@@ -3670,9 +4105,48 @@ void vk_pipeline_stats(VkPipeStats *s) {
 
 static PlatMutex save_lock = PLAT_MUTEX_INIT;   // one cache save at a time; shutdown takes it to destroy the cache
 
+// The background optimised builds, in one line: queue depths and the oldest low job's age, builds and their total
+// and worst time, swaps and the time from fast link to swap, parked jobs and how they left parking, and lookups
+// that drew the fast pipeline against the optimised one. Logged every minute while it changes (autosave_once) and
+// at every cache save, so the cost of the background work is in the log instead of guessed. Caller holds no lock.
+static void opt_report(void) {
+    plat_mutex_lock(&P.lock);
+    uint32_t draw_n = 0, low_n = 0, parked_n = 0;
+    for (Job *j = A.head; j; j = j->next) draw_n++;
+    for (Job *j = A.low; j; j = j->next) low_n++;
+    for (Job *j = A.parked; j; j = j->next) parked_n++;
+    double oldest = A.low && A.low->low_ms ? now_ms() - A.low->low_ms : 0;
+    rt_log("vk_pipeline: opt: queues draw %u low %u (oldest %.0f ms, %d running, cap %d) parked %u; background builds "
+           "%llu (%.0f ms total, avg %.2f, max %.2f), swaps %llu (fast to optimised avg %.0f ms, max %.0f); parked %llu "
+           "(%llu by uses, %llu by age, %llu never); lookups drew fast %llu, optimised %llu",
+           draw_n, low_n, oldest, A.low_running, opt_workers(), parked_n, (unsigned long long)P.g.opt_builds,
+           P.g.opt_ms, P.g.opt_builds ? P.g.opt_ms / (double)P.g.opt_builds : 0.0, P.g.opt_max,
+           (unsigned long long)P.g.swaps, P.g.swaps ? P.g.swap_ms / (double)P.g.swaps : 0.0, P.g.swap_max,
+           (unsigned long long)P.g.opt_parked, (unsigned long long)P.g.opt_by_uses,
+           (unsigned long long)P.g.opt_by_age, (unsigned long long)P.g.opt_never,
+           (unsigned long long)P.g.draws_fast, (unsigned long long)P.g.draws_opt);
+    plat_mutex_unlock(&P.lock);
+}
+
+// Parked jobs whose pipeline was drawn at least twice and whose fast link is 15 s old join the low queue: the draw
+// memo can serve a pipeline for minutes between two lookups, so the use count alone would leave it fast for good.
+// A pipeline drawn once never leaves parking. Autosave thread, every few seconds; caller holds no lock.
+static void opt_age_scan(void) {
+    plat_mutex_lock(&P.lock);
+    if (!A.draining) {
+        double now = now_ms();
+        for (Job *j = A.parked, *n; j; j = n) {
+            n = j->next;
+            if (j->p->uses >= 2 && j->fast_ms && now - j->fast_ms >= 15000) opt_promote(j, 1);
+        }
+    }
+    plat_mutex_unlock(&P.lock);
+}
+
 // One cache save; wait: queue for cache_use (the exit saves) rather than try for it (the autosave).
 static void cache_save(int wait) {
-    if (P.ready) keys_flush();
+    if (P.ready) keys_flush(wait);
+    if (P.ready && P.gpl && !fast_only()) opt_report();
     if (P.ready && P.gpl) {
         rt_log("vk_pipeline: gpl: %llu fast links (%llu by workers; avg %.2f ms, max %.2f ms, %llu failed), %llu draws "
                "lookups found shader libraries missing (left to a worker), %llu optimised pipelines swapped in (%llu queued "
@@ -3697,6 +4171,19 @@ static void cache_save(int wait) {
                    (unsigned long long)P.g.pre_used[LIB_FS], (unsigned long long)LB.cs_draw);
     }
     gfx_shader_record_flush(1);
+    // pipe_fast_only leaves nothing in the cache worth saving: a fast link is a library lookup and a link, and no
+    // build reads back what the driver recorded for one. Saving would still copy out every entry this session built
+    // (hundreds of megabytes on NVIDIA) at the quiet autosave and again at exit, into a file the next session does
+    // not read either. The file is left as it is; the pipeline keys beside it are what carries a prewarm over from a
+    // run that ended, and those are still written (keys_flush above, and every 2 s while playing).
+    if (fast_only() && P.gpl) {
+        static int said;
+        if (!said && P.cache_path[0]) {
+            said = 1;
+            rt_log("vk_pipeline: cache not saved under pipe_fast_only: no build reads %s back", P.cache_path);
+        }
+        return;
+    }
     if (!P.ready || !P.cache || !P.cache_path[0]) return;
     // Not under P.lock: holding it through the copy and the file write (about 60 ms on the 1.4.3 fight) stopped every
     // pipeline lookup of the replay, a freeze at each 20 s autosave. Only the copy takes cache_use, so no pipeline is
@@ -3777,10 +4264,18 @@ void vk_pipeline_save(void) { cache_save(1); }
 #define SAVE_MIN_MS 1800000ull
 #define SAVE_CAP_MS 1920000ull
 static void autosave_once(void) {
-    static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms;
+    static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms, last_opt_scan, last_opt_report, opt_seen;
     if (!P.ready) return;
     uint64_t now = plat_now_ms();
-    if (*(volatile uint32_t *)&K.pend_n && now - last_keys >= 2000) last_keys = now, keys_flush();
+    if (now - last_opt_scan >= 2000) last_opt_scan = now, opt_age_scan();
+    if (now - last_opt_report >= 60000) {   // the opt: line, once a minute while the background work moves
+        uint64_t activity = __atomic_load_n(&P.g.opt_builds, __ATOMIC_RELAXED) +
+                            __atomic_load_n(&P.g.opt_parked, __ATOMIC_RELAXED) +
+                            __atomic_load_n(&P.g.swaps, __ATOMIC_RELAXED);
+        if (activity != opt_seen) opt_seen = activity, last_opt_report = now, opt_report();
+    }
+    if ((*(volatile uint32_t *)&K.pend_n || *(volatile int *)&K.rewrite) && now - last_keys >= 2000)
+        last_keys = now, keys_flush(0);   // a pending compaction goes out with the first appends
     gfx_shader_record_flush(0);
     if (!save_quiet) {
         if (now - last_ms < 20000) return;

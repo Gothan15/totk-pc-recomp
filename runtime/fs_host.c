@@ -591,17 +591,50 @@ static int slot_name_ok(const char *slot) {
     return slot[0] && slot[0] != '.' && !strchr(slot, '/') && !strchr(slot, '\\') && !strchr(slot, ':');
 }
 
+// The folder slot of the newest save to dst, replaced atomically and outside the game's slot rotation: the copy is
+// made complete in dst.new first (durable), then dst moves to dst.prev -- the previous quick save, kept as the
+// backup -- and dst.new moves to dst. A crash or a failed copy at any point leaves either the old quick save in dst
+// or in dst.prev, never a half-written one, and the game's autosaves never touch either: like the manual save, only
+// the next quick save replaces it. To revert by hand, rename slot.prev back to slot in the profile's quicksave
+// folder. 0 on success.
 int fs_save_copy_slot(const char *slot, const char *dst) {
     if (!*save_root || !slot_name_ok(slot)) return -1;
     save_wait_commit();
     plat_mutex_lock(&tx_lock);
     char *src = join(newest_save(), slot);
+    char staging[1200], prev[1200];
+    int bad = snprintf(staging, sizeof staging, "%s.new", dst) >= (int)sizeof staging ||
+              snprintf(prev, sizeof prev, "%s.prev", dst) >= (int)sizeof prev;
     int n = 0, linked = 0;
     uint64_t bytes = 0;
-    int bad = plat_fs_kind(src) != PLAT_FS_DIR || remove_tree(dst) || copy_tree(src, dst, NULL, 1, &n, &linked, &bytes);
+    if (!bad) bad = plat_fs_kind(src) != PLAT_FS_DIR || remove_tree(staging) ||
+                    copy_tree(src, staging, NULL, 1, &n, &linked, &bytes);
+    if (bad) remove_tree(staging);   // dst and dst.prev stay as they were
+    if (!bad && exists(dst)) {
+        bad = remove_tree(prev) || move_dir(dst, prev, MOVE_TRIES);
+        if (!bad && move_dir(staging, dst, MOVE_TRIES)) {
+            move_dir(prev, dst, MOVE_TRIES);   // roll the old quick save back; staging stays for inspection
+            bad = 1;
+        }
+    } else if (!bad) {
+        bad = move_dir(staging, dst, MOVE_TRIES);
+    }
     plat_mutex_unlock(&tx_lock);
     free(src);
     return bad ? -1 : 0;
+}
+
+// caption.sav's mtime in slot_<slot> of the newest save (quicksave.c ranks the quick save among the load
+// list's entries by it), 0 when there is none
+int64_t fs_save_slot_caption_mtime(int slot) {
+    if (!*save_root || slot < 0 || slot > 9) return 0;
+    char rel[64], *path;
+    snprintf(rel, sizeof rel, "slot_0%d/caption.sav", slot);
+    path = join(newest_save(), rel);
+    int64_t t = 0;
+    if (!plat_fs_mtime(path, &t)) t = 0;
+    free(path);
+    return t;
 }
 
 
@@ -945,14 +978,20 @@ static int64_t host_read_at(PlatFile *f, void *buf, uint32_t n, uint64_t off) {
 
 // Quick load (quicksave.c, fs_save_read_from): while set, a read-only open of a file of any slot folder of the save
 // mount (save:/slot_NN/<file>) opens <file> of this folder instead, so the game loads the quick save whichever slot it
-// was asked to load, and no slot of the save is written for it.
+// was asked to load, and no slot of the save is written for it. fs_save_read_from_slot narrows that to one slot
+// folder (slot 5, the last autosave): the quick save then shows in the game's load list in that slot's place and
+// loads from there, while every other slot reads as it is. Writes are never redirected either way.
 static char read_from[PATH_CAP];
-static volatile int32_t read_from_on, read_from_hits;
+static volatile int32_t read_from_on, read_from_hits, read_from_slot = -1;   // -1: any slot; else only slot_<n>
 
-void fs_save_read_from(const char *dir) {
-    if (dir) snprintf(read_from, sizeof read_from, "%s", dir), plat_xchg32(&read_from_hits, 0);
+void fs_save_read_from_slot(const char *dir, int slot) {
+    if (dir)
+        snprintf(read_from, sizeof read_from, "%s", dir), plat_xchg32(&read_from_hits, 0),
+            plat_xchg32(&read_from_slot, slot);
     plat_xchg32(&read_from_on, dir != NULL);
 }
+
+void fs_save_read_from(const char *dir) { fs_save_read_from_slot(dir, -1); }
 
 int fs_save_read_from_hits(void) { return plat_cas32(&read_from_hits, 0, 0); }
 
@@ -960,12 +999,15 @@ static void redirect_slot_read(const char *path, char *p, size_t cap) {
     const char *rest = strstr(path, ":/slot_");
     if (!rest) return;
     const char *d = rest + 7, *file;
-    while (*d >= '0' && *d <= '9') d++;
+    int slot = 0;
+    while (*d >= '0' && *d <= '9') { if (slot < 1000) slot = slot * 10 + (*d - '0'); d++; }
     if (d == rest + 7 || *d != '/' || !d[1] || strchr(d + 1, '/')) return;
+    int only = plat_cas32(&read_from_slot, 0, 0);
+    if (only >= 0 && slot != only) return;   // the load list's quick save: the other slots read as they are
     file = d + 1;
     char q[PATH_CAP];
     if (snprintf(q, sizeof q, "%s/%s", read_from, file) >= (int)sizeof q || plat_fs_kind(q) != PLAT_FS_FILE) return;
-    rt_log("fs: quick load: %s read from %s", path, q);
+    rt_log(only >= 0 ? "fs: quicksave in list: %s read from %s" : "fs: quick load: %s read from %s", path, q);
     snprintf(p, cap, "%s", q);
     plat_inc32(&read_from_hits);
 }

@@ -34,6 +34,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "platform/platform.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_dlaa.h"
@@ -80,12 +81,24 @@ static uint32_t slot_of(uint64_t addr, int index) {
     return (uint32_t)(h >> 40) & (TABLE - 1);
 }
 
+// The contexts note into this frame's table without a lock: an entry is claimed by compare-and-swap on its
+// address (0 empty, 1 being claimed while its index is written, then the address), and a probe that meets a
+// claim being made waits for it. Last frame's table is only read while the scene records (the swap is at the
+// present), so its probes never meet a claim.
 static Seen *find(Seen *t, uint64_t addr, int index, int add) {
     for (uint32_t i = slot_of(addr, index), k = 0; k < TABLE; i = (i + 1) & (TABLE - 1), k++) {
-        if (t[i].addr == addr && t[i].index == index) return &t[i];
-        if (!t[i].addr) {
+        uint64_t a;
+        while ((a = __atomic_load_n(&t[i].addr, __ATOMIC_ACQUIRE)) == 1) plat_yield();
+        if (a == addr && t[i].index == index) return &t[i];
+        if (!a) {
             if (!add) return NULL;
-            t[i].addr = addr, t[i].index = index;
+            uint64_t empty = 0;
+            if (!__atomic_compare_exchange_n(&t[i].addr, &empty, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                i = (i - 1) & (TABLE - 1), k--;   // another context claimed it: probe the slot again
+                continue;
+            }
+            t[i].index = index;
+            __atomic_store_n(&t[i].addr, addr, __ATOMIC_RELEASE);
             return &t[i];
         }
     }
@@ -94,16 +107,20 @@ static Seen *find(Seen *t, uint64_t addr, int index, int add) {
 
 int vk_mvprev_on(void) { return P.on > 0; }
 int vk_mvprev_checking(void) { return P.on > 0 && P.bytes[0]; }
-int vk_mvprev_kept(int index) { return P.on > 0 && index >= 0 && index < BANKS && P.mask >> index & 1; }
+int vk_mvprev_kept(int index) {
+    return P.on > 0 && index >= 0 && index < BANKS && __atomic_load_n(&P.mask, __ATOMIC_RELAXED) >> index & 1;
+}
 
 void vk_mvprev_want(uint32_t index_mask) {
     static int fixed = -1;
     if (fixed < 0) fixed = !rt_knob("MVPREV_GROW", "1");   // TOTK_MVPREV_GROW=0: c5, c7 and c14 only (test)
-    if (!fixed) P.mask |= index_mask & ((1u << BANKS) - 1);
+    if (!fixed) __atomic_fetch_or(&P.mask, index_mask & ((1u << BANKS) - 1), __ATOMIC_RELAXED);
 }
 
 uint64_t vk_mvprev_step(int stage, int index, uint64_t size) {
-    if (P.on <= 0 || !P.bytes[0] || stage != 0 || index < 0 || index >= BANKS || !(P.mask >> index & 1)) return 0;
+    if (P.on <= 0 || !P.bytes[0] || stage != 0 || index < 0 || index >= BANKS ||
+        !(__atomic_load_n(&P.mask, __ATOMIC_RELAXED) >> index & 1))
+        return 0;
     return (size + 255) & ~(uint64_t)255;
 }
 
@@ -149,7 +166,7 @@ void vk_mvprev_draw(VkExec *ex) {
     if (!P.timed) return mvprev_draw_(ex);   // the clock reads were 1 % of the render thread
     uint64_t t0 = kern_now_ns();
     mvprev_draw_(ex);
-    P.ns_draw += kern_now_ns() - t0;
+    __atomic_fetch_add(&P.ns_draw, kern_now_ns() - t0, __ATOMIC_RELAXED);
 }
 
 static void mvprev_draw_(VkExec *ex) {
@@ -157,38 +174,46 @@ static void mvprev_draw_(VkExec *ex) {
     if (!z->image || z->width < DLAA_SCENE_MIN_W || z->format != VK_FORMAT_D32_SFLOAT) return;
     vk_usnap_scene();   // this submission's snapshot is next frame's last-frame copy
     int check = P.bytes[0] != NULL;   // TOTK_MVPREV_CHECK=1: the summary's checks (3.6 ms a frame)
-    for (uint32_t m = P.mask & ((1u << BANKS) - 1); m; m &= m - 1) {
+    for (uint32_t m = __atomic_load_n(&P.mask, __ATOMIC_RELAXED) & ((1u << BANKS) - 1); m; m &= m - 1) {
         int index = __builtin_ctz(m);
         const p_bind_buf *u = &ex->ubo[0][index];
-        if (!u->addr || !u->size || u->addr == P.last[index]) continue;   // the next draws keep the block: noted already
-        P.last[index] = u->addr;
+        // the next draws keep the block: noted already (the note is shared, so a block another context just
+        // noted is skipped here too; a race only notes it twice, which the table takes once)
+        if (!u->addr || !u->size || u->addr == __atomic_load_n(&P.last[index], __ATOMIC_RELAXED)) continue;
+        __atomic_store_n(&P.last[index], u->addr, __ATOMIC_RELAXED);
         Seen *k = find(P.t[0], u->addr, index, 1);
-        if (!k || k->have || !check) continue;   // else only the address is noted
+        if (!k || !check) continue;   // else only the address is noted
         int w = index;
         uint32_t want = u->size < CHECK ? (uint32_t)u->size : CHECK;
+        uint32_t none = 0;
+        if (!__atomic_compare_exchange_n(&k->have, &none, want, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) continue;
         const uint8_t *cur = vk_usnap_bytes(u->addr, want);
-        if (!cur) continue;
-        memcpy(P.bytes[0][k - P.t[0]], cur, want), k->have = want;
+        if (!cur) {
+            __atomic_store_n(&k->have, 0, __ATOMIC_RELEASE);   // another draw of the block may still note it
+            continue;
+        }
+        memcpy(P.bytes[0][k - P.t[0]], cur, want);
+        __atomic_store_n(&k->have, want, __ATOMIC_RELEASE);
         Stat *s = &P.st[w];
-        s->blocks++;
+        __atomic_fetch_add(&s->blocks, 1, __ATOMIC_RELAXED);
         uint64_t prev;
         int how;
         if (!vk_mvprev_find(index, u->addr, u->size, &prev, &how)) {
-            s->none++;
+            __atomic_fetch_add(&s->none, 1, __ATOMIC_RELAXED);
             continue;
         }
-        if (how == MVPREV_SELF) s->self++;
-        else if (how == MVPREV_SIDE) s->side++;
-        else s->nearer++;
+        if (how == MVPREV_SELF) __atomic_fetch_add(&s->self, 1, __ATOMIC_RELAXED);
+        else if (how == MVPREV_SIDE) __atomic_fetch_add(&s->side, 1, __ATOMIC_RELAXED);
+        else __atomic_fetch_add(&s->nearer, 1, __ATOMIC_RELAXED);
         const Seen *last = find(P.t[1], prev, index, 0);
         const uint8_t *now = vk_usnap_bytes(prev, want);
-        if (last && now && last->have >= want && want >= 48) {
-            s->checked++;
-            if (!memcmp(now, P.bytes[1][last - P.t[1]], want)) s->intact++;
+        if (last && now && __atomic_load_n(&last->have, __ATOMIC_ACQUIRE) >= want && want >= 48) {
+            __atomic_fetch_add(&s->checked, 1, __ATOMIC_RELAXED);
+            if (!memcmp(now, P.bytes[1][last - P.t[1]], want)) __atomic_fetch_add(&s->intact, 1, __ATOMIC_RELAXED);
             float d = moved(cur, now);
-            if (d < 0.01f) s->still++;
-            else if (d < 1.0f) s->small++;
-            else s->big++;
+            if (d < 0.01f) __atomic_fetch_add(&s->still, 1, __ATOMIC_RELAXED);
+            else if (d < 1.0f) __atomic_fetch_add(&s->small, 1, __ATOMIC_RELAXED);
+            else __atomic_fetch_add(&s->big, 1, __ATOMIC_RELAXED);
         }
     }
 }

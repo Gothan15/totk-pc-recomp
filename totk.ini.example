@@ -88,6 +88,16 @@
 # generation run in chunks too.
 # Read at start.
 # replay_workers = 0
+# With replay_workers: 0, 1 or ab (alternates with the A/B blocks). Default: 0. A chunk copies each uniform update into
+# its buffer at once (a pass end, a full barrier and a pass restart each), where the sequential replay overlays the
+# updates (ub_overlay) and copies them in batches; with 1 chunks overlay too, which takes GPU time off the frame. Needs
+# ub_overlay. With trace = perf the log shows the updates and barriers left out.
+# chunk_lean = 0
+# With replay_workers: 0, 1, ab or check. Default: 0. A chunk takes the pipeline memo's generation hits as the
+# sequential replay does (a repeated state skips its copy, compare, hash and cache probe), guarded by a per-chunk
+# epoch so a memo from another chunk never answers by generation. check compares against the full path and counts
+# differences in the trace = perf line (must stay 0). Needs pipe_memo; key-generation hits also need pipe_keep.
+# pipe_memo_chunk = 0
 # EXPERIMENTAL, THE GAME CRASHES WITH 1. 1 lifts the virtual core gate: guest threads run without the console's limit
 # of one thread per core, and the game keeps per-core data without locks. With 1, 1.2.1 and 1.4.3 crash or hang,
 # usually at start (#212). Keep 0 to play.
@@ -141,6 +151,29 @@
 # prewarm_xlate = 8
 # Vulkan graphics pipeline library, 0 or 1. Default: on.
 # gpl = 1
+# 1 keeps each graphics pipeline as the fast link of its stage libraries and never builds the optimised pipeline
+# behind it, at boot (the prebuild) and during play; the pipeline cache file is then neither read nor written.
+# Faster start and no background builds, but the fast-linked shader code can render slower on some GPUs, so it is
+# off by default here (upstream defaults it on): compare both ways on the same route. Needs gpl = 1.
+# pipe_fast_only = 0
+# Optimised pipeline builds running at once in the background behind fast-linked pipelines (1 to 3).
+# pipe_opt_workers = 1
+# Uses of a fast-linked pipeline before its optimised build is queued; 0 queues it at once. A pipeline
+# drawn once never pays for the optimised build.
+# pipe_opt_uses = 4
+# Cache garbage collection: 1 drops what the caches no longer reference -- unreferenced entries leave the
+# shader pack when the installer packs it (tools/pack_shader_cache.py), pipeline records no draw has asked for
+# in cache_gc_sessions sessions expire instead of being prebuilt at every start, and a pipeline-cache.bin over
+# pipe_cache_max_mib is renamed aside (.old, one generation kept) and regenerated from the referenced
+# pipelines. Referenced entries are never dropped. 0 keeps everything, as before. Read at start (the pack
+# tool reads cache_gc and shader_cache_max_mib from this file when it packs).
+# cache_gc = 1
+# Sessions without a draw before a pipeline record expires; 0 keeps every record.
+# cache_gc_sessions = 8
+# Pipeline cache cap in MiB; 0 is no cap.
+# pipe_cache_max_mib = 256
+# Shader pack reporting cap in MiB; referenced entries are kept over it. 0 is no cap.
+# shader_cache_max_mib = 2048
 
 # Textures and memory.
 # ASTC texture decoding: native (the GPU's own ASTC support), gpu (a compute shader), cpu, or auto (native when the GPU
@@ -237,6 +270,13 @@
 # null_attach = 0
 
 [display]
+# The Screen tab's Legion 1080p/144 preset writes one coherent set for a GTX 1660 Ti at 1920x1080 on a 144 Hz panel
+# into this file: a 120 fps cap with FSR 3 frame generation, XeGTAO at medium, light volumetric fog, a 1024 shadow
+# map at scale 2 with 250 % cascade range, SMAA T2x, moderate reflections and light god rays. It is a menu button,
+# not a key of its own. Before applying, totk.ini is copied byte for byte to totk.ini.before-legion beside it, and
+# without that verified copy nothing is applied; the Restore button beside it puts the preset's keys back to exactly
+# what the copy holds (unset where the copy has no line) and deletes the copy. An existing copy is kept when the
+# preset is applied again, so the restore always reaches the state from before the first apply.
 # Device profile: auto (the Steam Deck when this is one), desktop or deck. On a Steam Deck the keys this file does not
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.
@@ -248,6 +288,20 @@
 # here. Changes while the game runs take effect at once.
 # window_size = 1920x1080
 # fullscreen = 0
+# Window mode: window, borderless (over the monitor) or exclusive (the swapchain takes the display over, without
+# desktop composition or Windows rescaling: sharpest picture, least latency; alt-tab leaves and returns). Unset,
+# fullscreen above decides (1 = borderless). F11 toggles windowed against the mode named here and saves both keys.
+# Borderless and exclusive cover the monitor at its native size, whatever window_size says: window_size is the
+# framed window's client area, and a framed 1920x1080 window on a 1920x1080 monitor cannot show all of it (the
+# frame takes its height, so the client area and the swapchain come out shorter, 1920x1055 at 125% display
+# scaling). For a native-size picture use borderless or exclusive, not a monitor-sized window. When the driver
+# does not support exclusive fullscreen, exclusive falls back to borderless at the monitor's native size and the
+# log says so, with the swapchain size each rebuild made.
+# window_mode = borderless
+# F12 saves the picture as presented (effects and HUD included) as a PNG in the capturas folder beside the game;
+# screenshot_dir moves it, screenshot = 0 turns the key off.
+# screenshot = 1
+# screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
 # interrupted that way can stop for good. Read at each focus change.
@@ -294,6 +348,11 @@
 # from 0 (off) to 100. Changes while the game runs take effect at once.
 # upscaler = fsr
 # sharpness = 80
+# Depth-aware sharpening on the present colour pass, 0 (off, the default) to 100: near and middle ground get the
+# full amount, the far distance much less, and the sky, title and game menus none; neighbours across a depth edge
+# do not count, so silhouettes grow no halo. The HUD shares the scene's depth and is only kept in check by that
+# halo limit. Start around 40. Changes while the game runs take effect at once. Not on an HDR10 output.
+# sharpen_depth = 0
 # Picture shape when the window's shape differs from the game resolution's (a 16:9 picture in a 21:9 fullscreen
 # window): fit, the default, keeps the shape, with black bars at the sides or above and below, so a 16:9 game in a wider
 # window is no longer stretched as it used to be; stretch fills the window. Changes while the game runs take effect at
@@ -317,32 +376,56 @@
 # aniso = game
 # Colour adjustment of the picture, HUD included, before it is scaled to the window: brightness (-30 to 30, added in %),
 # contrast and saturation (70 to 150 and 50 to 200 %), gamma (0.8 to 1.2, below 1 brightens dark tones). At 0, 100,
-# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom), which sets the four.
+# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom, naturalfrio, natural, awakened):
+# the first four set the values; naturalfrio, natural and awakened run their own colour chain around them
+# (the same deband/clarity/filmic chain, naturalfrio pushed blue and natural neutral; awakened is the BotW
+# Awakened 0.9 ReShade preset's colour chain, with its AmbientLight glow). ao_mode = ssdo is that preset's
+# PPFX SSDO ambient occlusion, adapted to the game's depth.
 # Changes while the game runs take effect at once.
 # color_preset = default
 # color_brightness = 0
 # color_contrast = 100
 # color_saturation = 100
 # color_gamma = 1
+# Auto exposure eases the picture's exposure part-way towards a steady average from a GPU histogram (dark
+# places lift up to a stop, bright fields darken at most a third of a stop): speed 1 to 100, compensation
+# -100 to 100 hundredths of a stop. All live, off by default.
+# color_auto_exposure = 0
+# color_auto_exposure_speed = 50
+# color_auto_exposure_comp = 0
+# Chromatic aberration and film grain on the same present colour pass, 0 (off, the default) to 100 each:
+# red/blue fringing that grows from the centre to the corners, and animated monochrome grain over the
+# finished picture. The title and game menus get neither; the HUD fringes with the picture. Start around
+# 25. Changes while the game runs take effect at once. Not on an HDR10 output.
+# chromatic_aberration = 0
+# film_grain = 0
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
 # shadow_res = game
 
-# Shadow map resolution: the game's sun cascades are 960x960 (and its static shadow maps 1440 and 720) whatever the game
-# resolution; 2 to 4 draws them that many times larger on each side, for sharper shadows. 1 = the game's. The game's
+# Shadow map resolution: the game's sun cascades are 960x960 whatever the game resolution; 2 to 4 draws them that many
+# times larger on each side, for sharper shadows (the static shadow maps keep their size). 1 = the game's. The game's
 # shadow edge filter is narrowed by the same factor (translator patch 0011), so close shadow edges don't look doubled.
-# Read at start.
+# The effective cascade size is shadow_res x shadow_scale: past 2048 (2048 x 2 = 4096, say) the log and the F1 menu
+# warn and suggest 1024 x 2 = 2048, the recommended budget at 1080p on a GTX 1660 Ti-class card. It is a
+# recommendation only: nothing is capped and your values run as set. Read at start.
 # shadow_scale = 1
 # Sun shadow cascade range in percent of the game's (its cascades end at 20, 40, 80 and 160 m), 50 to 400: higher moves
 # the steps where shadows turn softer further away, and spreads the shadow map over more ground. Read at start.
 # shadow_range = 100
-# How far around the camera grass grows, in percent of the game's (its near grass map covers 62.5 m), 50 to 400.
-# Higher keeps the grass in meadows further out instead of growing it in a short way in front of you, and draws more of
-# it; the grass map's textures grow with it, so its detail per metre stays the game's, and the grass heap grows by about
-# 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. On game version 1.4.3 it also moves where grass blades
-# pop in: blades reach sqrt(percent / 100) times as far (twice as far at 400), and high values draw more far grass,
-# which costs CPU and GPU time. Read at start.
+# Far shadows: off (the game's own, which end where its last cascade does, 160 m at the game's range), own (the
+# port's own shadow map for the ground past the game's cascades, so distant hills, trees and ruins cast) or
+# own_plus (further, with a larger map). Costs GPU time and video memory, own_plus more than own. Changes while
+# the game runs take effect at once.
+# shadow_far = off
+# Size of the near grass map around the camera, in percent of the game's (it covers 62.5 m), 50 to 400. Higher keeps
+# the map's detail further out; its textures grow with it, so its detail per metre stays the game's, and the grass
+# heap grows by about 9 MiB times (percent / 100)^2 - 1. Lower draws a smaller map. The blades' own reach
+# follows the map (on 1.4.3 at its square root: 400 asks blades at 200 %), but the game's LOD clamp floors
+# the view factor product at 0.2454, capping blades near x1.55 at 16:9 however far the map goes. So 240 is
+# the recommended point: blades ask x1.55, exactly the cap, for 36 % of the 400 map area. Past 240 the extra
+# area buys map detail and the far ring, not blades; the log says so at start. Read at start.
 # grass_range = 100
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
@@ -358,11 +441,55 @@
 # short way toward the sun through the depth buffer and darkens where something close blocks it, adding the small
 # shadows at feet, under stones and in grass that the shadow maps miss. Read at start.
 # contact_shadows = 0
+# Ambient occlusion modes: ssao (the game's effect), hbao_plus, xegtao (with depth-aware filtering) and ssdo
+# (the BotW Awakened preset's PPFX directional occlusion with coloured bounce).
+# XeGTAO quality: low, medium, high or ultra.
+# Strength (0..300%) and radius (25..300%) scale the selected effect. Strength 0 disables it.
+# Requires a recognized game AO shader. Changes in the F1 menu apply live, except switching from ssao to a Vulkan
+# mode, which takes effect after a restart.
+# ao_mode = ssao
+# ao_quality = high
+# Adaptive XeGTAO quality (0 = off, the default): while frame times stay long the preset steps down from
+# ao_quality (never above it, never below low) and steps back up with headroom, pausing between steps.
+# ao_adaptive = 0
+# ao_strength = 100
+# ao_radius = 100
+# A steady depth buffer for ReShade (Windows, a ReShade with full add-on support): 1 makes the game hand ReShade its
+# own depth, made from the scene every frame, so depth effects such as MXAO or DisplayDepth stop flickering when ReShade
+# picks another of the game's depth buffers (menus, the ability wheel). Turn off ReShade's "Generic Depth" add-on in its
+# Add-ons tab, and keep ReShade's depth settings at their defaults (reversed, not upside down, far plane 1000): the
+# depth reads in metres up to 1 km. 0 (the default) leaves ReShade to find a depth buffer itself. Read at start.
+# reshade_depth = 0
+# Screen-space reflections, drawn into the lit scene right after the game's lighting. water_reflections mirrors the
+# world on the water, which the game's own water does not do: off, natural (the water's ripples stay in the
+# reflection) or clear (fewer of them). surface_reflections does the same on smooth surfaces such as polished stone,
+# ice and metal: off, soft (blurrier on rougher surfaces) or sharp. Only what is on screen can be reflected, so
+# reflections fade toward the picture's edges. Changes while the game runs take effect at once.
+# water_reflections = off
+# surface_reflections = off
+# Screen-space light shafts (god rays) from the sun or the moon, drawn at the same point as the reflections: off,
+# light or strong. A radial gather toward the light's screen position over the bright sky, cut by silhouettes and
+# by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric
+# fog is untouched. Changes while the game runs take effect at once.
+# god_rays = off
+# Light volumetric clouds in the same half-resolution march as the volumetric fog: a deck above the camera
+# and a thinner sea below it, drifting puffs with sky between them. Works with vol_fog vanilla (the game's
+# fog untouched) or together with our fog; a bank in front of the sun cuts the god rays. Off by default.
+# Changes while the game runs take effect at once.
+# vol_clouds = off
 # Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
 # where an object meets the ground and softer the further its shadow falls. The blur keeps its width on the ground
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated
 # shaders (translator patches 0010 and 0017), so the shader cache is rebuilt once after an update. Read at start.
 # pcss = 0
+# Darker nights: off, light or strong. The shipped surface climates name no palette time table, so the authored
+# night palettes never rule there; like palette mods (Hyrule Rebeautified), this gives those climates their
+# region's time table and then darkens and neutralises the night palettes (light 0.7x, strong 0.45x, desaturated
+# with blue cut further, so the night is dark rather than blue). The day, too, takes the authored palettes.
+# Where a region's own palettes are not in the pack as served, a fallback authored table is assigned so
+# that climate's night darkens too (the log names each fallback). Scripted palettes keep their look.
+# Read at start.
+# dark_nights = off
 
 # The temporal upscaler for the 3D scene: off (the game's own scaling and FXAA), dlss (NVIDIA DLSS, on NVIDIA RTX GPUs
 # with the DLSS model from NVIDIA's DLSS SDK next to the executable: Windows nvngx_dlss.dll next to totk.exe; Linux
@@ -419,9 +546,15 @@
 # Anti-Lag 2 (VK_AMD_anti_lag: Mesa RADV, AMD's Windows driver) on a GPU without Reflex. On a GPU with neither the
 # setting does nothing. Frames are held to the frame limit the pacer uses. Read at start.
 # reflex = off
-# The game's own FXAA after the post effects; with DLAA on it is not needed. Changes while the game runs take effect at
-# once.
-# fxaa = 1
+# Anti-aliasing after the post effects: off, fxaa (the game's own FXAA), smaa (SMAA 1x in its place, sharper on fine
+# detail) or smaa_t2x (SMAA with an alternating sub-pixel jitter and a temporal resolve against the previous frame:
+# smoother edges and less shimmer in a still or slowly moving view; no motion vectors, so fast motion is clamped
+# rather than followed). With an upscaler on, the game's FXAA stands; with frame generation, smaa_t2x runs as smaa.
+# Changes while the game runs take effect at once.
+# fxaa = fxaa
+# 1: the AA debug split view, with fxaa = smaa or smaa_t2x: the left half of the picture without anti-aliasing, the
+# right half with it, the pixels it changed tinted magenta. Changes while the game runs take effect at once.
+# aa_debug = 0
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your
@@ -444,6 +577,8 @@
 # Language of the settings menu and the overlay: en, ru, pt-BR, zh-Hans, de, fr, es, it, nl, ja, ko or vi. Default: the
 # Windows display language (Simplified Chinese for any Chinese), English if it is none of them.
 # menu_lang = en
+# Menu theme: the usb_monitor panel light theme (the default) or its dark Herencia theme.
+# menu_theme = light
 
 [discord]
 # Rich Presence: "Playing TotK Recomp" with the play time in your Discord status while the game runs, through the
@@ -567,6 +702,12 @@
 # oldest autosave, as the game's own autosaves do; the manual save is not touched. Keyboard and mouse keys only.
 # While it is on, the two keys do nothing else. 0 (the default) leaves both keys alone. Changes while the game runs.
 # quicksave = 0
+# The quick save in the game's own load list, with quicksave = 1. 1 (the default): the load list shows the quick
+# save in the place of the last autosave (slot_05), labelled as an autosave by the game, with the quick save's time
+# and place; choosing it loads the quick save. The real autosave is not touched on disk: only reads of that slot
+# are redirected while the pause menu and the list are open, and no game slot is written. 0 shows the real
+# autosave in the list again (the quick load key still loads the quick save). Changes while the game runs.
+# quicksave_in_list = 1
 # The keys of quick save and quick load: a key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons,
 # ...) or none; the Controls tab sets them by pressing the key. An unknown name is logged and the default is used.
 # Changes while the game runs.
@@ -627,12 +768,15 @@
 # bind_Y = pad:north, key:mouse_l
 
 [mods]
+# Remove the stamina cost of a sprint and a dash jump.
+# free_sprint = 0
 # Folder with the player's mods, one subfolder per mod (<name>/romfs, <name>/exefs, <name>/cheats). Default: mods next
 # to totk.exe.
 # mods_dir =
 # Load order, top first, names separated by |. The in-game menu (Mods) writes it; a mod not listed goes to the bottom.
 # The higher mod wins whatever two mods both change: a file, bytes of the game's data, an instruction of its code.
-# Read at start.
+# Names of deleted mods (and repeats) are dropped from mods_order, mods_disabled and mods_no_code at the scan and
+# logged; the order of the mods that exist never changes. Read at start.
 # mods_order =
 # Mods switched off, names separated by |.
 # mods_disabled =
@@ -649,6 +793,10 @@
 # cheats and the other patch files load. Its files may expect the missing code. 0: only the mods mods_no_code names.
 # Read at start. Default: 0.
 # mods_without_code = 0
+# 1: the mods' files are indexed from the directory listing (size and timestamps) at start instead of opening
+# every file, so a big mod pack starts faster. 0 opens each file as before; the comparison switch if a mod file
+# is ever missed or misread (Advanced: Fast mod scan at start). Read at start. Default: 1.
+# mod_scan_fast = 1
 # 1: the resource size table merged from the mods' files at start is kept in <profile>/mods/ and served again at the
 # next start when no mod file, shipped table, the mod list or order, the game files or totk.exe changed (a file counts
 # as changed when its size, write time or file id did). It saves the merge at start. A tool that rewrites a mod file
@@ -720,3 +868,23 @@
 # names each dirty target that stays on the GPU ("fence write-back skipped-drawn-every-frame") and each one over 65536
 # bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
 # wb_fence_limit = 65536
+# Every performance diagnostic at once (Advanced tab too): 1 forces trace = perf,gfx,sched,present, flight,
+# pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace and addr_report on, whatever their
+# own lines say; a key set in the environment still wins. Vulkan validation and the visual debug views stay
+# out: they change what is measured. Read at start. WARNING: it costs frame time and fills the log, so it is for
+# one diagnostic session, not for normal play or for measuring speed; set it back to 0 and restart after. Default: 0.
+# debug_all = 0
+# Shadow caster census: 1 logs the game's sun-shadow passes per cascade (draws, instances, estimated triangles,
+# program families and the uniform slots that change between cascades) as shadow census lines, for the
+# own-shadow-map plan; the first log line says whether it is on and which way it was set. The Advanced tab of
+# the menu (F1) shows it too, and TOTK_SHADOW_CENSUS=1 in the environment still works and overrides this key.
+# Read at start. Default: 0.
+# shadow_census = 0
+# Own far shadow map knobs (shadow_far itself is in the menu). Census v2 identified the casters'
+# cascade matrix as the light camera block's view-projection, vertex slot 1 offset 48, which is the
+# shadow_far_patch default (an empty value means this default too); shadow_far_patch = none counts
+# the casters only and records no map.
+# shadow_far_patch = v1:48
+# shadow_far_debug = 0
+# shadow_far_strength = 70
+# shadow_far_bias = 100

@@ -90,8 +90,11 @@ static void probe_data(const char *root) {
              kn, c, kn, c, c, kp, c, kq, c, kx, c, ky, c);
     mods_probe_cache(status, data);
     cfg_set("TOTK_MODS_DIR", root);
-    cfg_set("TOTK_MODS_ORDER", "Y");   // Y on top, the rest by name: Y N P Q X
-    cfg_set("TOTK_MODS_DISABLED", "");
+    // Stale names of deleted mods and a repeat around the real ones: the scan drops Gone, AlsoGone, the second
+    // Y and the switched-off/no-code ghosts, and keeps Y above X (the rest by name below them: Y X N P Q).
+    cfg_set("TOTK_MODS_ORDER", "Gone|Y|Y|X|AlsoGone");
+    cfg_set("TOTK_MODS_DISABLED", "GoneOff");
+    cfg_set("TOTK_MODS_NO_CODE", "GoneCode");
     mods_rescan();
     mods_scan();
     ModInfo *n = by_name("N"), *p = by_name("P"), *q = by_name("Q");
@@ -117,7 +120,11 @@ static void probe_data(const char *root) {
         // every enabled mod as at start: X and Y write the same byte, and Y, the higher one, wins as its RomFS files
         // would; P and Q stay out as above
         memset(img, 0, sizeof img);
-        CHECK(EQ(mods_at(0)->name, "Y") && EQ(mods_at(4)->name, "X"), "mods_order puts Y on top and X at the bottom");
+        CHECK(EQ(mods_at(0)->name, "Y") && EQ(mods_at(1)->name, "X") && EQ(mods_at(4)->name, "Q"),
+              "mods_order puts Y on top and X under it, the unlisted rest by name below");
+        CHECK(EQ(cfg_get("TOTK_MODS_ORDER"), "Y|X"), "the scan drops deleted and repeated mods_order names");
+        CHECK(EQ(cfg_get("TOTK_MODS_DISABLED"), "") && EQ(cfg_get("TOTK_MODS_NO_CODE"), ""),
+              "the scan drops deleted mods_disabled and mods_no_code names");
         mods_exefs_apply(base, sizeof img, 8, store_buffer);
         CHECK(img[0x28] == 0xAA, "two mods write the same byte: the top mod's byte stays");
         CHECK(!memcmp(img + 0x10, "ABC", 3) && !img[0x30], "the other mods' data as each one stores it alone");
