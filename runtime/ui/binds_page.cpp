@@ -52,11 +52,26 @@ static const char *action_label(int a) {
     return a == ACTION_SETTING ? menu_text(g_cap.label) : menu_text((UiTextId)(UI_BIND_A + a));
 }
 
+// Every action has its own description: the buttons up to Minus in action order, then each d-pad direction and
+// each stick direction by name (the shared UI_BIND_DESC_DPAD/MOVE/CAMERA texts stay in the catalog for the other
+// languages, which fall back to English for the per-direction ones).
 static UiTextId action_desc(int a) {
     if (a <= B_MINUS) return (UiTextId)(UI_BIND_DESC_A + a);
-    if (a <= B_DOWN) return UI_BIND_DESC_DPAD;
-    if (a == B_SHAKE) return UI_BIND_DESC_SHAKE;
-    return a <= B_SL_DOWN ? UI_BIND_DESC_MOVE : UI_BIND_DESC_CAMERA;
+    switch (a) {
+    case B_LEFT: return UI_BIND_DESC_LEFT;
+    case B_UP: return UI_BIND_DESC_UP;
+    case B_RIGHT: return UI_BIND_DESC_RIGHT;
+    case B_DOWN: return UI_BIND_DESC_DOWN;
+    case B_SL_LEFT: return UI_BIND_DESC_MOVE_LEFT;
+    case B_SL_UP: return UI_BIND_DESC_MOVE_UP;
+    case B_SL_RIGHT: return UI_BIND_DESC_MOVE_RIGHT;
+    case B_SL_DOWN: return UI_BIND_DESC_MOVE_DOWN;
+    case B_SR_LEFT: return UI_BIND_DESC_CAMERA_LEFT;
+    case B_SR_UP: return UI_BIND_DESC_CAMERA_UP;
+    case B_SR_RIGHT: return UI_BIND_DESC_CAMERA_RIGHT;
+    case B_SR_DOWN: return UI_BIND_DESC_CAMERA_DOWN;
+    default: return UI_BIND_DESC_SHAKE;
+    }
 }
 
 static void utf8(uint32_t c, char *out, size_t n) {

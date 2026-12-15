@@ -186,9 +186,11 @@ static void layout_name(uint64_t scr, char *out, size_t n) {
 // background (Weeping of the Empire's engine/runtime/totk_menu_cursor.cpp census tells them apart the same way).
 // The dialogue window (DIALOGUE_SCREEN) has no focus box either: the scan remembers its screen for dialogue_shown, and
 // the ability wheel's and the D-pad strips' screens for menu_cursor_shortcut.
-// A D-pad strip has no focus box either while it is held open: *strip is ShortCut_00 being open. *camera is the
-// Purah Pad's camera (the ability wheel's camera): the frame and its pointer CameraPointer_00 open without AppMap_00,
-// which the Scope has with them.
+// A D-pad strip has no focus box either while it is held open: *strip is ShortCut_00 being open, or the chest's
+// full-pouch strip (TreasureFullShortCut_00: the same slide list, opened by the chest's event instead of held,
+// its guide reading "Select [RS]"), which the wheel steps the same way. *camera is the Purah Pad's camera (the
+// ability wheel's camera): the frame and its pointer CameraPointer_00 open without AppMap_00, which the Scope
+// has with them.
 // TOTK_MENU_CURSOR_LOG=1 logs the open screens whenever the set changes.
 enum { SM_COUNT = 0x8, SM_SCREENS = 0x10 };
 #define DIALOGUE_SCREEN "MessageDialog_00"   // the box a character's lines and the game's messages are shown in
@@ -211,7 +213,7 @@ static int settings(void) {
 }
 
 #define DIALOGUE_GAP_MS 500                  // how long after the box closed a click is still the dialogue's
-static volatile uint64_t dialogue_scr, wheel_scr, strip_scr;
+static volatile uint64_t dialogue_scr, wheel_scr, strip_scr, treasure_scr;
 static int map_open(int *strip, int *camera) {
     uint64_t sm = screen_mgr();
     if (!sm) return 0;
@@ -235,6 +237,7 @@ static int map_open(int *strip, int *camera) {
         pointer |= !strcmp(nm, "CameraPointer_00");
         if (!strcmp(nm, "ShortCutMainItem_00")) __atomic_store_n(&wheel_scr, scr, __ATOMIC_RELAXED);
         if (!strcmp(nm, "ShortCut_00")) { *strip = 1; __atomic_store_n(&strip_scr, scr, __ATOMIC_RELAXED); }
+        if (!strcmp(nm, "TreasureFullShortCut_00")) { *strip = 1; __atomic_store_n(&treasure_scr, scr, __ATOMIC_RELAXED); }
         if (!verbose) continue;
         for (const char *c = nm; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
         if (len < sizeof list - 64) len += (size_t)snprintf(list + len, sizeof list - len, "%s%s", len ? " " : "", nm);
@@ -351,10 +354,12 @@ static void move_focus(const Focus *f, uint64_t node) {
 }
 
 // Screens with a focus box that are gameplay, not menus: the L ability wheel, the D-pad strips, Autobuild's list, the
-// Purah Pad's camera and the map (the stick moves its own cursor there)
+// Purah Pad's camera and the map (the stick moves its own cursor there). Dialogue choices are not listed here: they
+// are gameplay for the effects gate (menu_fx_blocked exempts them there), but the pointer and the scroll wheel
+// still treat them as a menu, so a click picks the choice under the pointer.
 static int gameplay_screen(const char *nm) {
-    static const char *const names[] = {"ShortCutMainItem_00", "ShortCut_00", "AutoBuilder_00", "CameraPointer_00",
-                                        "AppMap_00"};
+    static const char *const names[] = {"ShortCutMainItem_00", "ShortCut_00", "TreasureFullShortCut_00",
+                                        "AutoBuilder_00", "CameraPointer_00", "AppMap_00"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
         if (!strcmp(nm, names[i])) return 1;
     return 0;
@@ -403,6 +408,225 @@ static void log_screen(const Focus *f, const char *nm, int n, float lw, float lh
 }
 
 // Once per pad read on the game thread: the pointer's hover and clicks, as pad buttons (A, B) for this read
+// Exit to Desktop below To Title Screen (exit_buttons.c): the hidden Switch 2 button (Pa_Button_05) is drawn
+// above To Title Screen (Pa_Button_04) in the System tab's slide list, so with TOTK_EXIT_BUTTONS on the two
+// buttons' places are swapped: the local translate Y (nn::ui2d::Pane +0x34, of the button root panes' parents
+// when they are siblings in the slide list, else of the roots themselves) and the global matrices, so the
+// swap shows at once and the next layout calculation keeps it. Checked while the pouch is the focus screen;
+// once swapped the order reads right and nothing is written again, unless the game lays the list out afresh.
+//
+// The local write alone does not move a button: Pane::Calculate recomputes a global matrix only for a pane
+// whose IsGlobalMatrixDirty flag (mFlags +0x58, bit 0x10) is set, or below a dirty parent, and
+// Pane::SetPositionY is what sets it. Writing +0x34 directly left both subtrees' matrices (the drawn
+// button, its hit pane and the focus frame) at the old slots until something else dirtied one of them: in
+// play the exit button's subtree was dirtied and moved onto To Title Screen, whose subtree was not, so the
+// two overlapped in To Title Screen's slot and a click there could land on To Title Screen.
+//
+// Marking both subtrees dirty (the first repair) still left the overlap in play, and its repair branch was
+// a dead loop: with the locals swapped and the buttons drawn overlapped it only marked them dirty again
+// every 100 ms and returned, never writing a drawn matrix. If that recalculation does not reach the pair
+// before the list lays itself out afresh from its index order (rewriting the locals), the dirty marks are
+// spent on the unswapped places and the overlap is permanent. The drawn places are therefore also written
+// directly: every pane of both subtrees (and each hit pane, when it is not already in the subtree) has its
+// global matrix Y shifted to its slot, which needs no calculation to show or to be clicked, and the cached
+// pair is re-checked at every pad read, so a layout that undoes the swap is undone again at once instead
+// of up to 100 ms later. The locals are still swapped and marked dirty, so a calculation that does run
+// lands on the same slots and the direct shift becomes a no-op.
+//
+// The pair is chosen by the slide list both buttons hang from, not by name alone: the pouch holds every
+// tab's buttons and another tab's list can reuse Pa_Button_04/05, so candidates are paired by their common
+// Pa_SlideList_00 ancestor. A button need not be usable (active and enabled) to be moved: during a tab
+// switch it may not be, and refusing then left the list as drawn with nothing in the log. Every refusal and
+// every state change is logged with the counts and places read, capped, so a session that still overlaps
+// says which guard or which overwrite did it.
+#define PANE_MTX_DIRTY 0x10   // nn::ui2d::Pane::PaneFlag_IsGlobalMatrixDirty, in mFlags (PANE_FLAG)
+enum { EXIT_PANE_CHILDREN = 0x20, EXIT_PANE_LINK = 0x8 };   // pane children, as pane_find below reads them
+static void pane_mtx_dirty(uint64_t pane) {
+    if (ok_at(pane, PANE_FLAG + 1)) *(volatile uint8_t *)(uintptr_t)(pane + PANE_FLAG) |= PANE_MTX_DIRTY;
+}
+static int pane_is_named(uint64_t pane, const char *name) {
+    if (!ok_at(pane, 0xb0 + 24)) return 0;
+    char nm[25];
+    memcpy(nm, (const void *)(uintptr_t)(pane + 0xb0), 24);
+    nm[24] = 0;
+    return !strcmp(nm, name);
+}
+// The Pa_SlideList_00 the button hangs from, 0 when it is not the System tab's: a PaCommonBtnThin_00 part
+// named Pa_Button_04/05 under a slide list. The pouch holds every tab's buttons, and another tab's list can
+// reuse the names, so the name alone is not enough to write to a pane; the list itself tells pairs apart.
+static uint64_t exit_button_list(uint64_t btn, uint64_t pane, const char *name) {
+    char parts[48];
+    layout_name(btn - SCR_LAYOUT + BTN_LAYOUT, parts, sizeof parts);   // the button's parts layout
+    if (strcmp(parts, "PaCommonBtnThin_00") || !pane_is_named(pane, name)) return 0;
+    uint64_t p = pane;
+    for (int depth = 0; depth < 8; depth++) {
+        p = ok_at(p, PANE_PARENT + 8) ? rd64(p + PANE_PARENT) : 0;
+        if (!p) return 0;
+        if (pane_is_named(p, "Pa_SlideList_00")) return p;
+    }
+    return 0;
+}
+static int pane_under(uint64_t pane, uint64_t ancestor) {
+    for (int depth = 0; pane && depth < 16; depth++) {
+        if (pane == ancestor) return 1;
+        pane = ok_at(pane, PANE_PARENT + 8) ? rd64(pane + PANE_PARENT) : 0;
+    }
+    return 0;
+}
+// Shift the global matrix Y of a pane and every pane below it: the drawn button, its text and background,
+// and the focus frame that follows the hit pane all move together, with no layout calculation in between.
+static void pane_shift_subtree(uint64_t pane, float dy, int depth, int *budget) {
+    if (!pane || depth > 12 || *budget <= 0 || !ok_at(pane, PANE_MTX + 0x20)) return;
+    (*budget)--;
+    float g = rdf(pane + PANE_MTX + 0x1c) + dy;
+    if (isfinite(g)) memcpy((void *)(uintptr_t)(pane + PANE_MTX + 0x1c), &g, 4);
+    pane_mtx_dirty(pane);
+    uint64_t head = pane + EXIT_PANE_CHILDREN;
+    for (uint64_t link = rd64(head); link != head && *budget > 0; link = rd64(link)) {
+        if (!ok_at(link, 16)) return;
+        uint64_t child = link - EXIT_PANE_LINK;
+        if (!ok_at(child, PANE_MTX + 0x20) || rd64(child + PANE_PARENT) != pane) return;
+        pane_shift_subtree(child, dy, depth + 1, budget);
+    }
+}
+// The pair the last full scan chose, re-checked at every pad read (exit_button_enforce): the scan itself
+// reads every node of the pouch, which is too much per read, but the pair's own places are four reads.
+static uint64_t exit_root[2], exit_btn[2], exit_at[2];
+static float exit_step;
+static int exit_cached;
+static int exit_log_lines;
+static void exit_log_state(int state, const char *what, float cy0, float cy1, float y0, float y1) {
+    static int last = -1;
+    if (state == last || exit_log_lines >= 24) return;
+    last = state, exit_log_lines++;
+    rt_log("menu_cursor: Exit to Desktop order %s: drawn y %.1f (To Title) / %.1f (Exit), local y %.1f / %.1f, "
+           "step %.1f (TOTK_EXIT_BUTTONS)",
+           what, cy0, cy1, y0, y1, exit_step);
+}
+// Put the cached pair in its slots by their drawn places alone: To Title Screen one step above Exit to
+// Desktop, centred on where the pair sits now, so an overlap separates around its own slot and an
+// unswapped pair trades places. Already right: nothing is written.
+static void exit_button_enforce(void) {
+    if (!exit_cached) return;
+    if (!pane_is_named(exit_root[0], "Pa_Button_04") || !pane_is_named(exit_root[1], "Pa_Button_05")) {
+        exit_cached = 0;   // the screens were rebuilt (a load): the next scan chooses the pair again
+        return;
+    }
+    float cx[2], cy[2], hw[2], hh[2];
+    for (int k = 0; k < 2; k++) pane_box(exit_root[k], &cx[k], &cy[k], &hw[k], &hh[k]);
+    if (!isfinite(cy[0]) || !isfinite(cy[1]) || fabsf(cx[1] - cx[0]) > fmaxf(hw[0], hw[1]) * 2) return;
+    float y[2] = {rdf(exit_at[0] + 0x34), rdf(exit_at[1] + 0x34)};
+    if (cy[1] < cy[0] - 4) {
+        exit_log_state(0, "right, Exit below To Title", cy[0], cy[1], y[0], y[1]);
+        return;
+    }
+    float mid = (cy[0] + cy[1]) * 0.5f, want[2] = {mid + exit_step * 0.5f, mid - exit_step * 0.5f};
+    for (int k = 0; k < 2; k++) {
+        float dy = want[k] - cy[k];
+        if (fabsf(dy) < 0.5f) continue;
+        int budget = 256;
+        pane_shift_subtree(exit_at[k], dy, 0, &budget);
+        uint64_t hit = ok_at(exit_btn[k], BTN_HIT_PANE + 8) ? rd64(exit_btn[k] + BTN_HIT_PANE) : 0;
+        if (hit && !pane_under(hit, exit_at[k])) {
+            budget = 256;
+            pane_shift_subtree(hit, dy, 0, &budget);
+        }
+    }
+    exit_log_state(1, cy[1] > cy[0] + 4 ? "was unswapped, matrices shifted" : "was overlapped, matrices shifted",
+                   cy[0], cy[1], y[0], y[1]);
+}
+static void exit_button_order(const Focus *f) {
+    static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    int n = nodes_of(f->screen, node, btn);
+    // Candidates per button: shown, of the right part, under a slide list. Named counts every button of the
+    // name, shown or not, so the log tells a hidden pair from a missing one.
+    enum { MAX_CAND = 8 };
+    uint64_t cand_root[2][MAX_CAND], cand_btn[2][MAX_CAND], cand_list[2][MAX_CAND];
+    int cand_usable[2][MAX_CAND], cand_n[2] = {0, 0}, named[2] = {0, 0}, shown[2] = {0, 0};
+    char parts_seen[48] = "";
+    for (int i = 0; i < n; i++) {
+        uint64_t pane = root_pane(btn[i]);
+        int k = pane_is_named(pane, "Pa_Button_04") ? 0 : pane_is_named(pane, "Pa_Button_05") ? 1 : -1;
+        if (k < 0) continue;
+        named[k]++;
+        if (!pane_shown(pane)) continue;
+        shown[k]++;
+        if (!parts_seen[0]) layout_name(btn[i] - SCR_LAYOUT + BTN_LAYOUT, parts_seen, sizeof parts_seen);
+        uint64_t list = exit_button_list(btn[i], pane, k ? "Pa_Button_05" : "Pa_Button_04");
+        if (!list || cand_n[k] >= MAX_CAND) continue;
+        int c = cand_n[k]++;
+        cand_root[k][c] = pane, cand_btn[k][c] = btn[i], cand_list[k][c] = list;
+        cand_usable[k][c] = usable(btn[i]);
+    }
+    // The pair: one of each under the same slide list, usable ones first. Exactly one of each overall is
+    // accepted even if their lists read apart, and said so in the log.
+    int pick[2] = {-1, -1}, pick_score = -1;
+    for (int a = 0; a < cand_n[0]; a++)
+        for (int b = 0; b < cand_n[1]; b++) {
+            if (cand_list[0][a] != cand_list[1][b]) continue;
+            int score = cand_usable[0][a] + cand_usable[1][b];
+            if (score > pick_score) pick_score = score, pick[0] = a, pick[1] = b;
+        }
+    if (pick[0] < 0 && cand_n[0] == 1 && cand_n[1] == 1) pick[0] = pick[1] = 0, pick_score = -2;
+    if (pick[0] < 0) {
+        static int refused;
+        if (!refused && (named[0] || named[1]))
+            refused = 1, exit_log_lines++,
+            rt_log("menu_cursor: Exit to Desktop order left alone: named %d/%d, shown %d/%d, slide-list "
+                   "candidates %d/%d, first parts %s (TOTK_EXIT_BUTTONS)",
+                   named[0], named[1], shown[0], shown[1], cand_n[0], cand_n[1], parts_seen);
+        return;
+    }
+    uint64_t root[2], button[2];
+    for (int k = 0; k < 2; k++) root[k] = cand_root[k][pick[k]], button[k] = cand_btn[k][pick[k]];
+    float cx[2], cy[2], hw[2], hh[2];
+    for (int k = 0; k < 2; k++) pane_box(root[k], &cx[k], &cy[k], &hw[k], &hh[k]);
+    if (!isfinite(cx[0]) || !isfinite(cx[1]) || !isfinite(cy[0]) || !isfinite(cy[1])) return;
+    if (fabsf(cx[1] - cx[0]) > fmaxf(hw[0], hw[1]) * 2) {   // not the same column: not the pair meant
+        exit_log_state(2, "refused, not one column", cy[0], cy[1], cx[0], cx[1]);
+        return;
+    }
+    // The panes whose local Y holds the places: the roots, or their sibling wrappers in the slide list,
+    // whichever level actually differs. A level that reads equal cannot be swapped into place.
+    uint64_t at[2] = {root[0], root[1]};
+    uint64_t parent[2] = {rd64(root[0] + PANE_PARENT), rd64(root[1] + PANE_PARENT)};
+    if (parent[0] && parent[1] && parent[0] != parent[1] && ok_at(parent[0], 0x38) && ok_at(parent[1], 0x38) &&
+        rd64(parent[0] + PANE_PARENT) == rd64(parent[1] + PANE_PARENT) &&
+        fabsf(rdf(parent[1] + 0x34) - rdf(parent[0] + 0x34)) > fabsf(rdf(root[1] + 0x34) - rdf(root[0] + 0x34)))
+        at[0] = parent[0], at[1] = parent[1];
+    if (at[0] == at[1]) return;
+    float y[2] = {rdf(at[0] + 0x34), rdf(at[1] + 0x34)};
+    if (!isfinite(y[0]) || !isfinite(y[1]) || fabsf(y[0]) > 2000 || fabsf(y[1]) > 2000) return;
+    float step = fabsf(y[1] - y[0]);
+    if (step < 10) step = hh[0] + hh[1];   // authored at one place: a button's height apart is the slot step
+    if (step < 10 || step > 400) {
+        exit_log_state(3, "refused, no list step", cy[0], cy[1], y[0], y[1]);
+        return;
+    }
+    for (int k = 0; k < 2; k++) exit_root[k] = root[k], exit_btn[k] = button[k], exit_at[k] = at[k];
+    exit_step = step, exit_cached = 1;
+    // The locals into their slots (To Title above, Exit below), marked dirty as SetPositionY would, so a
+    // layout calculation that runs keeps the swap; the drawn matrices follow at once in exit_button_enforce,
+    // whether or not that calculation reaches the pair before the list is laid out afresh.
+    float hi = fmaxf(y[0], y[1]), lo = fminf(y[0], y[1]);
+    if (hi - lo < 10) hi = lo + step;   // one authored place: To Title takes the slot above it
+    float want_y[2] = {hi, lo};
+    for (int k = 0; k < 2; k++) {
+        if (fabsf(y[k] - want_y[k]) >= 0.5f) memcpy((void *)(uintptr_t)(at[k] + 0x34), &want_y[k], 4);
+        pane_mtx_dirty(at[k]);
+        pane_mtx_dirty(root[k]);
+        pane_mtx_dirty(rd64(button[k] + BTN_HIT_PANE));
+    }
+    static int scanned;
+    if (!scanned)
+        scanned = 1, exit_log_lines++,
+        rt_log("menu_cursor: Exit to Desktop pair found: named %d/%d, candidates %d/%d, usable %d/%d, "
+               "drawn y %.1f / %.1f, local y %.1f / %.1f, step %.1f%s (TOTK_EXIT_BUTTONS)",
+               named[0], named[1], cand_n[0], cand_n[1], cand_usable[0][pick[0]], cand_usable[1][pick[1]],
+               cy[0], cy[1], y[0], y[1], step, pick_score == -2 ? ", lists read apart" : "");
+    exit_button_enforce();
+}
+
 void menu_cursor_poll(uint64_t *buttons) {
     static int inited, pending_a, held_l, held_r, anchored;
     static uint64_t pending_node, pending_until, hold_until, hold_bit, menu_seen;
@@ -416,6 +640,22 @@ void menu_cursor_poll(uint64_t *buttons) {
     // The map zoom of the gameplay tweaks (gameplay_tweaks.c map_zoom_allowed) acts only on the map found here, so with
     // the menu cursor off and that zoom on, the map is still looked for, as the dialogue is for dialogue_click; the
     // pointer and the menus stay off (#1376).
+    // Exit to Desktop's place in the pouch (exit_button_order) is kept whichever device is in use and with the
+    // menu cursor off: the pair is chosen by a full scan at most every 100 ms while the setting is on, and
+    // its drawn places are re-checked at every pad read, so a layout that undoes the swap between scans is
+    // undone again before the next frame is drawn from it.
+    if (RT_V143 && cfg_bool("TOTK_EXIT_BUTTONS")) {
+        exit_button_enforce();
+        static uint64_t exit_at;
+        uint64_t t = plat_now_ms();
+        if (!exit_at || t - exit_at >= 100) {
+            exit_at = t;
+            Focus pf = focus_now();
+            char pnm[48] = "";
+            if (pf.screen) layout_name(pf.screen, pnm, sizeof pnm);
+            if (pf.screen && !strcmp(pnm, "Pouch_00")) exit_button_order(&pf);
+        }
+    }
     int cursor = enabled(), talk = dialogue_enabled(), zoom = !cursor && RT_V143 && gameplay_tweaks_map_zoom();
     if (!cursor && !talk && !zoom) {
         set_pointer(0);
@@ -532,8 +772,8 @@ void menu_cursor_poll(uint64_t *buttons) {
     }
 }
 
-// The open screens once, for an open ability wheel or D-pad strip: each one found is cached for screen_cached_open.
-// 1: one of them is open.
+// The open screens once, for an open ability wheel, D-pad strip or the chest's strip: each one found is cached
+// for screen_cached_open. 1: one of them is open.
 static int scan_shortcut_screens(void) {
     uint64_t sm = screen_mgr();
     if (!sm) return 0;
@@ -548,25 +788,31 @@ static int scan_shortcut_screens(void) {
         layout_name(scr, nm, sizeof nm);
         if (!strcmp(nm, "ShortCutMainItem_00")) { __atomic_store_n(&wheel_scr, scr, __ATOMIC_RELAXED); found = 1; }
         else if (!strcmp(nm, "ShortCut_00")) { __atomic_store_n(&strip_scr, scr, __ATOMIC_RELAXED); found = 1; }
+        else if (!strcmp(nm, "TreasureFullShortCut_00")) { __atomic_store_n(&treasure_scr, scr, __ATOMIC_RELAXED); found = 1; }
     }
     return found;
 }
-// The L ability wheel or a D-pad strip (materials, weapons, shields, bows) is open: 1 / 0, -1 with the menu cursor off
-// (the screens are not read). input.c asks while L or the D-pad is held, before it gives the mouse to their selectors:
+// The L ability wheel, a D-pad strip (materials, weapons, shields, bows) or the chest's full-pouch strip is open:
+// 1 / 0, -1 with the menu cursor off (the screens are not read). input.c asks while L or the D-pad is held,
+// before it gives the mouse to their selectors:
 // L also soothes the horse and turns menu tabs, the D-pad does other things too.
 int menu_cursor_shortcut(void) {
     if (!enabled()) return -1;
     Focus f = focus_now();
     char nm[48] = "";
     if (f.screen) layout_name(f.screen, nm, sizeof nm);
-    if (f.screen && (!strcmp(nm, "ShortCutMainItem_00") || !strcmp(nm, "ShortCut_00"))) return 1;
-    // On 1.4.3 the wheel (ShortCutMainItem_00) and the strips (ShortCut_00) open without the focus box, so their
-    // screens are read directly: the cached ones first, and while one of the two was never found (or was forgotten),
-    // a scan of the open screens at most every 20 ms, so the first open after a load is seen without waiting for
-    // menu_cursor_poll's 100 ms scan.
-    if (screen_cached_open("ShortCutMainItem_00", &wheel_scr) || screen_cached_open("ShortCut_00", &strip_scr))
+    if (f.screen && (!strcmp(nm, "ShortCutMainItem_00") || !strcmp(nm, "ShortCut_00") ||
+                     !strcmp(nm, "TreasureFullShortCut_00")))
         return 1;
-    if (!__atomic_load_n(&wheel_scr, __ATOMIC_RELAXED) || !__atomic_load_n(&strip_scr, __ATOMIC_RELAXED)) {
+    // On 1.4.3 the wheel (ShortCutMainItem_00), the strips (ShortCut_00) and the chest's strip
+    // (TreasureFullShortCut_00) open without the focus box, so their screens are read directly: the cached ones
+    // first, and while one of them was never found (or was forgotten), a scan of the open screens at most every
+    // 20 ms, so the first open after a load is seen without waiting for menu_cursor_poll's 100 ms scan.
+    if (screen_cached_open("ShortCutMainItem_00", &wheel_scr) || screen_cached_open("ShortCut_00", &strip_scr) ||
+        screen_cached_open("TreasureFullShortCut_00", &treasure_scr))
+        return 1;
+    if (!__atomic_load_n(&wheel_scr, __ATOMIC_RELAXED) || !__atomic_load_n(&strip_scr, __ATOMIC_RELAXED) ||
+        !__atomic_load_n(&treasure_scr, __ATOMIC_RELAXED)) {
         static volatile uint64_t scan_at;
         uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scan_at, __ATOMIC_RELAXED);
         if (!prev || now - prev >= 20) {
@@ -621,6 +867,87 @@ int menu_ui_open(const char *layout) {
     return 0;
 }
 
+// The title or a game menu is up, for the host effects' gate (vk_contact.c, vk_color.c): no reflections,
+// god rays, contact shadows/AO or colour grade over the title or a
+// menu, and a clean fade back in when play resumes. Read from the open screens directly, whichever device is
+// in use and with the menu cursor off too: the title (Title_00 and the save lists it opens), any screen with
+// the focus box that is not gameplay (inventory, options, shops), and the Purah Pad's menu background (the
+// map and the pad's tabs). Dialogue, the ability wheel, the D-pad strips and the Purah camera are play and
+// stay unblocked, so effects keep working there. A plain dialogue line has no focus box, but its choices do:
+// the same MessageDialog_00 screen takes the focus while the options are up, so without its exemption below the
+// gate read a conversation as a menu and dropped every effect (and the colour grade) for as long as the player
+// was choosing, then faded them back in on the next line. The title, save-list and pad-background screens above
+// still block first, so a dialogue opened over one of those (a save confirmation) keeps the effects off; a
+// cutscene or a loading screen has no screen of these kinds
+// and cannot be told from play, so effects may run there if the game draws a G-buffer for them. Scanned at
+// most every 50 ms and cached, from whichever thread asks first.
+int menu_fx_blocked(void) {
+    if (!RT_V143) return 0;
+    static volatile int32_t cached;
+    static volatile uint64_t scanned_at;
+    uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scanned_at, __ATOMIC_RELAXED);
+    if (prev && now - prev < 50) return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&scanned_at, &prev, now, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    main_range();
+    int blocked = 0;
+    uint64_t sm = screen_mgr();
+    if (sm) {
+        int32_t n = (int32_t)rd32(sm + SM_COUNT);
+        uint64_t arr = rd64(sm + SM_SCREENS);
+        if (n > 0 && n <= 1024 && ok_at(arr, 8ull * (uint64_t)n))
+            for (int32_t i = 0; i < n && !blocked; i++) {
+                uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+                if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+                char nm[48];
+                layout_name(scr, nm, sizeof nm);
+                blocked = !strcmp(nm, "Title_00") || !strcmp(nm, "SystemLoadList_00") ||
+                          !strcmp(nm, "SystemSaveLoad_00") || !strcmp(nm, "AppMenuBG_00");
+            }
+    }
+    if (!blocked) {
+        Focus f = focus_now();
+        char nm[48] = "";
+        if (f.screen) layout_name(f.screen, nm, sizeof nm);
+        blocked = f.screen && !gameplay_screen(nm) && strcmp(nm, DIALOGUE_SCREEN);
+    }
+    __atomic_store_n(&cached, blocked, __ATOMIC_RELAXED);
+    return blocked;
+}
+
+// The title menu or one of its save lists is up, for the title's own gate (vk_color.c, vk_dlaa.c, vk_fsr.c):
+// menu_fx_blocked already keeps the scene effects and the colour grade off the title, but a game menu keeps
+// SMAA in the FXAA's place and the FSR 1 window scale, and frame generation ran there because its
+// screen list (vk_dlaa.c vk_dlaa_game_present) never named the title. The title is the game's own menu with only
+// the exit-to-desktop button added (exit_buttons.c), so its picture stays the game's: no host shader over it.
+// Scanned at most every 50 ms and cached, like menu_fx_blocked.
+int menu_title_open(void) {
+    if (!RT_V143) return 0;
+    static volatile int32_t cached;
+    static volatile uint64_t scanned_at;
+    uint64_t now = plat_now_ms(), prev = __atomic_load_n(&scanned_at, __ATOMIC_RELAXED);
+    if (prev && now - prev < 50) return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&scanned_at, &prev, now, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        return __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    main_range();
+    int title = 0;
+    uint64_t sm = screen_mgr();
+    if (sm) {
+        int32_t n = (int32_t)rd32(sm + SM_COUNT);
+        uint64_t arr = rd64(sm + SM_SCREENS);
+        if (n > 0 && n <= 1024 && ok_at(arr, 8ull * (uint64_t)n))
+            for (int32_t i = 0; i < n && !title; i++) {
+                uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+                if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+                char nm[48];
+                layout_name(scr, nm, sizeof nm);
+                title = !strcmp(nm, "Title_00") || !strcmp(nm, "SystemLoadList_00") ||
+                        !strcmp(nm, "SystemSaveLoad_00");
+            }
+    }
+    __atomic_store_n(&cached, title, __ATOMIC_RELAXED);
+    return title;
+}
 int menu_ui_focus(char *screen, size_t n, uint64_t *node) {
     main_range();
     Focus f = focus_now();
@@ -665,6 +992,288 @@ uint64_t menu_ui_first_save(void) {
     return 0;
 }
 
+// ---- the quick save's label in the load list (quicksave.c)
+// The game labels each entry by slot kind (manual / autosave) with its own text, so the borrowed slot_05
+// entry reads as an autosave. There is no quick-save kind to ask for; instead the entry's own label buffer
+// is rewritten in place, once the entry is identified and only under guards that keep every other entry
+// untouched: the buffer must hold a known autosave label exactly, must not be shared with another entry,
+// must still hold it when written, and the new label must fit the old one's length (padded with spaces, so
+// a cached text length draws blanks, not garbage). The entry is the one at rank among the filled entries,
+// newest first (quicksave.c ranks the quick save by caption time among the other slots).
+//
+// Where the label lives is not known yet, and the first dump proved the old scan wrong: it read every
+// 4-byte step as a pointer and decoded every string as UTF-16, so the panes' ASCII names came out as
+// packed pairs ("AutoSave", "W_BaseLine_02", "Window_00" as CJK) and no display text appeared at all. This
+// scan reads aligned pointer fields only, decodes ASCII/UTF-8 and UTF-16 as what they are, and also looks
+// for a known autosave label stored inline in a pane (a small-string buffer), with a NUL boundary on both
+// sides. The dump logs each candidate's pane, offset and encoding once per list opening: if the guards
+// refuse, the log shows exactly what the game put there and where, and the entry keeps the game's label.
+#define LABEL_TEXTS 32
+#define LABEL_SCAN_END 0x400   // past the Pane base: a TextBox's fields, and room for an inline text buffer
+typedef struct {
+    uint64_t buf;
+    int len;        // the old label's length in units (UTF-16) or bytes (UTF-8), without the NUL
+    int wide;       // 1: UTF-16, 0: UTF-8/ASCII
+    unsigned off;   // the field or inline offset in its pane, for the dump
+    char pane[25];
+    char text[160];
+} LabelText;
+
+static const char *const autosave_labels[] = {
+    "Autoguardado", "Guardado automático", "Guardado automatico", "Auto-save", "Autosave", "Auto Save",
+    "Salvamento automático", "Sauvegarde automatique", "Automatisches Speichern", "Salvataggio automatico",
+    "Automatisch opslaan", "Автосохранение", "自动保存", "自動保存", "자동 저장",
+};
+static int autosave_label(const char *text) {
+    for (size_t i = 0; i < sizeof autosave_labels / sizeof *autosave_labels; i++)
+        if (!strcmp(text, autosave_labels[i])) return 1;
+    return 0;
+}
+
+// A UTF-8/ASCII string at p as itself in out; its length in bytes, 0 when p does not hold a short printable
+// one. A UTF-16 string fails here at its second byte (a NUL), so the two decoders cannot claim each other's.
+static int utf8_text(uint64_t p, char *out, size_t cap) {
+    if (p < 0x10000 || p >= (1ull << 47) || !mem_guest_readable(p, 4)) return 0;
+    size_t o = 0;
+    for (int i = 0; i < 64; i++) {
+        if (!mem_guest_readable(p + i, 1)) return 0;
+        uint8_t c = *(const uint8_t *)(uintptr_t)(p + i);
+        if (!c) {
+            if (i < 3) return 0;
+            out[o] = 0;
+            return i;
+        }
+        int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+        if (c < 0x20 || c == 0x7f || (c >= 0x80 && !more)) return 0;
+        if (o + 1 + (size_t)more >= cap) return 0;
+        out[o++] = (char)c;
+        for (int k = 0; k < more; k++) {
+            if (!mem_guest_readable(p + i + 1, 1)) return 0;
+            uint8_t cc = *(const uint8_t *)(uintptr_t)(p + ++i);
+            if ((cc & 0xc0) != 0x80) return 0;
+            out[o++] = (char)cc;
+        }
+    }
+    return 0;
+}
+
+// A UTF-16 string at p as UTF-8 in out; its length in UTF-16 units, 0 when p does not hold a short printable
+// one. ASCII text read as UTF-16 packs two printable bytes per unit; that is refused here (utf8_text is the
+// decoder for it), so a pane name can never pose as display text.
+static int utf16_text(uint64_t p, char *out, size_t cap) {
+    if (p < 0x10000 || p >= (1ull << 47) || (p & 1) || !mem_guest_readable(p, 4)) return 0;
+    size_t o = 0;
+    int packed = 1;
+    for (int i = 0; i < 48; i++) {
+        if (!mem_guest_readable(p + 2ull * i, 2)) return 0;
+        uint32_t c = *(const uint16_t *)(uintptr_t)(p + 2ull * i);
+        if (!c) {
+            if (i < 2 || packed) return 0;
+            out[o] = 0;
+            return i;
+        }
+        if (c < 0x20 || (c >= 0xd800 && c <= 0xdfff)) return 0;
+        if (!((c & 0xff) >= 0x20 && (c & 0xff) < 0x7f && (c >> 8) >= 0x20 && (c >> 8) < 0x7f)) packed = 0;
+        if (c < 0x80) {
+            if (o + 1 >= cap) return 0;
+            out[o++] = (char)c;
+        } else if (c < 0x800) {
+            if (o + 2 >= cap) return 0;
+            out[o++] = (char)(0xc0 | c >> 6), out[o++] = (char)(0x80 | (c & 0x3f));
+        } else {
+            if (o + 3 >= cap) return 0;
+            out[o++] = (char)(0xe0 | c >> 12), out[o++] = (char)(0x80 | (c >> 6 & 0x3f)),
+                out[o++] = (char)(0x80 | (c & 0x3f));
+        }
+    }
+    return 0;
+}
+
+static void label_add(LabelText *t, int *n, uint64_t buf, int len, int wide, unsigned off, const char *pane,
+                      const char *text) {
+    if (*n >= LABEL_TEXTS) return;
+    for (int i = 0; i < *n; i++)
+        if (t[i].buf == buf) return;
+    LabelText *lt = &t[(*n)++];
+    lt->buf = buf, lt->len = len, lt->wide = wide, lt->off = off;
+    snprintf(lt->pane, sizeof lt->pane, "%s", pane);
+    snprintf(lt->text, sizeof lt->text, "%s", text);
+}
+
+// A known autosave label stored inline in the pane's own bytes (either encoding, NUL-bounded on both
+// sides): a candidate like a pointed-to buffer, under the same guards before anything is written.
+static void pane_inline_labels(uint64_t pane, const uint8_t *bytes, size_t scan_end, const char *nm,
+                               LabelText *t, int *n) {
+    for (size_t li = 0; li < sizeof autosave_labels / sizeof *autosave_labels; li++) {
+        const char *label = autosave_labels[li];
+        size_t bl = strlen(label);
+        for (int wide = 0; wide < 2; wide++) {
+            // the label's bytes in this encoding, decoded from its UTF-8 once
+            uint8_t pat[128];
+            size_t pl = 0;
+            if (!wide) {
+                if (bl + 1 > sizeof pat) continue;
+                memcpy(pat, label, bl), pl = bl;
+            } else {
+                for (const uint8_t *q = (const uint8_t *)label; *q && pl + 2 <= sizeof pat;) {
+                    uint32_t c = *q;
+                    if (c >= 0xf0) c = (c & 7) << 18 | (q[1] & 0x3f) << 12 | (q[2] & 0x3f) << 6 | (q[3] & 0x3f), q += 4;
+                    else if (c >= 0xe0) c = (c & 0xf) << 12 | (q[1] & 0x3f) << 6 | (q[2] & 0x3f), q += 3;
+                    else if (c >= 0xc0) c = (c & 0x1f) << 6 | (q[1] & 0x3f), q += 2;
+                    else q++;
+                    if (c > 0xffff) { pl = 0; break; }
+                    pat[pl++] = (uint8_t)c, pat[pl++] = (uint8_t)(c >> 8);
+                }
+                if (!pl) continue;
+            }
+            size_t step = wide ? 2 : 1, nul = wide ? 2 : 1;
+            for (size_t off = 0xc0; off + pl + nul <= scan_end; off += step) {
+                if (memcmp(bytes + off, pat, pl)) continue;
+                int before = off == 0xc0 || (wide ? !bytes[off - 2] && !bytes[off - 1] : !bytes[off - 1]);
+                int after = !bytes[off + pl] && (!wide || !bytes[off + pl + 1]);
+                if (!before || !after) continue;
+                label_add(t, n, pane + off, (int)(pl / step), wide, (unsigned)off, nm, label);
+            }
+        }
+    }
+}
+
+// The texts a pane tree holds: every aligned pointer field past the Pane base that points at a short
+// printable string (a TextBox's text buffer is one of them; the scan does not need to know which field),
+// plus any known autosave label stored inline in a pane.
+static void pane_texts(uint64_t pane, int depth, LabelText *t, int *n) {
+    if (depth > 6 || *n >= LABEL_TEXTS || !ok_at(pane, PANE_NAME + PANE_NAME_MAX)) return;
+    char nm[PANE_NAME_MAX + 1];
+    memcpy(nm, (const void *)(uintptr_t)(pane + PANE_NAME), PANE_NAME_MAX);
+    nm[PANE_NAME_MAX] = 0;
+    for (char *q = nm; *q; q++)
+        if (*q < 0x20 || *q > 0x7e) { *q = 0; break; }
+    size_t scan_end = mem_guest_readable(pane, LABEL_SCAN_END) ? LABEL_SCAN_END
+                      : mem_guest_readable(pane, 0x300)       ? 0x300
+                                                              : 0x220;
+    for (uint64_t off = 0xc0; off + 8 <= scan_end && *n < LABEL_TEXTS; off += 8) {
+        uint64_t buf = rd64(pane + off);
+        char text[160];
+        int len = utf8_text(buf, text, sizeof text);
+        if (len) {
+            label_add(t, n, buf, len, 0, (unsigned)off, nm, text);
+            continue;
+        }
+        len = utf16_text(buf, text, sizeof text);
+        if (len) label_add(t, n, buf, len, 1, (unsigned)off, nm, text);
+    }
+    if (*n < LABEL_TEXTS && mem_guest_readable(pane, scan_end)) {
+        uint8_t bytes[LABEL_SCAN_END];
+        memcpy(bytes, (const void *)(uintptr_t)pane, scan_end);
+        pane_inline_labels(pane, bytes, scan_end, nm, t, n);
+    }
+    uint64_t head = pane + PANE_CHILDREN;
+    int kids = 0;
+    for (uint64_t link = rd64(head); link != head && kids < 64; link = rd64(link), kids++) {
+        if (!ok_at(link, 16)) return;
+        uint64_t child = link - PANE_LINK;
+        if (!ok_at(child, PANE_NAME + PANE_NAME_MAX) || rd64(child + PANE_PARENT) != pane) return;
+        pane_texts(child, depth + 1, t, n);
+    }
+}
+
+int menu_ui_quicksave_label(int rank, const char *label) {
+    main_range();
+    Focus f = focus_now();
+    if (!f.screen) return 0;
+    char scr[48];
+    layout_name(f.screen, scr, sizeof scr);
+    if (strcmp(scr, "SystemLoadList_00")) return 0;
+    // A refused label is retried as the list settles, but not on every pad read: the scan walks every pane
+    static uint64_t tried_screen, tried_at;
+    uint64_t now = plat_now_ms();
+    if (tried_screen == f.screen && now - tried_at < 500) return 0;
+    tried_screen = f.screen, tried_at = now;
+    static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    int n = nodes_of(f.screen, node, btn), entries = 0;
+    static LabelText texts[8][LABEL_TEXTS];
+    static int counts[8];
+    for (int i = 0; i < n && entries < 8; i++) {
+        uint64_t pane = root_pane(btn[i]);
+        char nm[48];
+        layout_name(btn[i] - SCR_LAYOUT + BTN_LAYOUT, nm, sizeof nm);
+        if (strcmp(nm, "PaDataFileBtn_00") || !usable(btn[i]) || !pane_shown(pane)) continue;
+        uint64_t filled = pane_find(pane, "N_Disable_00", 0);
+        if (!filled || rd8(filled + PANE_ALPHA) < 128) continue;
+        counts[entries] = 0;
+        pane_texts(pane, 0, texts[entries], &counts[entries]);
+        entries++;
+    }
+    if (!entries) return 0;
+    static uint64_t dumped_screen;
+    if (dumped_screen != f.screen) {
+        dumped_screen = f.screen;
+        for (int e = 0; e < entries; e++) {
+            char line[1400];
+            size_t o = (size_t)snprintf(line, sizeof line, "quicksave label: entry %d:", e);
+            for (int i = 0; i < counts[e] && o < sizeof line - 200; i++)
+                o += (size_t)snprintf(line + o, sizeof line - o, " [%s +%x %s '%s']", texts[e][i].pane,
+                                      texts[e][i].off, texts[e][i].wide ? "utf16" : "utf8", texts[e][i].text);
+            rt_log("%s", line);
+        }
+    }
+    if (rank < 0 || rank >= entries) return 0;
+    // The new label in both encodings; the candidate's own decides which is written
+    uint16_t wide[48];
+    int wide_len = 0;
+    for (const uint8_t *p = (const uint8_t *)label; *p && wide_len < 47;) {
+        uint32_t c = *p;
+        if (c >= 0xf0) break;
+        if (c >= 0xe0) c = (c & 0xf) << 12 | (p[1] & 0x3f) << 6 | (p[2] & 0x3f), p += 3;
+        else if (c >= 0xc0) c = (c & 0x1f) << 6 | (p[1] & 0x3f), p += 2;
+        else p++;
+        wide[wide_len++] = (uint16_t)c;
+    }
+    int utf8_len = (int)strlen(label);
+    for (int i = 0; i < counts[rank]; i++) {
+        LabelText *t = &texts[rank][i];
+        if (!autosave_label(t->text) || (t->wide ? wide_len : utf8_len) > t->len) continue;
+        // A one-word ASCII label outside a text pane may be the game's kind tag, not display text (the dump
+        // that prompted this scan held an ASCII "AutoSave" tag): only UTF-16, a phrase, or a text pane's
+        // buffer is rewritten. The dump still shows the refused candidate and where it sits.
+        if (!t->wide && !strstr(t->pane, "Text") && !strchr(t->text, ' ')) {
+            int phrase = 0;
+            for (const uint8_t *q = (const uint8_t *)t->text; *q; q++) phrase |= *q >= 0x80;
+            if (!phrase) continue;
+        }
+        int shared = 0;
+        for (int e = 0; e < entries && !shared; e++)
+            for (int j = 0; j < counts[e]; j++)
+                if (e != rank && texts[e][j].buf == t->buf) shared = 1;
+        if (shared) {
+            rt_log("quicksave label: entry %d shares its label buffer; left as the game wrote it", rank);
+            return 0;
+        }
+        // The buffer must still hold the label the scan read, in the encoding it read it in
+        char again[160];
+        int len = t->wide ? utf16_text(t->buf, again, sizeof again) : utf8_text(t->buf, again, sizeof again);
+        if (len != t->len || strcmp(again, t->text)) continue;
+        if (t->wide) {
+            uint16_t *buf = (uint16_t *)(uintptr_t)t->buf;
+            for (int k = 0; k < t->len; k++) buf[k] = k < wide_len ? wide[k] : (uint16_t)' ';
+            buf[t->len] = 0;
+        } else {
+            uint8_t *buf = (uint8_t *)(uintptr_t)t->buf;
+            for (int k = 0; k < t->len; k++) buf[k] = k < utf8_len ? (uint8_t)label[k] : (uint8_t)' ';
+            buf[t->len] = 0;
+        }
+        rt_log("quicksave label: entry %d relabelled '%s' -> '%s' (%s +%x, %s)", rank, t->text, label, t->pane,
+               t->off, t->wide ? "utf16" : "utf8");
+        return 1;
+    }
+    static uint64_t refused_screen;
+    if (refused_screen != f.screen) {
+        refused_screen = f.screen;
+        rt_log("quicksave label: entry %d holds no autosave label buffer the guards accept; it keeps the "
+               "game's label (the dump above is what its panes hold)", rank);
+    }
+    return 0;
+}
 int menu_ui_focus_to(uint64_t node) {
     main_range();
     Focus f = focus_now();

@@ -36,6 +36,7 @@ static int save_ok = 1;                         // the last cfg_save_to wrote (o
 // strcmp order ('_' sorts after letters and digits), so changes that add different keys do not touch the same line;
 // tests/settings_doc_check.py checks the order too.
 static const char *const known[] = {
+    "AA_DEBUG",
     "AB",
     "ABILITY_GUARD",
     "AB_ORDER",
@@ -44,6 +45,11 @@ static const char *const known[] = {
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
+    "AO_ADAPTIVE",
+    "AO_MODE",
+    "AO_QUALITY",
+    "AO_RADIUS",
+    "AO_STRENGTH",
     "APP_POOL",
     "AP_FIRST_US",
     "ASPECT",
@@ -94,8 +100,15 @@ static const char *const known[] = {
     "BIND_ZL",
     "BIND_ZR",
     "BLOCK_VIEWS_3D",
+    "CACHE_GC",
+    "CACHE_GC_SESSIONS",
+    "CHROMATIC_ABERRATION",
+    "CHUNK_LEAN",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
+    "COLOR_AUTO_EXPOSURE",
+    "COLOR_AUTO_EXPOSURE_COMP",
+    "COLOR_AUTO_EXPOSURE_SPEED",
     "COLOR_BRIGHTNESS",
     "COLOR_CONTRAST",
     "COLOR_GAMMA",
@@ -107,6 +120,9 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
+    "DARK_NIGHTS",
+    "DEBUG_ALL",
+    "DEFER_COMPLETION_FREE",
     "DEMOTE",
     "DESC_TEMPLATE",
     "DESWIZZLE",
@@ -143,12 +159,18 @@ static const char *const known[] = {
     "EXEFS",
     "EXIT_BUTTONS",
     "FEEDBACK",
+    "FG_CACHE",
     "FG_DEBUG",
+    "FG_DRAWN",
+    "FG_DT",
+    "FG_MIN_DRAWN",
     "FG_OBJECTS",
+    "FG_PACING",
     "FG_SHOT",
     "FG_SHOT_DIR",
     "FG_TEST",
     "FG_TIMES",
+    "FILM_GRAIN",
     "FIXED_RES_PATCH",
     "FIX_C0",
     "FIX_ZERO",
@@ -169,14 +191,18 @@ static const char *const known[] = {
     "FREECAM_KEY",
     "FREECAM_PAD",
     "FREECAM_PATCH",
+    "FREEZE_ASYNC",
     "FREEZE_IDLE",
+    "FREEZE_PACE_MS",
     "FREE_CORES",
+    "FREE_SPRINT",
     "FSR3_DEBUG",
     "FSR3_VIEW",
     "FSR4_DEBUG",
     "FSR_SHARPNESS",
     "FULLSCREEN",
     "FXAA",
+    "FX_TIMES",
     "GAMEPLAY_DISTANCE_SENSITIVITY",
     "GAMEPLAY_ITEM_AD",
     "GAMEPLAY_ITEM_SENSITIVITY",
@@ -190,6 +216,7 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
+    "GOD_RAYS",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
@@ -209,6 +236,7 @@ static const char *const known[] = {
     "HDR_UI_NITS",
     "HEAP_LAZY",
     "HIGHFPS_FIX",
+    "HITCH_SPREAD",
     "HORSE_SPUR_CHIME_FIX",
     "HOST_CHECKPOINT",
     "HUD_WIDTH",
@@ -243,6 +271,7 @@ static const char *const known[] = {
     "MENU_TEST",
     "MENU_TEST_DIR",
     "MENU_TEST_SET",
+    "MENU_THEME",
     "MINIMAL_LAYOUT",
     "MIRROR_GAP",
     "MIRROR_LAZY",
@@ -253,6 +282,7 @@ static const char *const known[] = {
     "MODS_REBUILD",
     "MODS_WITHOUT_CODE",
     "MOD_LAYOUT",
+    "MOD_SCAN_FAST",
     "MOTION",
     "MOUSE_AIM_SCALE",
     "MOUSE_DIRECT_PATCH",
@@ -280,6 +310,7 @@ static const char *const known[] = {
     "ONE_PER_CORE",
     "OPERATION_MODE",
     "OPTREF_GUARD",
+    "OQ_BATCH",
     "OUTPUT_RES",
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
@@ -294,8 +325,13 @@ static const char *const known[] = {
     "PERF_SLOW_MS",
     "PIPELINE_CACHE",
     "PIPE_CACHE_LOCK",
+    "PIPE_CACHE_MAX_MIB",
+    "PIPE_FAST_ONLY",
     "PIPE_KEEP",
     "PIPE_MEMO",
+    "PIPE_MEMO_CHUNK",
+    "PIPE_OPT_USES",
+    "PIPE_OPT_WORKERS",
     "PIPE_PREBUILD",
     "PIPE_SAVE_QUIET",
     "PIPE_SKIP",
@@ -304,6 +340,7 @@ static const char *const known[] = {
     "PLUGIN_TICK_OFFSET",
     "PLUGIN_TRACE",
     "POINTER_IMAGE",
+    "POOL_FINI_IMPORT_LAST",
     "POOL_FINI_MARKER",
     "PRESENT_READY",
     "PREWARM_XLATE",
@@ -322,6 +359,7 @@ static const char *const known[] = {
     "PUSH_STAGE",
     "QUICKLOAD_KEY",
     "QUICKSAVE",
+    "QUICKSAVE_IN_LIST",
     "QUICKSAVE_KEY",
     "RDOC",
     "RDOC_DIR",
@@ -344,6 +382,7 @@ static const char *const known[] = {
     "REPLAY_STATE_CHECK",
     "REPLAY_WORKERS",
     "REPORT_GUARD",
+    "RESHADE_DEPTH",
     "RESOLVE_CHECK",
     "RESTART_WAIT",
     "RESTBL_CACHE",
@@ -360,15 +399,25 @@ static const char *const known[] = {
     "RUMBLE_STRENGTH",
     "RUMBLE_TRIGGERS",
     "SCENE_UPSCALER",
+    "SCREENSHOT",
+    "SCREENSHOT_DIR",
     "SHADER_CACHE",
+    "SHADER_CACHE_MAX_MIB",
     "SHADER_MEMO",
     "SHADOW",
+    "SHADOW_CENSUS",
     "SHADOW_DEFER",
+    "SHADOW_FAR",
+    "SHADOW_FAR_BIAS",
+    "SHADOW_FAR_DEBUG",
+    "SHADOW_FAR_PATCH",
+    "SHADOW_FAR_STRENGTH",
     "SHADOW_RANGE",
     "SHADOW_RES",
     "SHADOW_SCALE",
     "SHADOW_SNAP",
     "SHARED_FONTS",
+    "SHARPEN_DEPTH",
     "SHARPNESS",
     "SHOTS",
     "SHOTS_DIR",
@@ -385,8 +434,10 @@ static const char *const known[] = {
     "SPLIT_ALT_US",
     "SPLIT_DRAWS",
     "SPLIT_US",
+    "SSR_DEBUG",
     "STICK_DEADZONE",
     "STICK_SENS",
+    "SURFACE_REFLECTIONS",
     "SWKBD_ANSWER",
     "SWKBD_TEST",
     "SYNC_AHEAD",
@@ -400,6 +451,7 @@ static const char *const known[] = {
     "TEX_BLOCK_MIB",
     "TEX_HEAP_EXTRA_MB",
     "TEX_MEMO",
+    "TEX_PRESNAP",
     "TEX_RAW",
     "TEX_RELEASED_MIB",
     "TEX_VRAM_PRESSURE",
@@ -425,6 +477,8 @@ static const char *const known[] = {
     "VK_SUBGROUP_PIN",
     "VK_VALIDATION",
     "VMA_BLOCK_MIB",
+    "VOL_CLOUDS",
+    "VOL_FOG",
     "VOLUME",
     "VOLUME_MASK_BIAS",
     "VOLUME_MUSIC",
@@ -436,12 +490,15 @@ static const char *const known[] = {
     "VS_OUTS",
     "WALK_KEY",
     "WALK_SCALE",
+    "WATER_REFLECTIONS",
+    "WB_ASYNC",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FAST",
     "WB_FENCE_LIMIT",
     "WB_GRASS_LAG",
     "WB_MERGE",
+    "WINDOW_MODE",
     "WINDOW_SIZE",
     "XLATE",
     "XLATE_ID",
@@ -453,10 +510,16 @@ static const char *const known[] = {
 
 // The totk.ini section a key cfg_set may write goes to when the file lacks it (totk.ini.example's sections).
 static const struct { const char *key, *section; } sections[] = {
+    {"FREE_SPRINT", "mods"},
     {"FPS_LIMIT", "frame rate"},
     {"FPS60", "frame rate"},
     {"FRAME_QUEUE", "frame rate"},
     {"FRAME_GEN", "frame rate"},
+    {"FG_DT", "frame rate"},
+    {"FG_DRAWN", "frame rate"},
+    {"FG_OBJECTS", "frame rate"},
+    {"FG_PACING", "frame rate"},
+    {"FG_MIN_DRAWN", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
     {"AI_TURN_FIX", "frame rate"},
@@ -467,7 +530,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"LIGHTNING_FIX", "frame rate"},
     {"HORSE_SPUR_CHIME_FIX", "frame rate"},
     {"FULLSCREEN", "display"},
+    {"WINDOW_MODE", "display"},
     {"WINDOW_SIZE", "display"},
+    {"SCREENSHOT", "display"},
+    {"SCREENSHOT_DIR", "display"},
     {"PERF_OVERLAY", "display"},
     {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"},
@@ -476,6 +542,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"UPSCALER", "display"},
     {"HUD_WIDTH", "display"},
     {"SHARPNESS", "display"},
+    {"SHARPEN_DEPTH", "display"},
     {"DRAW_DISTANCE", "display"},
     {"DYNAMIC_RES", "display"},
     {"ASPECT", "display"},
@@ -489,6 +556,11 @@ static const struct { const char *key, *section; } sections[] = {
     {"COLOR_CONTRAST", "display"},
     {"COLOR_SATURATION", "display"},
     {"COLOR_GAMMA", "display"},
+    {"COLOR_AUTO_EXPOSURE", "display"},
+    {"COLOR_AUTO_EXPOSURE_SPEED", "display"},
+    {"COLOR_AUTO_EXPOSURE_COMP", "display"},
+    {"CHROMATIC_ABERRATION", "display"},
+    {"FILM_GRAIN", "display"},
     {"HDR", "display"},
     {"HDR_PEAK_NITS", "display"},
     {"HDR_GAME_NITS", "display"},
@@ -505,25 +577,45 @@ static const struct { const char *key, *section; } sections[] = {
     {"DLAA_EFFECTS_AFTER", "display"},
     {"REFLEX", "display"},
     {"FXAA", "display"},
+    {"AA_DEBUG", "display"},
     {"DEVICE_PROFILE", "display"},
     {"ASSUME_FOCUS", "display"},
     {"DISCORD_RPC", "discord"},
     {"DISCORD_APP_ID", "discord"},
     {"DISCORD_IMAGE", "discord"},
     {"CONSOLE", "diagnostics"},
+    {"AO_MODE", "display"},
+    {"AO_QUALITY", "display"},
+    {"AO_ADAPTIVE", "display"},
+    {"AO_STRENGTH", "display"},
+    {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
+    {"SHADOW_FAR", "display"},
+    {"SHADOW_FAR_BIAS", "diagnostics"},
+    {"SHADOW_FAR_DEBUG", "diagnostics"},
+    {"SHADOW_FAR_PATCH", "diagnostics"},
+    {"SHADOW_FAR_STRENGTH", "diagnostics"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
+    {"RESHADE_DEPTH", "display"},
+    {"WATER_REFLECTIONS", "display"},
+    {"GOD_RAYS", "display"},
+    {"VOL_FOG", "display"},
+    {"VOL_CLOUDS", "display"},
+    {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
+    {"DARK_NIGHTS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
     {"MODS_DISABLED", "mods"},
     {"MODS_NO_CODE", "mods"},
     {"MODS_REBUILD", "mods"},
     {"MODS_WITHOUT_CODE", "mods"},
+    {"MOD_SCAN_FAST", "mods"},
     {"TEX_HEAP_EXTRA_MB", "mods"},
     {"MENU_LANG", "language"},
+    {"MENU_THEME", "language"},
     {"MENU_FONT_FONTCONFIG", "language"},
     {"LANG", "language"},
     {"OPERATION_MODE", "language"},
@@ -555,6 +647,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"DIALOGUE_CLICK", "input"},
     {"POINTER_IMAGE", "input"},
     {"QUICKSAVE", "input"},
+    {"QUICKSAVE_IN_LIST", "input"},
     {"QUICKSAVE_KEY", "input"},
     {"QUICKLOAD_KEY", "input"},
     {"EXIT_BUTTONS", "input"},
@@ -596,6 +689,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"HOST_CHECKPOINT", "performance"},
     {"REPLAY_ASYNC", "performance"},
     {"REPLAY_WORKERS", "performance"},
+    {"REPLAY_CHUNKS", "performance"},
+    {"REPLAY_CHUNK_DRAWS", "performance"},
+    {"ONE_PER_CORE", "performance"},
+    {"KWORK", "performance"},
     {"FREE_CORES", "performance"},
     {"TIMER_1MS", "performance"},
     {"PIPE_WAIT", "performance"},
@@ -604,6 +701,13 @@ static const struct { const char *key, *section; } sections[] = {
     {"LIB_PREBUILD", "performance"},
     {"LIB_PREBUILD_THREADS", "performance"},
     {"PIPE_PREBUILD", "performance"},
+    {"PIPE_FAST_ONLY", "performance"},
+    {"PIPE_OPT_WORKERS", "performance"},
+    {"PIPE_OPT_USES", "performance"},
+    {"CACHE_GC", "performance"},
+    {"CACHE_GC_SESSIONS", "performance"},
+    {"PIPE_CACHE_MAX_MIB", "performance"},
+    {"SHADER_CACHE_MAX_MIB", "performance"},
     {"PREWARM_XLATE", "performance"},
     {"GPL", "performance"},
     {"ASTC", "performance"},
@@ -614,6 +718,12 @@ static const struct { const char *key, *section; } sections[] = {
     {"TEX_RELEASED_MIB", "performance"},
     {"TEX_RAW", "performance"},
     {"TEX_BLOCK_MIB", "performance"},
+    {"OQ_BATCH", "performance"},
+    {"DEFER_COMPLETION_FREE", "performance"},
+    {"FREEZE_ASYNC", "performance"},
+    {"FREEZE_PACE_MS", "performance"},
+    {"TEX_PRESNAP", "performance"},
+    {"POOL_FINI_IMPORT_LAST", "performance"},
     {"VMA_BLOCK_MIB", "performance"},
     {"ASTC_BC", "performance"},
     {"ASTC_BAND", "performance"},
@@ -624,6 +734,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"BIND_SKIP", "performance"},
     {"SHADER_MEMO", "performance"},
     {"PIPE_MEMO", "performance"},
+    {"PIPE_MEMO_CHUNK", "performance"},
     {"MEMX", "performance"},
     {"BIND_INC", "performance"},
     {"BIND_FAST", "performance"},
@@ -649,7 +760,13 @@ static const struct { const char *key, *section; } sections[] = {
     {"ABILITY_GUARD", "performance"},
     {"REPORT_GUARD", "performance"},
     {"AUTOBUILD_GUARD", "performance"},
+    {"DEBUG_ALL", "diagnostics"},
     {"TRACE", "diagnostics"},
+    {"FX_TIMES", "diagnostics"},
+    {"SHADOW_CENSUS", "diagnostics"},
+    {"FG_TIMES", "diagnostics"},
+    {"FG_CACHE", "diagnostics"},
+    {"CORE_DIAG", "diagnostics"},
     {"FLIGHT", "diagnostics"},
     {"PASS_CRUMBS", "diagnostics"},
     {"ADDR_REPORT", "diagnostics"},
@@ -660,6 +777,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"WB_EAGER", "diagnostics"},
     {"WB_FAST", "diagnostics"},
     {"WB_GRASS_LAG", "diagnostics"},
+    {"WB_ASYNC", "diagnostics"},
+    {"HITCH_SPREAD", "diagnostics"},
     {"MV_SURVEY", "diagnostics"},
     {"PLUGIN_TRACE", "diagnostics"},
     {"GAMEPLAY_TWEAKS_ENABLED", "gameplay tweaks"},
@@ -684,7 +803,10 @@ static const struct { const char *key, *section; } sections[] = {
 #define RESTART 0
 static const CfgMeta metas[] = {
     // Screen
-    {"FULLSCREEN", "0", "0|1", LIVE},
+    {"FULLSCREEN", "0", "0|1", LIVE},   // legacy: window_mode unset reads it (1 = borderless)
+    {"WINDOW_MODE", "", "window|borderless|exclusive", LIVE},   // empty: fullscreen decides
+    {"SCREENSHOT", "1", "0|1", LIVE},   // F12 saves a PNG (gfx_present.c)
+    {"SCREENSHOT_DIR", "", NULL, LIVE},   // empty: capturas beside the exe
     {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE},
     {"GPU_INDEX", "", NULL, RESTART},
@@ -692,10 +814,11 @@ static const CfgMeta metas[] = {
     {"OUTPUT_RES", "1920x1080", NULL, RESTART},
     {"RENDER_SCALE", "game", "game|50|67|75|100|125|150|200", RESTART},
     {"HUD_WIDTH", "full", "full|21:9|16:9", RESTART},
-    {"DRAW_DISTANCE", "off", "off|subtle|balanced|extended", RESTART},
+    {"DRAW_DISTANCE", "off", "off|subtle|balanced|extended|double", RESTART},
     {"DYNAMIC_RES", "1", "0|1", LIVE},   // resolution.c res_dynres_live
     {"UPSCALER", "fsr", "fsr|bilinear", LIVE},
     {"SHARPNESS", "80", "0..100", LIVE},
+    {"SHARPEN_DEPTH", "0", "0..100", LIVE},   // vk_color.c: depth-aware sharpening on the present colour pass
     {"SCENE_UPSCALER", "off", "off|dlss|fsr3|fsr4", RESTART},
     {"DLAA", "0", "0|1", RESTART},
     {"DLSS", "dlaa", "dlaa|quality|balanced|performance|ultra_performance", LIVE},
@@ -705,7 +828,8 @@ static const CfgMeta metas[] = {
     {"DLAA_EFFECTS_AFTER", "0", "0|1", LIVE},
     {"DLSS_CHAR_MASK", "65", "0|35|65|100", LIVE},
     {"REFLEX", "off", "off|auto|on|boost", RESTART},
-    {"FXAA", "1", "0|1", LIVE},
+    {"FXAA", "fxaa", "off|fxaa|smaa|smaa_t2x", LIVE},
+    {"AA_DEBUG", "0", "0|1", LIVE},   // vk_smaa.c: the AA debug split view (SMAA modes)
     {"LOD_STEADY", "0", "0|1", RESTART},   // sets steady
     {"ASPECT", "fit", "fit|stretch", LIVE},
     {"MOVIE_ASPECT", "keep", "keep|stretch", LIVE},
@@ -713,11 +837,18 @@ static const CfgMeta metas[] = {
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
-    {"COLOR_PRESET", "default", "default|vivid|clarity|custom", LIVE},
+    {"COLOR_PRESET", "default", "default|vivid|clarity|custom|naturalfrio|natural|awakened", LIVE},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},
     {"COLOR_CONTRAST", "100", "70..150", LIVE},
     {"COLOR_SATURATION", "100", "50..200", LIVE},
     {"COLOR_GAMMA", "1", "0.8..1.2", LIVE},
+    // histogram auto exposure (vk_color.c); off by default, the picture unchanged
+    {"COLOR_AUTO_EXPOSURE", "0", "0|1", LIVE},
+    {"COLOR_AUTO_EXPOSURE_SPEED", "50", "1..100", LIVE},
+    {"COLOR_AUTO_EXPOSURE_COMP", "0", "-100..100", LIVE}, // hundredths of a stop
+    // chromatic aberration and film grain on the present colour pass (vk_color.c); off by default
+    {"CHROMATIC_ABERRATION", "0", "0..100", LIVE},
+    {"FILM_GRAIN", "0", "0..100", LIVE},
     // HDR output (vk_hdr.c): on at start (the tonemap shader is swapped as shaders load); the nits apply at once
     {"HDR", "0", "0|1", RESTART},
     {"HDR_PEAK_NITS", "1000", "400..10000", LIVE},
@@ -728,18 +859,42 @@ static const CfgMeta metas[] = {
     {"SHADOW_RES", "game", "game|256|512|768|1024|1536|2048", RESTART},
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
+    {"SHADOW_FAR", "off", "off|own|own_plus", LIVE},   // vk_shadow_own.c: own far shadow map past the game's cascades
+    {"SHADOW_FAR_BIAS", "100", "0..400", LIVE},   // vk_shadow_own.c: normal bias, percent of a map texel
+    {"SHADOW_FAR_DEBUG", "0", "0|1|2|3", LIVE},   // vk_shadow_own.c: 1 factor, 2 the maps, 3 coverage
+    {"SHADOW_FAR_PATCH", "v1:48", NULL, LIVE},   // vk_shadow_own.c: v<slot>:<offset>[:48|64][:t]; census v2: v1 rows 3-6, the light camera's view-projection; empty: the v1:48 default; none: no map recorded
+    {"SHADOW_FAR_STRENGTH", "70", "0..100", LIVE},   // vk_shadow_own.c: composite darkening at full shadow
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
+    {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
+    {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
+    {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
+    {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
+    {"VOL_CLOUDS", "off", "off|light", LIVE},   // vk_fog.c: light cloud band in the fog march; off by default
+    {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
     {"PCSS", "0", "0..200", RESTART},
+    {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
+    {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
+    {"AO_ADAPTIVE", "0", "0|1", LIVE},   // vk_contact.c: XeGTAO quality follows the frame time (off by default)
+    {"AO_STRENGTH", "100", "0..300", LIVE},
+    {"AO_RADIUS", "100", "25..300", LIVE},
+    {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     // Game
+    {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|72|80|90|120|144|display", LIVE},
     {"FPS60", "1", "0|1", LIVE},
     {"FRAME_QUEUE", "0", "0|1", LIVE},
     {"FRAME_GEN", "off", "off|fsr3", LIVE},   // the generator; vk_fg.cpp vk_fg_engine maps it
+    {"FG_DT", "raw", "raw|ema|step", RESTART},   // vk_fg.cpp dt_pick, vk_dlaa.c fsr_evaluate
+    {"FG_DRAWN", "job", "job|issued", RESTART},   // vk_backend.c present_main
+    {"FG_OBJECTS", "1", "0|1", RESTART},   // vk_dlaa.c: per-object motion vectors for frame generation
+    {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
+    {"FG_MIN_DRAWN", "50", "0..60", LIVE},   // vk_fg.cpp vk_fg_wanted: suspend FG below this drawn rate (0: never)
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
     {"MODS_WITHOUT_CODE", "0", "0|1", RESTART},   // 1: a mod is used without the code module it cannot run (mods.c)
+    {"MOD_SCAN_FAST", "1", "0|1", RESTART},   // romfs.c mod_walk: 1 indexes mod files from directory metadata, 0 opens each file (the A/B switch)
     {"AI_TURN_FIX", "1", "0|1", RESTART},   // romfs.c: 1.2.1 Colgera turn rate
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"CLIMB_FIX", "1", "0|1", RESTART},
@@ -784,6 +939,7 @@ static const CfgMeta metas[] = {
     {"DIALOGUE_CLICK", "0", "0|1", LIVE},   // menu_cursor.c: in a dialogue box left click is B, right click A
     {"POINTER_IMAGE", "0", "0|1", LIVE},    // input_win.c / input_sdl.c: the game window's own pointer (cursor_art.c)
     {"QUICKSAVE", "0", "0|1", LIVE},        // quicksave.c: one key saves (an autosave), another loads it
+    {"QUICKSAVE_IN_LIST", "1", "0|1", LIVE},   // quicksave.c: with QUICKSAVE on, the quick save shows in the load list
     // Half-Life's keys; a key name or none
     {"QUICKSAVE_KEY", "f6", NULL, LIVE},
     {"QUICKLOAD_KEY", "f7", NULL, LIVE},
@@ -809,11 +965,12 @@ static const CfgMeta metas[] = {
     {"GAMEPLAY_WEAPON_WHEEL", "1", "0|1", LIVE},
     {"GAMEPLAY_WEAPON_SENSITIVITY", "1", "0.25..4", LIVE},
     {"MENU_LANG", "", "en|ru|pt-BR|zh-Hans|de|fr|es|it|nl|ja|ko|vi", LIVE},
+    {"MENU_THEME", "light", "light|dark", LIVE},   // ui/menu_theme.h: usb_monitor light tokens (default) or Herencia dark
     // plat_font_path on Linux: 1 asks fontconfig which file draws the language, 0 keeps the fixed distribution
     // paths. A rebuild of the atlas reads it, so a change shows on the next window size or language switch.
     {"MENU_FONT_FONTCONFIG", "1", "0|1", LIVE},
     {"AMIIBO_DIR", "", NULL, LIVE},
-    // Discord Rich Presence (discord_rpc.c): off by default, the Game tab of the settings menu switches it.
+    // Discord Rich Presence (discord_rpc.c): off by default, the Menu tab of the settings menu switches it.
     {"DISCORD_RPC", "0", "0|1", LIVE},
     {"DISCORD_APP_ID", "1567232599846293504", NULL, LIVE},
     {"DISCORD_IMAGE", "totk_512x512", NULL, LIVE},
@@ -824,6 +981,8 @@ static const CfgMeta metas[] = {
     {"HOST_CHECKPOINT", "1", "0|1", RESTART},
     {"REPLAY_ASYNC", "0", "0|1", RESTART},
     {"REPLAY_WORKERS", "0", "0..16", RESTART},
+    {"ONE_PER_CORE", "0", "0|1|ab", RESTART},   // perf.c: first logical processor of each physical core
+    {"KWORK", "0", "0|1|ab", RESTART},   // perf.c rt_kwork: guest-thread shortcuts
     {"REPLAY_CHUNKS", "0", "0..64", RESTART},
     {"REPLAY_CHUNK_DRAWS", "128", "1..100000", RESTART},
     {"REPLAY_STATE_CHECK", "0", "0|1", RESTART},
@@ -843,6 +1002,17 @@ static const CfgMeta metas[] = {
     {"LIB_PREBUILD", "1", "0|1", RESTART},
     {"LIB_PREBUILD_THREADS", "", "1..64", RESTART},
     {"PIPE_PREBUILD", "1", "0|1", RESTART},
+    {"PIPE_FAST_ONLY", "0", "0|1", RESTART},
+    {"PIPE_OPT_WORKERS", "1", "1..3", RESTART},   // vk_pipeline.c: optimised builds running at once
+    {"PIPE_OPT_USES", "4", "0..1000", RESTART},   // vk_pipeline.c: fast-pipeline uses before the optimised build
+    // Cache garbage collection (vk_pipeline.c pipeline keys and cache_load, tools/pack_shader_cache.py):
+    // cache_gc is the shared switch, cache_gc_sessions the pipeline-key expiry, the two caps the pipeline
+    // cache's regeneration threshold and the shader pack's reporting cap (0: no cap, never a reason to drop
+    // a referenced entry).
+    {"CACHE_GC", "1", "0|1", RESTART},
+    {"CACHE_GC_SESSIONS", "8", "0..64", RESTART},
+    {"PIPE_CACHE_MAX_MIB", "256", "0..16384", RESTART},
+    {"SHADER_CACHE_MAX_MIB", "2048", "0..65536", RESTART},
     {"PREWARM_XLATE", "", "1..64", RESTART},
     {"GPL", "1", "0|1", RESTART},
     // textures and memory
@@ -855,6 +1025,14 @@ static const CfgMeta metas[] = {
     {"TEX_RELEASED_MIB", "256", "0..65536", RESTART},
     {"TEX_RAW", "1", "0|1", RESTART},
     {"TEX_BLOCK_MIB", "64", "0..1024", RESTART},
+    // Upstream #1904 (oHatless): occlusion readbacks in batches and deferred completion frees; on, 0 restores.
+    {"OQ_BATCH", "0", "0|1", RESTART},   // vk_exec_xfer.c oq_batch: one vkGetQueryPoolResults per run
+    {"DEFER_COMPLETION_FREE", "1", "0|1", RESTART},   // vk_sync.c: publish completion before free callbacks
+    // Upstream #1905 (oHatless), switches only in this fork: off until measured on the player's heap/GPU.
+    {"FREEZE_ASYNC", "0", "0|1", RESTART},   // vk_memory.c freezer_main: paced background VirtualProtect
+    {"FREEZE_PACE_MS", "16", "0..250", RESTART},   // vk_memory.c: ms between background freezes
+    {"TEX_PRESNAP", "0", "0|1", RESTART},   // vk_memory.c: pre-snap texture regions outside tex_lock
+    {"POOL_FINI_IMPORT_LAST", "0", "0|1", RESTART},   // vk_memory.c: pool teardown waits for its own last use
     {"VMA_BLOCK_MIB", "64", "0..1024", RESTART},
     {"ASTC_BC", "", "0|1", RESTART},
     {"ASTC_BAND", "1", "0|1", RESTART},
@@ -873,6 +1051,7 @@ static const CfgMeta metas[] = {
     {"BIND_SKIP", "1", "0|1", RESTART},
     {"SHADER_MEMO", "1", "0|1", RESTART},
     {"PIPE_MEMO", "1", "0|1", RESTART},
+    {"PIPE_MEMO_CHUNK", "0", "0|1|check|ab", RESTART},
     {"MEMX", "1", "0|1|check", RESTART},
     // The group switches (GROUPS below): a member read takes its group's row when the group is unset (cfg_get)
     {"BIND_INC", "1", "0|1|check|ab", RESTART},
@@ -895,6 +1074,7 @@ static const CfgMeta metas[] = {
     {"VK_DYN_A2C", "", "0|1", RESTART},
     {"VK_SUBGROUP_PIN", "1", "0|1", RESTART},
     // diagnostics
+    {"DEBUG_ALL", "auto", "auto|on|off|0|1", RESTART},   // cfg_get: forces every performance diagnostic below on
     {"TRACE", "", NULL, RESTART},
     {"FLIGHT", "0", "0|1", RESTART},
     {"FLIGHT_SPIKE_MS", "100", "0..60000", RESTART},
@@ -904,9 +1084,16 @@ static const CfgMeta metas[] = {
     {"WB_FAST", "1", "0|1", RESTART},
     {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texture.c: previous grass cut map; 0 keeps only the newest copy
     {"WB_EAGER", "1", "0|1|check", RESTART},   // vk_texture.c: part of sync_ahead; 0 and check for comparing
+    {"WB_ASYNC", "0", "0|1", RESTART},   // vk_texture.c write_back_n: parallel part copies, joined before return
+    {"HITCH_SPREAD", "1", "0|1", RESTART},   // vk_memory.c freeze_pass: ~1 ms freeze budget per submission
     {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: VK_AMD_buffer_marker only
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
+    {"FX_TIMES", "0", "0|1", RESTART},   // vk_fx_times.c: GPU timestamps of the host effects
+    {"SHADOW_CENSUS", "0", "0|1", RESTART},   // vk_shadow_far.c: log the guest shadow passes per cascade
+    {"FG_TIMES", "1", "0|1", RESTART},   // vk_fg.cpp: frame generation's GPU timestamps and log line
+    {"FG_CACHE", "1", "0|1", RESTART},   // vk_fg.cpp: cached image views and descriptor writes (0: A/B)
+    {"CORE_DIAG", "0", "0|1", RESTART},   // kernel.c: why ready guest threads wait for a virtual core
     {"INPUT_RECORD", "", NULL, RESTART},
 };
 
@@ -1191,7 +1378,35 @@ int cfg_screen_size(unsigned out[2]) {
     return 1;
 }
 
+// debug_all = 1 (Advanced: every performance diagnostic): one switch for a session that has to show where the
+// frame time goes, instead of hunting each key. It forces the log diagnostics on -- trace perf,gfx,sched,present,
+// the flight recorder, pass crumbs, fx_times, the shadow census, fg_times, core_diag, plugin_trace and
+// addr_report -- whatever totk.ini says for them; a key set in the environment still wins, so one diagnostic can
+// be A/B'd off under the master switch. Deliberately not forced: VK validation and the visual debug views
+// (aa_debug, shadow_far_debug), which change what is measured, and input recording. Read at start like the keys
+// it forces, so toggling it needs a restart.
+static const char *debug_all_forced(const char *name) {
+    static const struct { const char *key, *value; } forced[] = {
+        {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
+        {PREFIX "FX_TIMES", "1"}, {PREFIX "SHADOW_CENSUS", "1"}, {PREFIX "FG_TIMES", "1"},
+        {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
+    };
+    if (getenv(name)) return NULL;   // the environment wins, key by key
+    const char *master = raw_get(PREFIX "DEBUG_ALL");
+    if (!master || !*master || !strcasecmp(master, "auto")) return NULL;   // individual rows decide
+    int on = !strcmp(master, "1") || !strcasecmp(master, "on");
+    int off = !strcmp(master, "0") || !strcasecmp(master, "off");
+    if (!on && !off) return NULL;
+    for (size_t i = 0; i < sizeof forced / sizeof *forced; i++)
+        if (!strcasecmp(forced[i].key, name)) return on ? forced[i].value : (!strcasecmp(name, PREFIX "TRACE") ? "" : "0");
+    return NULL;
+}
+
 const char *cfg_get(const char *name) {
+    if (!strncmp(name, PREFIX, PREFIX_LEN)) {
+        const char *forced = debug_all_forced(name);
+        if (forced) return forced;
+    }
     const char *v = raw_get(name);
     if (strncmp(name, PREFIX, PREFIX_LEN)) return v;
     if (!v || !*v) {   // an unset group: its metas[] default, for every member (GROUPS)
@@ -1561,6 +1776,201 @@ int cfg_save(void) {
     return 0;
 }
 
+// ---- the Legion 1080p/144 preset (cfg.h): the keys it writes, in one table so apply and restore cannot drift apart.
+// AO is XeGTAO medium: this branch has no adaptive AO step-down, so medium is the steady choice for the card, and
+// nothing here waits on it. SMAA T2x stays named while frame generation runs (its temporal half stands down then,
+// vk_smaa.c), so turning frame generation off later gets the full T2x back without touching AA again.
+static const struct { const char *key, *value; } legion_preset[] = {
+    {"OUTPUT_RES", "1920x1080"},   // the 1080p of the preset's name
+    {"FPS_LIMIT", "120"},          // shown pictures: 60 drawn doubled by frame generation, under the 144 Hz panel
+    {"FRAME_GEN", "fsr3"},
+    {"AO_MODE", "xegtao"},
+    {"AO_QUALITY", "medium"},
+    {"VOL_FOG", "light"},
+    {"SHADOW_RES", "1024"},
+    {"SHADOW_SCALE", "2"},
+    {"SHADOW_RANGE", "250"},       // percent of the game's cascade reach: the last cascade ends at 400 m
+    {"FXAA", "smaa_t2x"},
+    {"AA_DEBUG", "0"},             // the SMAA debug split view is not part of the picture the preset asks for
+    {"WATER_REFLECTIONS", "natural"},
+    {"SURFACE_REFLECTIONS", "soft"},
+    {"GOD_RAYS", "light"},
+};
+enum { LEGION_KEYS = sizeof legion_preset / sizeof *legion_preset };
+
+// The preset key the environment fixes, or NULL: that key could neither take the preset value nor be restored
+// exactly (cfg_reset skips it), so both directions refuse before changing anything.
+static const char *legion_env_key(void) {
+    for (int i = 0; i < LEGION_KEYS; i++) {
+        char var[80];
+        snprintf(var, sizeof var, PREFIX "%s", legion_preset[i].key);
+        if (getenv(var)) return legion_preset[i].key;
+    }
+    return NULL;
+}
+
+// One preset key's state in the backup copy: set with its exact value, or unset (no line, or only empty ones:
+// cfg_load's add() ignores an empty value, so an empty line after a real one leaves the real one standing).
+typedef struct { char *value; int set; } LegionSaved;
+
+static void legion_saved_free(LegionSaved *saved) {
+    for (int i = 0; i < LEGION_KEYS; i++) free(saved[i].value), saved[i].value = NULL, saved[i].set = 0;
+}
+
+// Reads the backup copy and picks out the preset keys, with cfg_load's reading rules (BOM, comments, sections only
+// group, the later line wins, quotes come off). 1 when the copy was read, 0 when it is missing or unreadable; the
+// caller frees saved either way.
+static int legion_read_backup(const char *backup, LegionSaved *saved) {
+    memset(saved, 0, sizeof *saved * LEGION_KEYS);
+    uint64_t size = 0;
+    uint8_t *data = plat_file_read(backup, &size);
+    if (!data) return 0;
+    char *p = (char *)data;
+    if (size >= 3 && !memcmp(p, "\xEF\xBB\xBF", 3)) p += 3;
+    for (; *p;) {
+        char *eol = strchr(p, '\n');
+        if (eol) *eol = 0;
+        char *s = trim(p), *eq = strchr(s, '=');
+        if (*s && *s != '#' && *s != ';' && *s != '[' && eq) {
+            *eq = 0;
+            char *key = norm_key(trim(s)), *value = trim(eq + 1);
+            size_t vl = strlen(value);
+            if (vl >= 2 && value[0] == '"' && value[vl - 1] == '"') value[vl - 1] = 0, value++;
+            for (int i = 0; *value && i < LEGION_KEYS; i++)
+                if (!strcmp(key, legion_preset[i].key)) {
+                    free(saved[i].value);
+                    saved[i].value = strdup(value);
+                    saved[i].set = 1;
+                }
+        }
+        if (!eol) break;
+        p = eol + 1;
+    }
+    free(data);
+    return 1;
+}
+
+// Makes the backup copy: totk.ini's exact bytes, or an empty copy when there is no totk.ini yet (every preset key
+// unset, which is the state to restore). The copy is read back and compared before it counts: no verified copy, no
+// preset. 1 when the copy stands verified.
+static int legion_make_backup(const char *ini, const char *backup) {
+    uint64_t size = 0;
+    uint8_t *data = plat_file_read(ini, &size);
+    if (!data && plat_file_exists(ini) && plat_file_size(ini) != 0) {
+        rt_log("cfg: legion preset: cannot read %s, so no backup copy can be made; nothing applied", ini);
+        return 0;
+    }
+    int ok = plat_file_write_atomic(backup, data ? data : (const uint8_t *)"", (size_t)size);
+    uint64_t back_size = 0;
+    uint8_t *back = ok ? plat_file_read(backup, &back_size) : NULL;
+    ok = back && back_size == size && (!size || !memcmp(back, data, (size_t)size));
+    free(back);
+    free(data);
+    if (!ok) {
+        rt_log("cfg: legion preset: the backup copy %s could not be written and verified; nothing applied", backup);
+        plat_file_delete(backup);   // a half copy must not pose as the state to restore
+        return 0;
+    }
+    rt_log("cfg: legion preset: backup copy of %s at %s (%llu bytes)", ini, backup, (unsigned long long)size);
+    return 1;
+}
+
+int cfg_legion_preset_apply_to(const char *ini, const char *backup) {
+    const char *env = legion_env_key();
+    if (env) {
+        rt_log("cfg: legion preset: TOTK_%s is set in the environment and would keep its value; nothing applied", env);
+        return 0;
+    }
+    // Pending menu changes are part of the state before the preset: they reach totk.ini first, or the copy would
+    // miss them and a restore would silently drop them. A failed flush means the copy could not be exact either.
+    if (!cfg_save_to(ini)) {
+        rt_log("cfg: legion preset: totk.ini could not be written first; nothing applied");
+        return 0;
+    }
+    if (plat_file_exists(backup)) {
+        // The first copy is the state before the preset; applying again must not overwrite it with preset values.
+        // It still has to be readable, or the restore it promises would fail later.
+        LegionSaved saved[LEGION_KEYS];
+        int readable = legion_read_backup(backup, saved);
+        legion_saved_free(saved);
+        if (!readable) {
+            rt_log("cfg: legion preset: the backup copy %s is there but unreadable; nothing applied", backup);
+            return 0;
+        }
+        rt_log("cfg: legion preset: keeping the backup copy already at %s", backup);
+    } else if (!legion_make_backup(ini, backup)) {
+        return 0;
+    }
+    for (int i = 0; i < LEGION_KEYS; i++) {
+        char var[80];
+        snprintf(var, sizeof var, PREFIX "%s", legion_preset[i].key);
+        cfg_set(var, legion_preset[i].value);
+    }
+    if (!cfg_save_to(ini)) {
+        // The values hold in memory and the copy stands, so Restore still brings the old state back.
+        rt_log("cfg: legion preset: applied in memory but totk.ini could not be written; the backup copy stands");
+        return 0;
+    }
+    rt_log("cfg: legion preset applied (%d settings); restore from %s", LEGION_KEYS, backup);
+    return 1;
+}
+
+int cfg_legion_preset_restore_to(const char *ini, const char *backup) {
+    const char *env = legion_env_key();
+    if (env) {
+        rt_log("cfg: legion preset: TOTK_%s is set in the environment, so the restore could not be exact; "
+               "nothing restored, the backup copy stands",
+               env);
+        return 0;
+    }
+    LegionSaved saved[LEGION_KEYS];
+    if (!legion_read_backup(backup, saved)) {
+        rt_log("cfg: legion preset: no readable backup copy at %s; nothing restored", backup);
+        return 0;
+    }
+    // Through cfg_set / cfg_reset, never by reloading the file: readers on other threads keep valid pointers and
+    // live settings follow at once, and only the preset keys move, so anything else changed since stays.
+    for (int i = 0; i < LEGION_KEYS; i++) {
+        if (saved[i].set) {
+            char var[80];
+            snprintf(var, sizeof var, PREFIX "%s", legion_preset[i].key);
+            cfg_set(var, saved[i].value);
+        } else {
+            cfg_reset(&legion_preset[i].key, 1);
+        }
+    }
+    legion_saved_free(saved);
+    if (!cfg_save_to(ini)) {
+        rt_log("cfg: legion preset: restored in memory but totk.ini could not be written; the backup copy stands");
+        return 0;
+    }
+    plat_file_delete(backup);   // spent: the next apply makes a fresh copy of the state it finds
+    rt_log("cfg: legion preset: the settings from before the preset are back; backup copy removed");
+    return 1;
+}
+
+// totk.ini.before-legion beside totk.ini, or 0 when the executable's folder is unknown.
+static int legion_paths(char *ini, size_t ini_cap, char *backup, size_t backup_cap) {
+    if (!find_ini()) return 0;
+    return snprintf(ini, ini_cap, "%s", ini_path) < (int)ini_cap &&
+           snprintf(backup, backup_cap, "%s.before-legion", ini_path) < (int)backup_cap;
+}
+
+int cfg_legion_preset_apply(void) {
+    char ini[1024], backup[1056];
+    return legion_paths(ini, sizeof ini, backup, sizeof backup) && cfg_legion_preset_apply_to(ini, backup);
+}
+
+int cfg_legion_preset_restore(void) {
+    char ini[1024], backup[1056];
+    return legion_paths(ini, sizeof ini, backup, sizeof backup) && cfg_legion_preset_restore_to(ini, backup);
+}
+
+int cfg_legion_preset_backup(void) {
+    char ini[1024], backup[1056];
+    return legion_paths(ini, sizeof ini, backup, sizeof backup) && plat_file_exists(backup);
+}
+
 static void load_ini(void) {
     if (!find_ini()) return;
     if (!cfg_load(ini_path)) {
@@ -1577,6 +1987,12 @@ static void load_ini(void) {
 
 void cfg_init(void) {
     load_ini();
+    { const char *dbg = cfg_get("TOTK_DEBUG_ALL"); if (dbg && (!strcmp(dbg, "1") || !strcasecmp(dbg, "on")))
+        rt_log("cfg: WARNING debug_all = 1: every performance diagnostic on (trace perf,gfx,sched,present, flight, "
+               "pass_crumbs, fx_times, shadow_census, fg_times, core_diag, plugin_trace, addr_report); a key set "
+               "in the environment still wins. This costs frame time and fills the log: it is for one diagnostic "
+               "session, not for normal play or for measuring how fast the game runs. Set debug_all = 0 in "
+               "totk.ini [diagnostics] (Advanced tab) and restart for a normal session"); }
     if (!profile_of()) screen_default();
     if (profile_of())
         rt_log("cfg: device profile Steam Deck: defaults for the keys totk.ini does not set (TOTK_DEVICE_PROFILE=desktop "
