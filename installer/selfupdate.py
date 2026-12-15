@@ -3,10 +3,20 @@
 A release publishes, beside the full zip as always, one zip per component — 'python' (python/), the
 'compilador' (llvm/) and 'codigo' (everything else) — and manifiesto.json with each zip's hash and
 size and each component's content hash. The window runs this module before it opens (installer/gui.py):
-it compares the folder's own manifiesto.json with the latest release's and downloads, verifies and
-unpacks only the components whose content hash changed. Nothing is applied until every download has
-verified, so a cancelled or failed update leaves the folder exactly as it was, and the next start
-tries again.
+it compares the folder's own manifiesto.json with the newest release of its own branch and downloads,
+verifies and unpacks only the components whose content hash changed. Nothing is applied until every
+download has verified, so a cancelled or failed update leaves the folder exactly as it was, and the
+next start tries again.
+
+Channels: rerun and dev publish as GitHub prereleases and main as the stable Latest, so
+/releases/latest is main alone and must never update a rerun/dev setup across branches. The
+manifiesto carries the branch it was built from ('canal', stamped by tools/make_partes.py from
+GITHUB_REF_NAME); only the newest release tagged for that same branch is a candidate. A manifiesto
+without a known canal (built before the stamp) still updates when its VERSION commit belongs to
+exactly one branch's release (that release's target_commitish carries the commit): the branch is
+proved, not guessed. With no such proof it does not self-update at all: failing closed beats
+crossing branches, and the in-game checker still offers the full Setup zip. Every check leaves one
+line in actualizacion.log saying what it decided and why, so a setup that stays old can be read.
 
 The python component is the exception: the running pythonw cannot replace its own folder, so its
 verified zip waits in actualizacion/ with an aplicar.json marker and this module asks for a restart;
@@ -19,16 +29,20 @@ window opens with what there is. TOTK_NO_AUTOUPDATE=1 in the environment skips t
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import recent
 from .guilogic import Catalog, amount
 
-API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases/latest'
+API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases?per_page=100'
+CANALES = ('rerun2', 'rerun', 'dev', 'main')   # the release branches; main is stable, the rest prerelease
 COMPONENTES = ('python', 'compilador', 'codigo')
 STAGING = 'actualizacion'      # the staging folder inside the setup folder
 OK, RESTART = 'ok', 'restart'   # check_and_update's answers: open the window, or relaunch the setup
@@ -43,6 +57,93 @@ def _peticion(url):
 def _leer_json(url):
     with urllib.request.urlopen(_peticion(url), timeout=TIMEOUT) as r:
         return json.loads(r.read().decode('utf-8'))
+
+
+def _canal(texto):
+    """The branch a manifiesto was built from ('canal'), or None when it carries no known one:
+    a manifiesto from before the stamp, or a local build, must not self-update across branches."""
+    try:
+        canal = json.loads(texto).get('canal')
+    except (ValueError, AttributeError):
+        return None
+    return canal if canal in CANALES else None
+
+
+def pre_release_default(canal):
+    """The switch's default by channel: rerun/dev publish as prereleases, so on; main is the
+    stable Latest, so off."""
+    return canal in ('rerun2', 'rerun', 'dev')
+
+
+def _log(root, mensaje):
+    """One diagnostic line per check in actualizacion.log, beside the setup. Best effort only:
+    a folder that cannot be written must not stop the window opening."""
+    try:
+        with open(Path(root) / 'actualizacion.log', 'a', encoding='utf-8') as f:
+            f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + mensaje + '\n')
+    except OSError:
+        pass
+
+
+def _canal_inferido(releases, root):
+    """The branch proved by this folder's VERSION commit, or None. A manifiesto from before the
+    canal stamp carries no branch, but VERSION is 'semver+commit' (tools/make_release.py) and the
+    release this folder came from carries that commit as its target_commitish. Exactly one
+    branch may claim it: the same commit released on two branches proves nothing."""
+    try:
+        commit = (Path(root) / 'VERSION').read_text(encoding='utf-8').strip().partition('+')[2]
+    except OSError:
+        return None
+    if not commit:
+        return None
+    ramas = set()
+    for release in releases:
+        m = re.fullmatch(r'(rerun2|rerun|dev|main)-\d{4}-\d{2}-\d{2}-\d{4}',
+                         release.get('tag_name') or '')
+        if m and not release.get('draft') \
+                and (release.get('target_commitish') or '').startswith(commit):
+            ramas.add(m.group(1))
+    return ramas.pop() if len(ramas) == 1 else None
+
+
+def canal_actual(layout):
+    """The branch this setup was built from, from its manifiesto, or None."""
+    try:
+        return _canal((Path(layout.root) / 'manifiesto.json').read_text(encoding='utf-8'))
+    except OSError:
+        return None
+
+
+def _elegir_release(releases, canal, pre_release=None):
+    """The newest candidate release, or None. The tag prefix is the channel
+    (rerun-/dev-/main-YYYY-MM-DD-HHMM). With the pre-release switch off only full releases of
+    this setup's own branch count (main stable; rerun/dev legacy full-flagged ones). With it on
+    (the rerun/dev default) the own branch's prereleases count too, and a main setup that opts
+    in also sees the rerun/dev prereleases, newest by date. Drafts and upstream-style tags
+    never count."""
+    if canal not in CANALES:
+        return None
+    if pre_release is None:
+        pre_release = pre_release_default(canal)
+    mejor = None
+    for release in releases:
+        m = re.fullmatch(r'(rerun2|rerun|dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})',
+                         release.get('tag_name') or '')
+        if not m or release.get('draft'):
+            continue
+        rama = m.group(1)
+        if rama != canal and not (pre_release and canal == 'main' and rama in ('rerun2', 'rerun', 'dev')):
+            continue
+        if release.get('prerelease') and not pre_release:
+            continue
+        if rama == 'main' and release.get('prerelease'):
+            continue
+        if not any(a.get('name') == 'manifiesto.json' for a in release.get('assets', [])):
+            continue
+        fecha = tuple(int(g) for g in m.groups()[1:])
+        if mejor is None or fecha > mejor[0]:
+            mejor = fecha, release
+    return mejor[1] if mejor else None
 
 
 def _manifiesto(texto):
@@ -178,7 +279,7 @@ class _SinVentana:
         pass
 
 
-def check_and_update(layout, lang='en', ventana=True):
+def check_and_update(layout, lang='en', ventana=True, pre_release=None):
     """Compare, download and apply. Returns RESTART when the python component waits staged for the
     launcher (the caller relaunches the setup and does not open the window), OK in every other case:
     up to date, updated, or not updatable from here."""
@@ -186,27 +287,60 @@ def check_and_update(layout, lang='en', ventana=True):
     if layout.dev or os.environ.get('TOTK_NO_AUTOUPDATE'):
         return OK
     try:
-        local = _manifiesto((root / 'manifiesto.json').read_text(encoding='utf-8'))
+        texto_local = (root / 'manifiesto.json').read_text(encoding='utf-8')
     except OSError:
+        _log(root, 'sin manifiesto.json: carpeta anterior a los componentes, no se comprueba')
         return OK   # a folder from before the components: nothing to compare against
+    local = _manifiesto(texto_local)
     if local is None:
+        _log(root, 'manifiesto.json no valido: no se comprueba')
         return OK
+    canal = _canal(texto_local)
+    origen_canal = 'manifiesto' if canal else None
+    guardado = recent.read_pre_release() if pre_release is None else pre_release
     try:
-        release = _leer_json(API)
+        releases = _leer_json(API)
+        if canal is None:
+            # Built before the stamp: the VERSION commit may still prove the branch.
+            canal = _canal_inferido(releases, root)
+            origen_canal = 'commit de VERSION' if canal else None
+        if canal is None:
+            _log(root, 'canal desconocido (manifiesto sin sello y commit sin release propia): '
+                       'no se actualiza para no cruzar de rama')
+            return OK
+        pre_release = guardado if guardado is not None else pre_release_default(canal)
+        release = _elegir_release(releases, canal, pre_release)
+        if release is None:
+            _log(root, f'canal {canal} ({origen_canal}), pre-release '
+                       f'{"si" if pre_release else "no"}'
+                       f'{" (setup.json)" if guardado is not None else " (defecto del canal)"}: '
+                       'ninguna release candidata de esta rama')
+            return OK   # no release of this branch carries the components yet
         assets = {a['name']: a['browser_download_url'] for a in release.get('assets', [])}
-        if 'manifiesto.json' not in assets:
-            return OK   # the latest release predates the components
         texto_remoto = _descargar_texto(assets['manifiesto.json'])
         remoto = _manifiesto(texto_remoto)
-    except Exception:
-        return OK   # no network or no answer: the window opens as it is
-    if remoto is None:
+    except Exception as e:
+        # No network or no answer (an HTTP 403 here is usually GitHub's unauthenticated rate
+        # limit): the window opens as it is, and the log keeps the reason.
+        _log(root, f'comprobacion fallida: {type(e).__name__} {e}')
         return OK
+    canal_remoto = _canal(texto_remoto)
+    if remoto is None or not (canal_remoto == canal
+                              or (pre_release and canal == 'main' and canal_remoto in ('rerun2', 'rerun', 'dev'))):
+        _log(root, f'candidata {release.get("tag_name")}: su manifiesto dice canal '
+                   f'{canal_remoto}, no {canal}; rechazada')
+        return OK   # the candidate's manifiesto must agree, or be the opted-in prerelease branch
     cambiados = [remoto[n] for n in COMPONENTES if remoto[n]['contenido'] != local[n]['contenido']]
     if not cambiados:
+        _log(root, f'canal {canal} ({origen_canal}), pre-release '
+                   f'{"si" if pre_release else "no"}: al dia con {release.get("tag_name")}')
         return OK
     if any(c['archivo'] not in assets for c in cambiados):
+        _log(root, f'candidata {release.get("tag_name")}: faltan assets de componentes')
         return OK
+    _log(root, f'canal {canal} ({origen_canal}), pre-release {"si" if pre_release else "no"}: '
+               f'actualizando a {release.get("tag_name")} '
+               f'({", ".join(c["nombre"] for c in cambiados)})')
     if any(c['nombre'] != 'python' for c in cambiados):
         # The codigo and compilador zips are LZMA (make_partes' PARTE_ZIP) and zipfile needs the
         # lzma module to open them; a Python without it skips the update whole rather than failing
@@ -214,11 +348,7 @@ def check_and_update(layout, lang='en', ventana=True):
         try:
             import lzma  # noqa: F401
         except ImportError:
-            try:   # not silently: the note says why this setup stays on the old version
-                with open(root / 'actualizacion.log', 'a', encoding='utf-8') as f:
-                    f.write('update skipped: this Python has no lzma module\n')
-            except OSError:
-                pass
+            _log(root, 'actualizacion omitida: este Python no tiene el modulo lzma')
             return OK
     cat = Catalog(lang)
     progreso = _SinVentana()
@@ -252,16 +382,20 @@ def check_and_update(layout, lang='en', ventana=True):
             (staging / 'manifiesto-nuevo.json').write_text(texto_remoto, encoding='utf-8', newline='\n')
             (staging / 'aplicar.json').write_text('{}\n', encoding='utf-8', newline='\n')
             progreso.cerrar()
+            _log(root, 'componente python en espera: el lanzador lo aplica al reiniciar')
             return RESTART
         (root / 'manifiesto.json').write_text(texto_remoto, encoding='utf-8', newline='\n')
         progreso.cerrar()
+        _log(root, f'actualizado a {release.get("tag_name")}')
         return OK
     except _Cancelado:
         shutil.rmtree(staging, ignore_errors=True)
         progreso.cerrar()
+        _log(root, 'actualizacion cancelada por el usuario')
         return OK
-    except Exception:
+    except Exception as e:
         shutil.rmtree(staging, ignore_errors=True)
+        _log(root, f'actualizacion fallida: {type(e).__name__} {e}')
         progreso.fallo(cat('upd.failed'))
         return OK
 

@@ -11,7 +11,6 @@ import ctypes
 import json
 import os
 import queue
-import re
 import signal
 import subprocess
 import sys
@@ -86,40 +85,6 @@ class Catalog:
 
 def flat(value):
     return ', '.join(str(v) for v in value) if isinstance(value, (list, tuple)) else value
-
-
-def system_dark_mode():
-    """Read the application colour preference once, before drawing the installer."""
-    if sys.platform == 'win32':
-        try:
-            import winreg
-            path = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
-                value, kind = winreg.QueryValueEx(key, 'AppsUseLightTheme')
-            return kind == winreg.REG_DWORD and value == 0
-        except (ImportError, OSError):
-            return False
-    if not sys.platform.startswith('linux'):
-        return False
-
-    # Prefer the desktop portal (including KDE). Some desktops only expose GSettings.
-    # A missing or unresponsive session bus must not keep Setup waiting for a D-Bus timeout.
-    def read(*args):
-        try:
-            return subprocess.check_output(args, stderr=subprocess.DEVNULL, timeout=0.25).strip()
-        except (OSError, subprocess.SubprocessError):
-            return b''
-
-    if os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
-        result = read('/usr/bin/gdbus', 'call', '--session', '--dest', 'org.freedesktop.portal.Desktop',
-                      '--object-path', '/org/freedesktop/portal/desktop',
-                      '--method', 'org.freedesktop.portal.Settings.Read',
-                      'org.freedesktop.appearance', 'color-scheme')
-        # Read wraps the uint32 in a variant inside a variant. 0 means no preference.
-        match = re.fullmatch(rb'\(<+uint32 ([012])>+,\)', result)
-        if match:
-            return match[1] == b'1'
-    return read('/usr/bin/gsettings', 'get', 'org.gnome.desktop.interface', 'color-scheme') == b"'prefer-dark'"
 
 
 def windows_ui_language():
@@ -207,16 +172,28 @@ class Form:
     fsr: bool = False
 
     def installed_state(self):
-        """The recorded state of the install folder (totk-install.json), or None. Never raises."""
+        """The recorded state of the install folder (totk-install.json), {} for an installation recognised
+        by its files whose record was lost or corrupted (the CLI rebuilds it, installer/cli.py), or None.
+        Never raises. A record a newer installer wrote stays None: that folder is not this setup's to take."""
         if not self.dest.strip():
             return None
+        dest = Path(self.dest.strip())
         try:
-            return statefile.load(Path(self.dest.strip()))
-        except statefile.StateError:
-            return None
+            state = statefile.load(dest)
+        except statefile.StateError as e:
+            return {} if e.id == 'state.unreadable' and statefile.looks_like_install(dest) else None
+        if state is None and statefile.looks_like_install(dest):
+            return {}
+        return state
 
     def update_mode(self):
         return self.installed_state() is not None
+
+    def interrupted(self):
+        """The journal of a run that was cancelled, failed or killed on this folder, or None: the folder is
+        half updated and the next run continues it, verifying what was kept (installer/runner.py)."""
+        state = self.installed_state()
+        return state.get('run') if state else None
 
     def problems(self):
         """Ids of the entries that are missing or wrong, in screen order. A folder with totk-install.json needs only

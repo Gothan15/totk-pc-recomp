@@ -23,7 +23,8 @@ those. A change of the mods' code cheats then costs a few seconds of lift and th
 lift or compile.
 
 Install folder build-cache/: cheats.status (tools/cheats.py), exefs.status and exefs.data (tools/exefs_patches.py),
-plugins.status (tools/exefs_plugins.py; plugins.stale is the game's list of plugins whose start differed) and
+plugins.status (tools/exefs_plugins.py; plugins.stale is the game's list of plugins whose start differed),
+plugin-service/ (the plugin stage's last result, reused while its inputs hold: Lift.run) and
 rebuild.txt, the command that starts this setup in its rebuild mode on the install folder (installer/gui.py --rebuild),
 one argument per line, relative to the install folder for the build kit; totk.exe runs it at start when an enabled mod
 has code cheats the build lacks (runtime/cheats.c).
@@ -48,6 +49,7 @@ else:
     winreg = None
 
 from . import ini, screens
+from . import state as statefile
 from . import layout as layouts
 from .layout import EXE, SUPPORTED, version_tag
 from .runner import InstallError, Step
@@ -519,6 +521,98 @@ def shared_fonts_ready(dest):
     return (folder / 'manifest.json').is_file() and all((folder / name).is_file() for name in SHARED_FONT_FILES)
 
 
+def manifest_complete(folder):
+    """Whether a romfs-patches folder holds every file its manifest.tsv names, at the recorded size and
+    SHA-256 (tools/make_romfs_patches.py writes path, size, sha256, original sha256 per file). Existence of
+    the manifest alone is the cheap check; this is the full one an interrupted or corrupted update is
+    recovered with, so a folder left half written or damaged on disk is drawn again instead of kept."""
+    folder = Path(folder)
+    try:
+        lines = (folder / 'manifest.tsv').read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    entries = 0
+    for line in lines:
+        if not line or line.startswith('#'):
+            continue
+        fields = line.split('\t')
+        if len(fields) < 3:
+            return False
+        rel, size, digest = fields[:3]
+        path = folder / rel
+        # A manifest naming a path outside its folder is corruption, not a file to go and hash.
+        if Path(rel).is_absolute() or '..' in Path(rel).parts or not path.is_file():
+            return False
+        try:
+            if path.stat().st_size != int(size) or file_sha256(path) != digest:
+                return False
+        except (OSError, ValueError):
+            return False
+        entries += 1
+    return entries > 0
+
+
+def pack_valid(path):
+    """Whether shader-cache.pack is a whole pack: magic, an index that fits the file, and every entry's data
+    inside it (tools/pack_shader_cache.py layout). A pack truncated by a stopped run or damaged on disk fails
+    here, so the shaders are prepared and packed again instead of the setup counting them as ready."""
+    import struct
+    try:
+        size = Path(path).stat().st_size
+        with open(path, 'rb') as f:
+            head = f.read(16)
+            if len(head) != 16 or head[:8] != b'TKSPACK1':
+                return False
+            count = struct.unpack_from('<I', head, 8)[0]
+            if count == 0 or count > (1 << 24) or 16 + 48 * count > size:
+                return False
+            index = f.read(48 * count)
+    except OSError:
+        return False
+    if len(index) != 48 * count:
+        return False
+    for i in range(count):
+        _name, kind, length, offset = struct.unpack_from('<32sIIQ', index, 48 * i)
+        if kind not in (1, 2, 3, 4) or offset + length > size:
+            return False
+    return True
+
+
+looks_like_install = statefile.looks_like_install
+
+
+def installed_version(dest):
+    """The game update version an install folder's exefs/main hashes to, or None when it matches none of the
+    supported ones (a damaged or foreign extraction)."""
+    main = Path(dest) / 'exefs' / 'main'
+    if not main.is_file():
+        return None
+    digest = file_sha256(main)
+    for expected in extract.load_expected().values():
+        if expected['version'] and expected['exefs_sha256']['main'] == digest:
+            return expected['display_version']
+    return None
+
+
+def extraction_adoptable(dest):
+    """The version of an extraction already in dest that verifies cheaply (ExeFS hashes, RomFS index and
+    size), or None. The full RomFS hash is checked when it is adopted (Extract.run), so a corrupted image is
+    never counted as extracted: it asks for the game files and extracts again."""
+    version = installed_version(dest)
+    if not version:
+        return None
+    expected = extract.load_expected()[version]
+    romfs = Path(dest) / 'romfs'
+    if extract.exefs_problems(Path(dest) / 'exefs', expected) or not extract.romfs_verified(romfs, expected):
+        return None
+    try:
+        if (romfs / 'romfs.bin').stat().st_size != expected['romfs']['size']:
+            return None
+    except OSError:
+        return None
+    return version
+
+
 # ---- 1. check
 
 UPDATE_TITLE_ID = '0100F2C0115B6800'
@@ -563,7 +657,10 @@ class Check(Step):
         # (RecompLauncher writes its settings there before the first setup run): Cleanup's ini.write keeps its lines.
         own = (ctx.temp, *ctx.temp.parents, dest / 'totk.ini')
         if ctx.mode == 'install' and dest.is_dir() and any(p not in own for p in dest.iterdir()):
-            raise InstallError('check.dest_not_empty', path=str(dest))
+            if not looks_like_install(dest):
+                raise InstallError('check.dest_not_empty', path=str(dest))
+            rep.log(f'recovery: {dest} holds an installation without a readable totk-install.json; '
+                    f'its extraction is verified and the rest is rebuilt from zero')
         lang = requested_lang(ctx)
         if not lang:
             raise InstallError('check.lang_missing')
@@ -602,11 +699,32 @@ class Check(Step):
         rep.progress('check', 'verify', force=True)
         ctx.verify_kept('check')
         ncas = 0
+        ctx.extract_adopted = None
         if ctx.will_run('extract'):
-            rep.progress('check', 'inputs', force=True)
-            ncas = self.inputs(ctx)
+            supplied = [getattr(ctx.options, name, None) for name in ('base', 'update', 'keys')]
+            if not any(supplied):
+                # No game files chosen: an extraction already in the folder that verifies is adopted, so
+                # recovering an installation whose record was lost or corrupted needs no NSP or keys. One
+                # that does not verify falls through to inputs(), which asks for the files.
+                ctx.extract_adopted = extraction_adoptable(dest)
+            if ctx.extract_adopted:
+                rep.log(f'recovery: the extraction in {dest} is game {ctx.extract_adopted} and verifies; '
+                        f'it is kept and the full RomFS hash is checked in the extract step')
+                if ctx.extract_adopted != game_version(ctx):
+                    # The keys were fingerprinted for the recorded (or default) version: plan again for the
+                    # version actually installed, as versions() does for another update file.
+                    ctx.state['version'] = ctx.extract_adopted
+                    ctx.keys = {}
+                    for cached in ('prepare_subkeys', 'shapes_wanted'):
+                        if hasattr(ctx, cached):
+                            delattr(ctx, cached)
+                    ctx.plan(ctx.forced | {'extract', 'lift', 'compile', 'prepare'})
+                ctx.state['version'] = ctx.extract_adopted
+            else:
+                rep.progress('check', 'inputs', force=True)
+                ncas = self.inputs(ctx)
         self.space(ctx, ncas)
-        if ctx.will_run('extract'):
+        if ctx.will_run('extract') and not ctx.extract_adopted:
             rep.progress('check', 'versions', force=True)
             self.versions(ctx)
         return {}
@@ -849,7 +967,7 @@ class Check(Step):
 
     def space(self, ctx, ncas):
         dest_need = temp_need = 0
-        if ctx.will_run('extract'):
+        if ctx.will_run('extract') and not getattr(ctx, 'extract_adopted', None):
             # the update is identified after this estimate: the larger RomFS of the supported ones
             dest_need += max(extract.load_expected()[v]['romfs']['size'] for v in SUPPORTED) + ncas
             romfs = ctx.dest / 'romfs' / 'romfs.bin'
@@ -907,6 +1025,9 @@ class Check(Step):
             ctx.reporter.log(f'check: update {found} (recorded {game_version(ctx)})')
             ctx.state['version'] = found
             ctx.keys = {}
+            for cached in ('prepare_subkeys', 'shapes_wanted'):
+                if hasattr(ctx, cached):
+                    delattr(ctx, cached)
             ctx.plan(ctx.forced | {'extract', 'lift', 'compile', 'prepare'})
         ctx.state['version'] = found
 
@@ -933,6 +1054,25 @@ class Kit(Step):
             return False
         found = layouts.release_layout(kit)
         return found.release == ctx.layout.release and not found.missing(getattr(ctx, 'cpu', 'v3'))
+
+    def verify(self, ctx, record):
+        """The kit is a copy of this release folder: every copied item must hash the same. A kit left half
+        copied by an interrupted update, or damaged on disk, is copied again instead of the later steps
+        running their tools from it. Running from the kit itself (the game's rebuild) can only check that
+        what it needs is there, which current() already did."""
+        if not layouts.uses_kit(ctx.layout):
+            return True
+        kit = layouts.kit_folder(ctx.dest)
+        if ctx.layout.root.resolve() == kit.resolve():
+            return self.current(ctx, record)
+        for name in layouts.KIT_ITEMS:
+            src, dst = ctx.layout.root / name, kit / name
+            if not src.exists():
+                continue
+            if not dst.exists() or fingerprint(src) != fingerprint(dst):
+                ctx.reporter.log(f'verify: build-kit/{name} differs from this setup')
+                return False
+        return True
 
     def run(self, ctx):
         layout, rep = ctx.layout, ctx.reporter
@@ -1059,7 +1199,14 @@ class Fonts(Step):
         if requested_lang(ctx) in FONT_LANGUAGES:
             if requested_lang(ctx) == 'auto' and not getattr(ctx.options, 'firmware', None):
                 return True
-            return shared_fonts_ready(ctx.dest)
+            if not shared_fonts_ready(ctx.dest):
+                return False
+            folder = ctx.dest / SHARED_FONTS
+            try:
+                json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+                return all((folder / name).stat().st_size > 0 for name in SHARED_FONT_FILES)
+            except (OSError, ValueError):
+                return False
         return True
 
     def run(self, ctx):
@@ -1176,6 +1323,17 @@ class Extract(Step):
     def run(self, ctx):
         o, dest, rep = ctx.options, ctx.dest, ctx.reporter
         expected = expected_update(ctx)
+        if getattr(ctx, 'extract_adopted', None):
+            # Adopting the extraction already in the folder (its record was lost or corrupted, or the run
+            # that made it was interrupted before recording it): the full RomFS hash decides, never the
+            # index alone. A mismatch is corruption the setup cannot repair without the game files.
+            image = dest / 'romfs' / 'romfs.bin'
+            digest = file_sha256(image, lambda d, t: rep.progress('extract', 'verify_romfs', d, t, 'bytes'))
+            if digest != expected['romfs']['sha256']:
+                raise InstallError('state.extraction_corrupt', path=str(image))
+            rep.log(f'extract: adopted the verified {game_version(ctx)} extraction already in {dest}')
+            st = image.stat()
+            return {'romfs_size': st.st_size, 'romfs_mtime_ns': st.st_mtime_ns, 'adopted': True}
         keys = Path(o.keys)
         inputs = {}
         for name, path in (('base', Path(o.base)), ('update', Path(o.update))):
@@ -1257,6 +1415,7 @@ class Extract(Step):
 # ---- 4. lift
 
 EMITTED = re.compile(r'^emitted (\d+)/(\d+) chunks')
+REUSED = re.compile(r'^reusing (\d+) of (\d+) chunks')
 DISCOVERED = re.compile(r'^(\w+): \d+ functions \(.*discovery')
 
 
@@ -1313,6 +1472,46 @@ def plugin_files(ctx):
 def plugins_status(ctx):
     """The build's plugin status file (tools/exefs_plugins.py --status), which runtime/mods.c reads."""
     return ctx.dest / 'build-cache' / 'plugins.status'
+
+
+# The runtime files the plugin service run executes: the init itself (runtime/plugin_init.c) and the boot, loader,
+# dispatch, memory, host-filesystem and mods code it runs through. The rest of the runtime (renderer, menu) never
+# runs during an init, so a release that only changes those keeps the cached service result below.
+PLUGIN_SERVICE_RUNTIME = ('plugin_init.c', 'plugin_writes.h', 'boot.c', 'loader.c', 'dispatch.c', 'memory.c',
+                          'fs_host.c', 'main.c', 'mods.c')
+
+
+def plugin_service_cache(ctx):
+    """Where the plugin stage's last result is kept between installs: its patches-plugins.txt and plugins.status,
+    with the fingerprints they were made under in key.txt (the service key, then the seed key)."""
+    return ctx.dest / 'build-cache' / 'plugin-service'
+
+
+def plugin_service_key(ctx, patches, plugins):
+    """Fingerprint of everything the plugin service result depends on: the game's ExeFS modules the inits run
+    against, the patch sets in force when they run, the plugin files, the stage's tools, the lifter, this file
+    (which runs the stage) and the runtime files an init executes. While it holds, the recorded hooks are the ones
+    a fresh service run would record, so Lift.run skips the service lift, its compile and the init runs. The
+    runtime as a whole is deliberately not in it (runtime_key): a menu or renderer change does not change what an
+    init writes, and including it would throw the saving away on most fork updates. The game's own safety net
+    stays: a plugin whose start differs at play time lands in plugins.stale and forces the stage again."""
+    layout = ctx.layout
+    mods = ctx.dest / 'mods'
+    return fingerprint('plugin-service-1', TextFile(layout.expected(game_version(ctx))),
+                       *(ctx.dest / 'exefs' / name for name in ('main', 'sdk', 'subsdk0')),
+                       Path(patches), layout.tools / 'exefs_plugins.py', layout.tools / 'build_game.py',
+                       layout.recomp, Path(__file__),
+                       *(Path(layout.runtime) / name for name in PLUGIN_SERVICE_RUNTIME),
+                       *plugins, *(f.relative_to(mods).as_posix() for f in plugins))
+
+
+def plugin_seed_key(ctx, plugins):
+    """Fingerprint of the game and the plugin files alone: while it holds, the `entry` lines of the last service
+    result name the same main addresses, so the next service lift can start from them (Lift.run)."""
+    mods = ctx.dest / 'mods'
+    return fingerprint('plugin-seed-1', TextFile(ctx.layout.expected(game_version(ctx))),
+                       *(ctx.dest / 'exefs' / name for name in ('main', 'sdk', 'subsdk0')),
+                       *plugins, *(f.relative_to(mods).as_posix() for f in plugins))
 
 
 def plugins_stale(ctx):
@@ -1379,8 +1578,13 @@ class Lift(Step):
     def current(self, ctx, record):
         gen = ctx.temp / 'gen'
         stamp = gen / STAMP
-        return ((gen / 'layout.json').is_file() and stamp.is_file() and stamp.read_text().strip() == ctx.keys['lift']
-                and not plugins_stale(ctx))
+        try:
+            layout_ok = isinstance(json.loads((gen / 'layout.json').read_text(encoding='utf-8')), list)
+            return (layout_ok and (gen / 'layout.h').is_file() and stamp.is_file()
+                    and stamp.read_text(encoding='utf-8').strip() == ctx.keys['lift']
+                    and not plugins_stale(ctx))
+        except (OSError, ValueError):
+            return False   # a gen/ left half written by a stopped lift lifts again
 
     def run(self, ctx):
         # gen/ of the last run stays: gen.py lifts again only the chunks whose inputs changed
@@ -1390,10 +1594,21 @@ class Lift(Step):
         (gen / STAMP).unlink(missing_ok=True)
         rep.progress('lift', 'discover', force=True)
 
-        def parse(line):
-            m = EMITTED.match(line)
-            if m:
-                rep.progress('lift', 'emit', int(m.group(1)), int(m.group(2)), 'chunks')
+        def parse_for(label):
+            # One log line per lift pass with its chunk reuse, so an install shows what the lift cache saved:
+            # with plugins there are two passes (service, then final) and the final one reusing ~0 chunks of main
+            # is the double-lift cost the plugin-service cache and the entry seeding below exist to remove.
+            def parse(line):
+                m = EMITTED.match(line)
+                if m:
+                    rep.progress('lift', 'emit', int(m.group(1)), int(m.group(2)), 'chunks')
+                m = REUSED.match(line)
+                if m:
+                    reused, total = int(m.group(1)), int(m.group(2))
+                    rep.log(f'lift {label}: reused {reused} of {total} chunks, regenerated {total - reused}')
+            return parse
+
+        parse = parse_for('final')
 
         # The code cheats of the mods' cheat files and the mods' ExeFS patch files become patch sets and data writes
         # (tools/cheats.py, tools/exefs_patches.py); their status files tell the runtime what the build has. Both are
@@ -1430,17 +1645,54 @@ class Lift(Step):
         # the hook sites change after), the plugin service run, and the plugins' patch sets for the lift below. A
         # refused plugin gets its reason in plugins.status; a failed stage costs the plugins, not the install.
         plugins = plugin_files(ctx)
+        stale = plugins_stale(ctx)
         drop([plugins_status(ctx), ctx.dest / 'build-cache' / 'plugins.stale'])
         lift_plugins = []
         if plugins:
             listed = ['--plugins', ','.join(str(f) for f in plugins)]
+            # The service stage's result is cached in build-cache/plugin-service: while its fingerprint holds
+            # (plugin_service_key), the recorded hooks are the ones a fresh run would record, so the service lift,
+            # its compile and the init runs are skipped and only the final lift runs. A stale record (the game
+            # found a plugin whose start differed) never reuses it. When the stage does run, it is seeded with the
+            # last result's `entry` lines while the game and the plugins are the same (plugin_seed_key): those
+            # lines split main at the hook return addresses, and a chunk's cache key covers every function start
+            # of its module, so without the seed the final lift's starts differ from the service lift's and no
+            # chunk of main is reused between the two passes. A seeded entry only splits a function, so the
+            # service exe stays correct even if a hook has moved.
+            cache = plugin_service_cache(ctx)
+            cached_patches, cached_status = cache / 'patches-plugins.txt', cache / 'plugins.status'
+            service_key = plugin_service_key(ctx, patches, plugins)
+            seed_key = plugin_seed_key(ctx, plugins)
+            keys = (cache / 'key.txt').read_text(encoding='utf-8').split() if (cache / 'key.txt').is_file() else []
+            if (not stale and keys[:1] == [service_key] and cached_patches.is_file() and cached_status.is_file()):
+                rep.log('lift: plugin service result reused from build-cache (inputs unchanged), '
+                        'skipping the service lift and the plugin init runs')
+                replace_file(cached_patches, ctx.temp / 'patches-plugins.txt')
+                (ctx.dest / 'build-cache').mkdir(parents=True, exist_ok=True)
+                replace_file(cached_status, plugins_status(ctx))
+                patches = ctx.temp / 'patches-plugins.txt'
+                if built_plugins(plugins_status(ctx), plugins, ctx.dest / 'mods'):
+                    lift_plugins = plugins
+                plugins = []
+        if plugins:
+            seed = []
+            if keys[1:2] == [seed_key] and cached_patches.is_file():
+                seed = [line for line in cached_patches.read_text(encoding='utf-8').splitlines()
+                        if line.startswith('entry ')]
+                if seed:
+                    rep.log(f'lift: service lift seeded with {len(seed)} entry line(s) from the last plugin '
+                            'service result, so the final lift reuses its chunks')
             # An init that calls into main where the lift has no function start crashes its service run; the tool
             # names those addresses (--entries-out), and one more lift with them as `entry` lines lets the init go on
             # (Zonai Fieldworks calls the second word of a 1.4.3 function). Each round adds what the last one found.
             lift_patches, found = patches, []
+            if seed:
+                lift_patches = ctx.temp / 'patches-entries.txt'
+                lift_patches.write_text(Path(patches).read_text(encoding='utf-8') + '\n' + '\n'.join(seed) + '\n',
+                                        encoding='utf-8')
             for _ in range(PLUGIN_ENTRY_ROUNDS):
                 code, log = run_tool(ctx, 'lift', layout.recomp / 'gen.py', args + ['--patches', lift_patches] + listed,
-                                     parse)
+                                     parse_for('service'))
                 if not code:
                     code, log = run_tool(ctx, 'lift', layout.tools / 'build_game.py', build_args(ctx, gen))
                 if not code:
@@ -1460,18 +1712,26 @@ class Lift(Step):
                 if code:
                     break
                 new = [line for line in (entries_file.read_text(encoding='utf-8').splitlines()
-                                         if entries_file.is_file() else []) if line and line not in found]
+                                         if entries_file.is_file() else [])
+                       if line and line not in found and line not in seed]
                 if not new:
                     break
                 found += new
                 lift_patches = ctx.temp / 'patches-entries.txt'
-                lift_patches.write_text(Path(patches).read_text(encoding='utf-8') + '\n' + '\n'.join(found) + '\n',
-                                        encoding='utf-8')
+                lift_patches.write_text(Path(patches).read_text(encoding='utf-8') + '\n'
+                                        + '\n'.join(seed + found) + '\n', encoding='utf-8')
             if code:
                 drop([plugins_status(ctx)])
                 skipped['warn.plugins_skipped'] = log
             else:
                 patches = ctx.temp / 'patches-plugins.txt'
+                # Keep the result for the next install (the cache above): the key goes in last, so a cancelled
+                # copy never leaves a key blessing half-written files.
+                if patches.is_file() and plugins_status(ctx).is_file():
+                    cache.mkdir(parents=True, exist_ok=True)
+                    replace_file(patches, cached_patches)
+                    replace_file(plugins_status(ctx), cached_status)
+                    (cache / 'key.txt').write_text(service_key + '\n' + seed_key + '\n', encoding='utf-8')
                 # With one plugin built, the layout keeps every plugin of the service runs: the records hold addresses
                 # of that layout. A refused plugin stays loaded at play, its init never runs (no patch set).
                 if built_plugins(plugins_status(ctx), plugins, ctx.dest / 'mods'):
@@ -1561,6 +1821,21 @@ class Compile(Step):
             return False
         return file_sha256(exe) == record.get('exe_sha256')
 
+    def verify(self, ctx, record):
+        """The exe, the RomFS index and the DLLs beside it, by hash: a compile step interrupted while copying
+        them over, or a file damaged since, compiles again instead of the game starting from a mixture."""
+        if not self.current(ctx, record):
+            return False
+        index = ctx.dest / 'romfs-index.bin'
+        if record.get('romfs_index_sha256') and file_sha256(index) != record['romfs_index_sha256']:
+            return False
+        recorded = record.get('dll_sha256') or {}
+        for dll in ctx.layout.dlls:
+            want = recorded.get(dll.name) or (file_sha256(dll) if dll.is_file() else None)
+            if want and file_sha256(ctx.dest / dll.name) != want:
+                return False
+        return True
+
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
         build = ctx.temp / 'build'
@@ -1589,7 +1864,9 @@ class Compile(Step):
         replace_file(build / 'romfs-index.bin', dest / 'romfs-index.bin')
         for dll in layout.dlls:
             replace_file(dll, dest / dll.name)
-        return {'exe_sha256': file_sha256(dest / exe.name), 'cpu': cpu}
+        return {'exe_sha256': file_sha256(dest / exe.name), 'cpu': cpu,
+                'romfs_index_sha256': file_sha256(dest / 'romfs-index.bin'),
+                'dll_sha256': {dll.name: file_sha256(dest / dll.name) for dll in layout.dlls}}
 
 
 # ---- 6. prepare
@@ -1603,29 +1880,94 @@ SKIPPED = re.compile(r'prepare-shaders: (\d+) variants skipped: the graphics dri
 ASPECT_SIZES = screens.ASPECT_SIZES
 
 
+def xlate_identity(exe):
+    """The translator identity next to exe (totk_xlate.id, tools/build_xlate.py: a sha256 over the sources it was
+    built from), or None when there is no usable one. The runtime keys every shader cache entry by this identity
+    (runtime/gfx_shader.c xlate_identity), not by the exe's bytes, so a rebuilt translator with the same identity
+    reads the cache the old one wrote."""
+    try:
+        text = Path(exe).with_suffix('.id').read_text(encoding='ascii').strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if re.fullmatch(r'[0-9a-fA-F]{64}', text) else None
+
+
 class Prepare(Step):
+    """The RomFS patches and the prepared shaders, keyed apart so an ordinary update redoes neither.
+
+    The patches depend on the extraction and their tools. The shaders depend on the extraction, the shader list,
+    their tools and the translator identity -- not on the runtime as a whole and not on the translator exe's
+    bytes: a release that changes the menu, the renderer or the toolchain, or rebuilds totk_xlate from the same
+    sources, keeps the prepared variants, the driver warm-up and the pack. The exe's bytes stay in the step key
+    only so the new exe is copied over; run() then finds both parts current and does nothing else. The shader
+    sources are fingerprinted when the layout carries them (a checkout; a release's runtime/ holds headers and
+    the install-side sources), so a change to the cache keys or the host answers re-prepares in dev mode. In a
+    release such a change still cannot break the cache: keys are content-addressed and the stored inputs let the
+    boot prewarm retranslate what pipeline-keys.bin names (runtime/gfx_shader.c gfx_shader_prewarm)."""
+
     id = 'prepare'
 
-    def key(self, ctx):
+    def patches_key(self, ctx):
         layout = ctx.layout
-        xlate_id = layout.xlate.with_suffix('.id')
-        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'make_romfs_patches.py',
-                                            'pack_shader_cache.py', 'ultrawide_layout.py', 'button_icons.py')]
-        # not the compile key: a rebuild for the mods' code cheats keeps the prepared shaders
-        return fingerprint('prepare-2', ctx.keys['extract'], runtime_key(ctx), layout.xlate, xlate_id,
-                           shader_list_text(layout), *tools)
+        tools = [layout.tools / n for n in ('make_romfs_patches.py', 'ultrawide_layout.py', 'button_icons.py')]
+        return fingerprint('prepare-patches-1', ctx.keys.get('extract', ''), version_tag(game_version(ctx)), *tools)
+
+    def subkeys(self, ctx):
+        """(patches key, shader key, translator identity), computed once per run of the setup."""
+        cached = getattr(ctx, 'prepare_subkeys', None)
+        if cached:
+            return cached
+        layout = ctx.layout
+        identity = xlate_identity(layout.xlate)
+        # Without an identity file the runtime falls back to the exe's sha256, so the bytes are the identity.
+        ident = identity or ('exe:' + file_sha256(layout.xlate) if layout.xlate.is_file() else 'no-xlate')
+        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py')]
+        sources = [layout.runtime / n for n in ('gfx_shader.c', 'gfx.h', 'vk_caps.c')]
+        shaders = fingerprint('prepare-shaders-1', ctx.keys['extract'], version_tag(game_version(ctx)), ident,
+                              shader_list_text(layout), *tools, *sources)
+        ctx.prepare_subkeys = (self.patches_key(ctx), shaders, identity)
+        return ctx.prepare_subkeys
+
+    def key(self, ctx):
+        patches, shaders, _ = self.subkeys(ctx)
+        return fingerprint('prepare-3', patches, shaders, ctx.layout.xlate)
 
     def current(self, ctx, record):
         dest = ctx.dest
         xlate = dest / ctx.layout.xlate.name
+        # The pack too: deleting shader-cache/shader-cache.pack by hand must not leave the setup believing the
+        # shaders are prepared while the translations are gone.
         return ((dest / 'shader-prepared.bin').is_file() and (dest / 'romfs-patches' / 'manifest.tsv').is_file()
+                and (dest / 'shader-cache' / 'shader-cache.pack').is_file()
                 and xlate.is_file() and file_sha256(xlate) == record.get('xlate_sha256'))
+
+    def verify(self, ctx, record):
+        """Every patch folder complete by its manifest, the shader pack whole, the prepared record there.
+        A prepare interrupted while redrawing the prompt folders or packing the cache, or a file damaged
+        since, prepares again; the optional prompt folders only count when their last draw did not already
+        fail and warn (patches_failed), so a known failure is not retried on every update."""
+        if not self.current(ctx, record):
+            return False
+        dest = ctx.dest
+        if not manifest_complete(dest / 'romfs-patches'):
+            return False
+        if not record.get('patches_failed') and not all(
+                manifest_complete(dest / f'romfs-patches-{style}') for style in screens.PAD_PROMPTS):
+            return False
+        return (pack_valid(dest / 'shader-cache' / 'shader-cache.pack')
+                and (dest / 'shader-prepared.bin').stat().st_size > 0)
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
+        record = ctx.record('prepare') or {}
+        patches_key, shader_key, identity = self.subkeys(ctx)
         xlate = dest / layout.xlate.name
-        if xlate.is_file() and file_sha256(xlate) != file_sha256(layout.xlate):
-            # Another translator: its cache keys differ, so the old translations would only take space.
+        same_translator = (identity is not None and xlate_identity(xlate) == identity) or (
+            xlate.is_file() and layout.xlate.is_file() and file_sha256(xlate) == file_sha256(layout.xlate))
+        if xlate.is_file() and not same_translator:
+            # Another translator identity: its cache keys differ, so the old translations would only take space.
+            # The same identity in a rebuilt exe keeps them, however its bytes differ.
+            rep.log('prepare: translator identity changed; the old shader cache goes')
             for name in ('shader-cache', 'shader-prepared.bin'):
                 remove(dest / name)
         # totk.exe starts totk_xlate.exe as a child while it prepares shaders; a preparation that was stopped from
@@ -1643,71 +1985,90 @@ class Prepare(Step):
         else:
             remove(xlate.with_suffix('.id'))
 
-        rep.progress('prepare', 'romfs_patches', force=True)
-        remove(dest / 'romfs-patches')
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
-                             ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
-                              dest / 'romfs-patches'])
-        if code:
-            raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
-        # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
-        # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
-        # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
-        # input_prompts_folder). All are written on every install, so the menu choices work without another run of
-        # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
-        # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
-        # step's: they follow totk.ini's bindings.
-        failed = None
-        for style in screens.PAD_PROMPTS:
-            out = dest / f'romfs-patches-{style}'
-            remove(out)
-            code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
-                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
-                                  '--prompts', style])
+        patches_current = (record.get('patches_key') == patches_key
+                           and manifest_complete(dest / 'romfs-patches')
+                           and (record.get('patches_failed') or all(
+                               manifest_complete(dest / f'romfs-patches-{style}')
+                               for style in screens.PAD_PROMPTS)))
+        patches_failed = bool(record.get('patches_failed')) if patches_current else False
+        if patches_current:
+            rep.log('prepare: RomFS patches current; not redrawn')
+        else:
+            rep.progress('prepare', 'romfs_patches', force=True)
+            remove(dest / 'romfs-patches')
+            code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
+                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
+                                  dest / 'romfs-patches'])
             if code:
+                raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
+            # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
+            # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
+            # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
+            # input_prompts_folder). All are written on every install, so the menu choices work without another run of
+            # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
+            # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
+            # step's: they follow totk.ini's bindings.
+            failed = None
+            for style in screens.PAD_PROMPTS:
+                out = dest / f'romfs-patches-{style}'
                 remove(out)
-                failed = failed or (code, log)
-        if failed:
-            rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
+                code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
+                                     ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
+                                      '--prompts', style])
+                if code:
+                    remove(out)
+                    failed = failed or (code, log)
+            if failed:
+                patches_failed = True
+                rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
 
-        shader_list = layout.shader_list
-        if not shader_list:
-            shader_list = ctx.temp / 'shader_list.tsv'
-            shader_list.write_text(shader_list_text(layout), encoding='utf-8', newline='\n')
+        shaders_current = (record.get('shader_key') == shader_key
+                           and (dest / 'shader-prepared.bin').is_file()
+                           and pack_valid(dest / 'shader-cache' / 'shader-cache.pack'))
+        if shaders_current:
+            # No seed walk, no translation check of every prepared variant, no driver warm-up of them and no pack
+            # rewrite: those run only when the extraction, the list, the tools or the translator identity change.
+            rep.log('prepare: shaders current; seed, driver warm-up and pack skipped')
+        else:
+            shader_list = layout.shader_list
+            if not shader_list:
+                shader_list = ctx.temp / 'shader_list.tsv'
+                shader_list.write_text(shader_list_text(layout), encoding='utf-8', newline='\n')
 
-        skipped = [0]
+            skipped = [0]
 
-        def parse(line):
-            m = TRANSLATED.search(line)
-            if m:
-                rep.progress('prepare', 'translate', int(m.group(1)), int(m.group(2)), 'shaders')
-            elif SKIPPED.search(line):
-                skipped[0] = int(SKIPPED.search(line).group(1))
-            elif 'listed variants' in line:
-                rep.progress('prepare', 'translate', force=True)
-            elif 'gfx_shader: prepare:' in line and 'translated' in line and 'programs' in line:
-                rep.progress('prepare', 'libraries', force=True)
+            def parse(line):
+                m = TRANSLATED.search(line)
+                if m:
+                    rep.progress('prepare', 'translate', int(m.group(1)), int(m.group(2)), 'shaders')
+                elif SKIPPED.search(line):
+                    skipped[0] = int(SKIPPED.search(line).group(1))
+                elif 'listed variants' in line:
+                    rep.progress('prepare', 'translate', force=True)
+                elif 'gfx_shader: prepare:' in line and 'translated' in line and 'programs' in line:
+                    rep.progress('prepare', 'libraries', force=True)
 
-        rep.progress('prepare', 'seed', force=True)
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'prepare_shaders.py',
-                             [dest, '--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--exefs',
-                              dest / 'exefs', '--list', shader_list], parse)
-        if code or not (dest / 'shader-prepared.bin').is_file():
-            # The loader stopped the game before it ran: name the library rather than exit code 127
-            missing = loader_missing(log)
-            if missing:
-                raise InstallError('prepare.libraries_missing', libraries=', '.join(missing),
-                                   packages=library_packages(missing), log=str(log))
-            raise InstallError('prepare.shaders_failed', code=code, log=str(log))
-        if skipped[0]:
-            rep.warning('warn.shaders_skipped', count=skipped[0], log=str(log))
+            rep.progress('prepare', 'seed', force=True)
+            code, log = run_tool(ctx, 'prepare', layout.tools / 'prepare_shaders.py',
+                                 [dest, '--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--exefs',
+                                  dest / 'exefs', '--list', shader_list], parse)
+            if code or not (dest / 'shader-prepared.bin').is_file():
+                # The loader stopped the game before it ran: name the library rather than exit code 127
+                missing = loader_missing(log)
+                if missing:
+                    raise InstallError('prepare.libraries_missing', libraries=', '.join(missing),
+                                       packages=library_packages(missing), log=str(log))
+                raise InstallError('prepare.shaders_failed', code=code, log=str(log))
+            if skipped[0]:
+                rep.warning('warn.shaders_skipped', count=skipped[0], log=str(log))
 
-        # One shader-cache.pack instead of four files per shader (~117,000): totk.exe reads the pack first.
-        rep.progress('prepare', 'pack', force=True)
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'pack_shader_cache.py', [dest / 'shader-cache'])
-        if code:
-            raise InstallError('prepare.pack_failed', code=code, log=str(log))
-        return {'xlate_sha256': file_sha256(xlate)}
+            # One shader-cache.pack instead of four files per shader (~117,000): totk.exe reads the pack first.
+            rep.progress('prepare', 'pack', force=True)
+            code, log = run_tool(ctx, 'prepare', layout.tools / 'pack_shader_cache.py', [dest / 'shader-cache'])
+            if code:
+                raise InstallError('prepare.pack_failed', code=code, log=str(log))
+        return {'xlate_sha256': file_sha256(xlate), 'xlate_id': identity, 'patches_key': patches_key,
+                'shader_key': shader_key, 'patches_failed': patches_failed}
 
 
 # ---- 6b. Keyboard and mouse prompts
@@ -1744,6 +2105,11 @@ class PcPrompts(Step):
 
     def current(self, ctx, record):
         return record.get('failed') or (ctx.dest / 'romfs-patches-pc' / 'manifest.tsv').is_file()
+
+    def verify(self, ctx, record):
+        # Complete by manifest, or it draws again: an interrupted draw removed the folder first, and a
+        # recorded failure is retried when an update or a recovery verifies what was kept.
+        return manifest_complete(ctx.dest / 'romfs-patches-pc')
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
@@ -1830,13 +2196,18 @@ class Shapes(Step):
         # Without a capped folder to write (hud_width full, or no shape wider than the cap) the key stays the one a
         # setup before hud_width wrote, so an existing install does not prepare its shaped folders again
         hud = hud_width(ctx.dest)
-        if not any(shape_hud(size, hud) for size in sizes):
-            return fingerprint('shapes-2', ctx.keys.get('prepare', ''), prompts, style or 'nintendo', *sizes)
-        return fingerprint('shapes-3', ctx.keys.get('prepare', ''), prompts, style or 'nintendo', hud, *sizes)
+        # The shaped folders are drawn from the RomFS patches, so they follow the patches key alone: a translator
+        # or shader-list change that re-prepares the shaders does not redraw every layout.
+        return fingerprint('shapes-4', Prepare().patches_key(ctx), prompts, style or 'nintendo',
+                           hud if any(shape_hud(size, hud) for size in sizes) else '', *sizes)
 
     def current(self, ctx, record):
         return not record.get('failed') and all((ctx.dest / name / 'manifest.tsv').is_file()
                                                for name in record.get('folders', []))
+
+    def verify(self, ctx, record):
+        return not record.get('failed') and all(manifest_complete(ctx.dest / name)
+                                                for name in record.get('folders', []))
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
@@ -1924,6 +2295,14 @@ class Dlss(Step):
             return (ctx.dest / DLSS_DLL).is_file()
         return True
 
+    def verify(self, ctx, record):
+        if record.get('failed'):
+            return False   # a failed download is retried when an update or a recovery verifies what was kept
+        if record.get('installed'):
+            target = ctx.dest / DLSS_DLL
+            return target.is_file() and file_sha256(target) == DLSS_SHA256
+        return self.current(ctx, record)
+
     def run(self, ctx):
         if not getattr(ctx.options, 'dlss', False):
             return {}
@@ -2002,6 +2381,14 @@ class Fsr(Step):
             # A differing library still belongs to the player; only a missing pinned member needs repair.
             return any(file_sha256(path) != sha for path, sha in present) or len(present) == len(FSR_FILES)
         return not record.get('installed') or all((ctx.dest / name).is_file() for name, _, _ in FSR_FILES)
+
+    def verify(self, ctx, record):
+        if record.get('failed'):
+            return False
+        if record.get('installed'):
+            return all((ctx.dest / name).is_file() and file_sha256(ctx.dest / name) == sha
+                       for name, _, sha in FSR_FILES)
+        return self.current(ctx, record)
 
     def run(self, ctx):
         if not getattr(ctx.options, 'fsr', False):

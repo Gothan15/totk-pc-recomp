@@ -11,7 +11,6 @@
  "step.dlss": "Baixando o NVIDIA DLSS",
  "step.fsr": "Baixando o AMD FSR 4",
  "step.cleanup": "Finalizando",
-
  "phase.check.host": "Verificando o processador e a placa de vídeo",
  "phase.check.verify": "Verificando os arquivos já instalados",
  "phase.check.verify_romfs": "Verificando os dados do jogo instalados",
@@ -29,6 +28,7 @@
  "phase.extract.merge": "Aplicando a atualização aos dados do jogo",
  "phase.extract.diagnose": "Procurando o arquivo do jogo danificado",
  "phase.extract.index": "Verificando os dados do jogo",
+ "phase.extract.verify_romfs": "Verificando os dados do jogo instalados",
  "phase.lift.discover": "Encontrando as funções",
  "phase.lift.emit": "Gerando o código C",
  "phase.compile.compile": "Compilando",
@@ -44,13 +44,14 @@
  "phase.fsr.download": "Baixando as bibliotecas do FSR 4 do FSR SDK da AMD",
  "phase.cleanup.ini": "Gravando o totk.ini",
  "phase.cleanup.temp": "Removendo os arquivos temporários",
-
  "cli.usage": "Linha de comando inválida: {detail}",
  "internal": "Erro inesperado ({exception}): {detail}",
  "state.unreadable": "Não foi possível ler {path}. Escolha outra pasta ou apague esse arquivo.",
  "state.newer_format": "{path} foi gravado por um instalador mais novo. Use esse instalador ou outra pasta.",
  "state.output_changed": "Os arquivos instalados da etapa '{step}' mudaram desde que foram criados; essa etapa será executada de novo.",
-
+ "state.interrupted": "A última execução do instalador nesta pasta foi interrompida na etapa '{step}'. As etapas concluídas são mantidas; tudo o que foi mantido é verificado e o que estiver danificado é refeito.",
+ "state.recovered": "O registro da instalação {path} foi perdido ou não pode ser lido. A instalação é reconhecida pelos seus arquivos e reconstruída do zero sobre a extração verificada; mods, saves e configurações são mantidos.",
+ "state.extraction_corrupt": "Os dados do jogo instalados em {path} não verificam, então não podem ser mantidos. Escolha o jogo base, a atualização e prod.keys para extraí-los de novo.",
  "check.release_incomplete": "A pasta do instalador está incompleta; faltam: {paths}. Extraia o pacote de novo.",
  "check.dest_not_folder": "O local de instalação {path} é um arquivo, não uma pasta.",
  "check.dest_not_empty": "A pasta de instalação {path} não está vazia e não tem uma instalação anterior. Escolha uma pasta vazia.",
@@ -94,7 +95,6 @@
  "check.firmware_missing": "A pasta de firmware {path} não existe. Escolha a pasta Contents/registered do firmware.",
  "check.firmware_empty": "A pasta de firmware {path} não contém arquivos NCA. Escolha a pasta Contents/registered do firmware.",
  "check.fonts_keys_needed": "As fontes compartilhadas deste idioma ainda não estão instaladas; escolha o prod.keys para que a instalação possa extraí-las do firmware.",
-
  "extract.exefs_mismatch": "O código do jogo extraído não corresponde à versão {version} ({modules}).",
  "extract.romfs_merge_failed": "Falha ao aplicar a atualização aos dados do jogo: {detail}. Detalhes: {log}",
  "extract.romfs_mismatch": "Os dados do jogo extraídos não correspondem à versão {version} (tamanho {size}, checksum {sha256}...).",
@@ -115,7 +115,6 @@
  "cleanup.romfs_unreadable": "Os dados do jogo em {path} estão faltando ou não podem ser lidos depois da instalação. Reinicie o Windows e execute o instalador de novo na mesma pasta: ele extrai os dados do jogo outra vez e mantém o resto.",
  "prepare.pack_failed": "Falha ao juntar o cache de shaders (código de saída {code}). Detalhes: {log}",
  "cleanup.ini_failed": "Não foi possível gravar o totk.ini: {detail}",
-
  "warn.lang_needs_fonts": "Textos em {lang} precisam das fontes de sistema do Switch, e nenhuma foi informada. O jogo não inicia neste idioma até que sejam adicionadas. Escolha a pasta do firmware (Contents/registered) ou veja \"Switch system fonts\" em docs/installer.md.",
  "warn.cheats_skipped": "Não foi possível compilar os cheats da pasta de mods que alteram o código do jogo; o jogo é instalado sem eles. Detalhes: {log}",
  "warn.exefs_skipped": "Não foi possível compilar os patches ExeFS dos mods (.ips, .pchtxt); o jogo é instalado sem eles. Detalhes: {log}",
@@ -129,7 +128,6 @@
  "warn.fsr_kept": "Já existe uma biblioteca FSR na pasta de instalação ({path}); a instalação mantém as bibliotecas que estão lá.",
  "warn.fsr_download_failed": "Não foi possível baixar o AMD FSR 4 de {url}: {detail}. O jogo funciona sem ele; a próxima execução da instalação tenta de novo.",
 
- "ui.dark_mode": "Modo escuro",
 
  "ui.title": "Instalação do TotK",
  "ui.rebuild_title": "Recompilando o jogo para os seus mods",
@@ -159,6 +157,8 @@
  "ui.fsr_help": "Do FSR SDK da AMD no GitHub, sob a licença do AMD FSR SDK (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Elas fazem a opção AMD FSR 4 do upscaler da cena 3D funcionar nas placas Radeon para as quais as bibliotecas da AMD oferecem o FSR 4; sem elas essa opção não faz nada. Vem marcada quando o computador tem uma placa de vídeo AMD.",
  "ui.compressed_help": "Arquivos compactados NSZ e XCZ funcionam do jeito que estão: a instalação os descompacta sozinha (para isso, até os dados do jogo serem extraídos, ela precisa de tanto espaço livre quanto ocupam os arquivos descompactados).",
  "ui.section_files": "Arquivos do jogo",
+ "ui.show_files": "▸ Mostrar arquivos do jogo",
+ "ui.hide_files": "▾ Ocultar arquivos do jogo",
  "ui.section_install": "Instalação",
  "ui.more_details": "▸ Mais detalhes",
  "ui.fewer_details": "▾ Ocultar detalhes",
@@ -175,6 +175,8 @@
  "ui.back": "Voltar",
  "ui.open_folder": "Abrir pasta",
  "ui.update_mode": "Esta pasta tem uma instalação anterior. A instalação vai continuar ou atualizá-la; os arquivos do jogo só são pedidos se forem necessários de novo.",
+ "ui.update_interrupted": "Esta pasta contém uma instalação cuja última atualização foi interrompida. O instalador a continua de onde parou, verificando o que já foi feito; os arquivos do jogo só são pedidos se forem necessários de novo.",
+ "ui.update_recovered": "Esta pasta contém uma instalação cujo registro foi perdido ou danificado. O instalador a reconhece pelos arquivos, verifica os dados do jogo e reconstrói o resto; mods, saves e configurações são mantidos.",
  "ui.need_dest": "Escolha a pasta de instalação.",
  "ui.need_base": "Escolha o arquivo do jogo base.",
  "ui.need_update": "Escolha o arquivo da atualização 1.1.0, 1.2.1 ou 1.4.3.",
@@ -216,10 +218,15 @@
  "param.input.base": "jogo base",
  "param.input.update": "atualização",
  "param.input.keys": "chaves",
-
+ "upd.title": "Atualização do instalador",
+ "upd.available": "Uma nova versão do instalador ({tag}) está disponível. Só as partes que mudaram são baixadas.",
+ "upd.downloading": "Baixando {name} ({amount})",
+ "upd.applying": "Aplicando a atualização…",
+ "upd.failed": "A atualização não pôde ser concluída, então nada foi alterado. O instalador abre como está.",
+ "upd.continue": "Continuar",
+ "upd.cancel": "Cancelar",
  "launcher.title": "Instalação do TotK",
  "launcher.python_missing": "Os arquivos de instalação estão incompletos: a pasta python ao lado do TotK-Setup.exe não existe. Extraia o arquivo compactado inteiro de novo e abra o TotK-Setup.exe a partir da pasta extraída.",
-
  "lang.ja": "Japonês",
  "lang.auto": "Automático",
  "lang.en-US": "Inglês (EUA)",
@@ -236,5 +243,7 @@
  "lang.ru": "Russo",
  "lang.ko": "Coreano",
  "lang.zh-Hans": "Chinês (Simplificado)",
- "lang.zh-Hant": "Chinês (Tradicional)"
+ "lang.zh-Hant": "Chinês (Tradicional)",
+ "ui.pre_release": "Check for pre-release updates",
+ "ui.pre_release_help": "The rerun and dev branches publish as GitHub pre-releases and this switch starts on there; on the stable branch it starts off. Off, the installer only updates to full releases. On in the stable branch, it also offers the newest pre-release. The change applies on the next start."
 }
