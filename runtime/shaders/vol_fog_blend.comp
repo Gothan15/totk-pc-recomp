@@ -1,0 +1,52 @@
+#version 450
+// Volumetric fog of our own (runtime/vk_fog.c), the blend: the half-resolution fog of vol_fog.comp mixed
+// over the lit scene colour at the scene's size. The upsample is guided by the linear depth: the four
+// nearest half-resolution texels are weighted by how close their depth is to this pixel's, so a fog bank
+// behind a roof edge does not bleed over the roof. With SCENE_DST the scene colour has storage usage and
+// the mix happens in place; without it, the result goes into a work image the record blits back.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SCENE_DST
+layout(binding = 0, r11f_g11f_b10f) uniform image2D scene;   // the lit scene colour, fogged in place
+#else
+layout(binding = 0) uniform sampler2D scene;                 // the lit scene colour
+layout(binding = 3, rgba16f) uniform writeonly image2D outc; // the work image, blitted back into the scene
+#endif
+layout(binding = 1) uniform sampler2D fog;        // half resolution: rgb in-scatter, a factor
+layout(binding = 2) uniform sampler2D lin_depth;  // the game's linear depth, full resolution
+
+layout(push_constant) uniform Params {
+    vec4 size;   // the scene's size (xy), the fog image's size (zw)
+} pc;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
+    vec2 uv = (vec2(px) + 0.5) / pc.size.xy;
+    float d = texelFetch(lin_depth, px, 0).x;
+    // The four half-resolution texels around this pixel, weighted by depth agreement. Their own depth is
+    // read at the matching full-resolution texel of each.
+    vec2 hp = uv * pc.size.zw - 0.5;
+    ivec2 base = ivec2(floor(hp));
+    vec2 f = hp - vec2(base);
+    vec4 acc = vec4(0.0);
+    float wsum = 0.0;
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++) {
+            ivec2 q = clamp(base + ivec2(i, j), ivec2(0), ivec2(pc.size.zw) - 1);
+            ivec2 full = clamp(ivec2((vec2(q) + 0.5) / pc.size.zw * pc.size.xy), ivec2(0), ivec2(pc.size.xy) - 1);
+            float qd = texelFetch(lin_depth, full, 0).x;
+            float w = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+            w *= exp(-abs(qd - d) * 60.0) + 0.02;
+            acc += texelFetch(fog, q, 0) * w;
+            wsum += w;
+        }
+    vec4 fg = acc / max(wsum, 1e-5);
+#ifdef SCENE_DST
+    vec3 c = imageLoad(scene, px).rgb;
+    imageStore(scene, px, vec4(mix(c, fg.rgb, clamp(fg.a, 0.0, 1.0)), 1.0));
+#else
+    vec3 c = texelFetch(scene, px, 0).rgb;
+    imageStore(outc, px, vec4(mix(c, fg.rgb, clamp(fg.a, 0.0, 1.0)), 1.0));
+#endif
+}
