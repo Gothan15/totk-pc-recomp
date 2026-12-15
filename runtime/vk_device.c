@@ -15,6 +15,7 @@
 #include "vk_fg.h"
 #include "vk_ffx.h"
 #include "vk_fsr3.h"
+#include "vk_fx_times.h"
 
 static VkCtx g_vk;
 static int g_ready;
@@ -158,6 +159,9 @@ static int create_instance(void) {
     if (validate || ab_want) ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     if (vk_hdr_wanted() && instance_ext_present(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))   // HDR10 surface formats
         ext[n_ext++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME;
+    // Exclusive fullscreen (TOTK_WINDOW_MODE=exclusive): the surface capabilities query of VK_EXT_full_screen_exclusive
+    if (instance_ext_present(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME))
+        ext[n_ext++] = VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME;
     vk_dlaa_instance_exts(ext, &n_ext, 12);
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "TotK Recomp",
                              .pEngineName = "TotK Recomp", .apiVersion = VK_API_VERSION_1_3};
@@ -375,6 +379,8 @@ static int create_device(void) {
 #endif
     }
     if (has_ext(ep, ne, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)) { g_vk.has_memory_budget = 1; ext[n_ext++] = VK_EXT_MEMORY_BUDGET_EXTENSION_NAME; }
+    // Exclusive fullscreen on Win32 (gfx_present.c); reported by the Windows drivers, absent elsewhere
+    if (has_ext(ep, ne, "VK_EXT_full_screen_exclusive")) { g_vk.has_fs_exclusive = 1; ext[n_ext++] = "VK_EXT_full_screen_exclusive"; }
     // GPU timestamps on the CPU clock (vk_sync.c): the perf line splits GPU idle time into waiting for a submission or not.
     if (has_ext(ep, ne, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) { g_vk.has_calibrated = 2; ext[n_ext++] = VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME; }
     else if (has_ext(ep, ne, VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) { g_vk.has_calibrated = 1; ext[n_ext++] = VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME; }
@@ -533,6 +539,8 @@ static long g_errors_total;     // outlives the device so the probe can print it
 static void destroy_all(void) {
     gfx_window_release_vk();
     if (g_vk.device) vkDeviceWaitIdle(g_vk.device);
+    if (g_ready) vk_contact_release();
+    if (g_vk.device) vk_fx_times_release();   // already released with the window, unless that never started
     if (g_vk.device) vk_fg_release();
     if (g_vk.device) fsr3_release();
     if (g_vk.device) vk_ffx_release();
@@ -561,9 +569,11 @@ int vk_init(void) {
     vk_memx_init();
     if (!g_ready) {
         memset(&g_vk, 0, sizeof g_vk);
-        if (create_instance() && pick_device() && create_device())
-            g_ready = 1, vk_mem_host_probe(), vk_upload_pools_init(), vk_headroom_start(), vk_dlaa_init(), vk_fg_init();
-        else destroy_all();
+        if (create_instance() && pick_device() && create_device()) {
+            g_ready = 1;
+            vk_mem_host_probe(), vk_upload_pools_init(), vk_headroom_start(), vk_dlaa_init(), vk_fg_init();
+            vk_contact_prepare();
+        } else destroy_all();
     }
     int ok = g_ready;
     plat_mutex_unlock(&g_lock);
