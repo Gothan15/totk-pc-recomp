@@ -45,7 +45,13 @@ one line per contested code site.
 
 The menu saves the order and the switches in `totk.ini`, under `[mods]`, by folder name: `mods_order`,
 `mods_disabled` and `mods_no_code`. A folder the list does not name yet, such as a new or renamed one, goes below the
-named ones.
+named ones. The other way round is cleaned up at the scan: a name in any of the three lists whose folder was
+deleted, and a repeated name, are dropped and logged (`mods: mods_order: dropped '...'`). The order of the mods
+that exist never changes, no folder is touched, the cleaned lists are written to `totk.ini` at the next settings
+save, and nothing is dropped when no mod folder is found at all, so an empty or unmounted mods folder cannot wipe
+the order. A list set in the environment (`TOTK_MODS_ORDER` and friends) is left exactly as set. Two mods that
+both exist always both stay, however similar their names: a base mod and its variant for another mod (for
+example a normal icons mod and its Second Quest variant, the variant higher) are both kept, in that order.
 
 ### Mods with code the port cannot run
 

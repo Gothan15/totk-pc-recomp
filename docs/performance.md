@@ -43,3 +43,44 @@ A pull request that bundles several small cuts shows the whole set against off f
 - A speedup with no switch, or one that can only be reached by disabling a feature for a vendor.
 - State the change can corrupt, memory that grows with play time, new waits or file access on the game or render threads ([pr-review-kit/02-performance.md](pr-review-kit/02-performance.md), "What the hot path must not do").
 - A change that is faster on the author's PC and slower or unverified on weak hardware without saying so.
+
+## Repeatable route bench
+
+One fixed route per kind of scene, run the same way every time, so two builds (or two settings) compare on
+the same work instead of on two different afternoons. Three routes cover the usual limits:
+
+1. **meadow** — open grassland: start at the same shrine or tower, run the same straight line across grass
+   and trees for about 60 s of world time, camera level, no fighting. This is the grass, far-shadow and AO
+   route.
+2. **town** — a populated town: start at the same entrance, walk the same loop through the middle for about
+   60 s. This is the actor, draw and replay route.
+3. **rain** — the meadow route while it is raining (wait or sleep until rain, then start from the same
+   point). This is the particle, wet-surface and fog route. The runtime has no host-side weather source, so
+   rain is a property of the run the player labels, not a number in the log: the `fx context:` line says
+   `weather=unknown` on purpose, and a rain log taken in clear weather is a mislabelled meadow log.
+
+The protocol, every run:
+
+- Same save, same start point, same settings, same build type; shaders already prepared and one warm-up run
+  of the route first, discarded. Nothing else heavy on the machine, laptop plugged in.
+- `debug_all = 0` for a number that claims to be how fast the game runs. For the breakdown, one extra run
+  per route with `debug_all = 1` (or `trace = perf` plus `fx_times = 1`) gives pacing, replay, GPU and the
+  per-effect `fx times:`/`fx context:` lines; its fps carries the diagnostics and must not be quoted as the
+  game's speed. `tools/perf_bench.py` warns when a log ran with `debug_all` on.
+- Two runs per route and side at least; a change is compared route by route, never one run against one run.
+- Keep the whole log of each run, named by route and side (`meadow-before.log`, `meadow-after.log`, ...).
+
+Reading them:
+
+```text
+python tools/perf_bench.py meadow=logs/meadow-1.log town=logs/town-1.log rain=logs/rain-1.log
+python tools/perf_bench.py --baseline meadow-before=logs/meadow-before.log meadow-after=logs/meadow-after.log
+```
+
+The table gives drawn fps and the worst period's 1% low (the `frametime:` reports), window fps, pacing share,
+replay and render-busy milliseconds, GPU milliseconds and the bound tally (the `perf:` windows), the slow
+frame count, and each `fx times:` effect's weighted mean. Under it, the last `fx context:` line of each run
+(colour profile and values, auto exposure, god rays, fog, AO, AA, far shadows, water, dark nights) is what
+proves two runs ran under the same settings; if the contexts differ, the fps difference is not the change
+being tested. A metric a log does not carry prints as `-`. `tools/perf_summary.py` remains the tool for one
+log over a frame window; this one is only the comparison across runs.

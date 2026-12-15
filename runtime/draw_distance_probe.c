@@ -110,6 +110,13 @@ int probe_draw_distance(void) {
     CHECK(NEAR(read_float(buf, 0xfc), 1000.0f), "display capped at 1000");
     CHECK(NEAR(read_float(buf, 0x104), 1100.0f), "existing wider load radius stays");
     CHECK(!draw_distance_patch_actor_table(buf, n, 0), "off changes nothing");
+    n = build_actor_table(buf, "MapStatic", 900.0f, 1100.0f);
+    CHECK(draw_distance_patch_actor_table(buf, n, 4) == 6, "double changes display and load radii");
+    CHECK(NEAR(read_float(buf, 0xfc), 1800.0f), "double display radius past the upstream cap");
+    CHECK(NEAR(read_float(buf, 0x104), 1820.0f), "double load radius keeps the margin");
+    n = build_actor_table(buf, "MapStatic", 1500.0f, 1600.0f);
+    CHECK(draw_distance_patch_actor_table(buf, n, 4) == 3, "double respects its own display cap");
+    CHECK(NEAR(read_float(buf, 0xfc), 2000.0f), "double display capped at 2000");
 
     n = build_actor_table(buf, "Dynamic", 100.0f, 150.0f);
     CHECK(!draw_distance_patch_actor_table(buf, n, 1), "dynamic actors are skipped");
@@ -126,6 +133,9 @@ int probe_draw_distance(void) {
     CHECK(draw_distance_patch_lod_pack(buf, n, 3) == 1, "extended grows the middle LOD band");
     CHECK(buf[0xbc] == 8, "extended LOD scale");
     CHECK(!draw_distance_patch_lod_pack(buf, n, 1) && buf[0xbc] == 8, "existing higher LOD scale stays");
+    n = build_lod_pack(buf, 5);
+    CHECK(draw_distance_patch_lod_pack(buf, n, 4) == 1, "double grows the middle LOD band");
+    CHECK(buf[0xbc] == 10, "double LOD scale");
     put32(buf, 0x2c, UINT32_MAX);
     CHECK(draw_distance_patch_lod_pack(buf, n, 3) < 0, "out-of-range SARC member is rejected");
 
