@@ -59,7 +59,7 @@ static void grass_clamp_probe(void) {
         int n = snprintf(line, sizeof line, "grass clamp probe: site main+%x:", site);
         for (int off = -16; off <= 64 && n > 0 && (size_t)n < sizeof line - 24; off += 4) {
             uint32_t w;
-            memcpy(&w, (const void *)(uintptr_t)(MOD_MAIN_BASE + site + (uint32_t)off), sizeof w);
+            memcpy(&w, (const void *)(uintptr_t)(MOD_MAIN_BASE + site + (int64_t)off), sizeof w); // off is signed: a uint32 cast would add ~4 GiB for -16
             n += snprintf(line + n, sizeof line - (size_t)n, " %+d:%08x%s", off, w,
                           off == 0 ? " load" : grass_clamp_word_kind(w));
         }
