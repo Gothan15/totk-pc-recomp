@@ -23,11 +23,6 @@
 // writes when the settings change ("XeGTAO denoise active") names the chain, the stages and the radius that
 // actually ran, so a report can tell a denoise that never ran from one that ran at the wrong scale.
 // TOTK_XEGTAO_ATROUS=0 turns the a-trous stages off for a comparison (the tile denoise stays).
-// TOTK_AO_ADAPTIVE=1 (the menu toggle under the quality row, off by default) lets the XeGTAO preset follow
-// the frame time (vk_ao_snapshot): the smoothed frame interval stepping it down from the chosen quality
-// while frames stay long and back up with headroom, never above the chosen quality or below low, with a
-// wide band between the two thresholds and a dwell between steps so it cannot oscillate. Off, the chosen
-// quality is used exactly as set and nothing is measured.
 //
 // The AO composite is natural rather than a plain multiply (contact_shadow.comp): one distance fade (full to
 // 45 m, a 20% floor at 160 m held to 240 m, out by the 360 m domain end) so the fog already in the scene
@@ -92,11 +87,10 @@
 #include "platform/platform.h"
 #include "vk_exec.h"
 #include "vk_fx_times.h"
-#include "vk_shadow_own.h"
 
-static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO", "SSDO"};
+static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO"};
 static const char *const ao_qualities[] = {"low", "medium", "high", "ultra"};
-#define AO_PIPE_VARIANTS 6
+#define AO_PIPE_VARIANTS 5
 
 static struct {
     int read, tried, ok, strength, debug, logged, logged_up, gbuf_logged;
@@ -108,7 +102,7 @@ static struct {
     PFN_vkCmdPushDescriptorSetKHR push;
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
-    VkPipeline pipe[AO_PIPE_VARIANTS];      // contact or HBAO+, four XeGTAO presets, SSDO; read once its ready bit is set
+    VkPipeline pipe[AO_PIPE_VARIANTS];      // contact or HBAO+, four XeGTAO presets; read once its ready bit is set
     unsigned pipeline_ready, pipeline_failed, ready_gen;   // atomic: the builder sets them
     unsigned settings_gen;                                  // ready_gen when settings was taken
     PlatMutex build_lock;              // requested, taken, running, worker
@@ -121,12 +115,6 @@ static struct {
     int atrous;                        // TOTK_XEGTAO_ATROUS: the a-trous denoise stages after the main pass
     int ao_logged;                     // the AO buffer could not be made: logged once, the XeGTAO dispatch is skipped
     int ao_hour_bucket;                // the main-light elevation (tenths) the last "AO natural" log line named
-    int adapt_quality;                 // TOTK_AO_ADAPTIVE: the stepped XeGTAO quality, -1 = follow the setting
-    unsigned adapt_version;            // cfg_version the adaptive state was reset at
-    unsigned adapt_cfg_seen;           // cfg_version leída para adapt_on, + 1 (0: nunca)
-    int adapt_on;                      // TOTK_AO_ADAPTIVE cacheado por cfg_version
-    float adapt_ema_ms;                // smoothed frame interval the steps read, 0 = no sample yet
-    uint64_t adapt_last_ns, adapt_dwell_ns;   // last snapshot, and the earliest next step (hysteresis)
     struct {                           // the XeGTAO occlusion buffers the a-trous stages ping-pong (contact_shadow.comp):
         uint32_t w, h, fresh;          // scene size covered (only grows), layout barrier still due
         VkImage img[2];
@@ -166,7 +154,6 @@ static int stock_ao_patched;
 static int ao_mode(void) {
     const char *mode = cfg_value("TOTK_AO_MODE");
     if (!strcmp(mode, "xegtao")) return AO_XEGTAO;
-    if (!strcmp(mode, "ssdo")) return AO_SSDO;
     if (!strcmp(mode, "hbao_plus")) return AO_HBAO_PLUS;
     return AO_SSAO;
 }
@@ -332,10 +319,9 @@ int vk_contact_enabled(void) {
 int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
-        wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_WATER_REFLECTIONS"), "off") ||
-                 strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
-                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla") ||
-                 strcmp(cfg_value("TOTK_SHADOW_FAR"), "off");
+        wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") ||
+                 strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
+                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla");
         read = vk_ctx() != NULL;
     }
     return wanted;
@@ -354,15 +340,9 @@ static void request_pipeline(unsigned variant);
 
 VkAoSettings vk_ao_snapshot(void) {
     unsigned version = cfg_version();
-    // Adaptive quality reads the frame interval, so its snapshot is taken every frame; every other
-    // configuration keeps the cached one until a setting or a pipeline changes.
-    // TOTK_AO_ADAPTIVE cacheado por cfg_version: cfg_bool releía y reparseaba la clave en cada snapshot.
-    if (C.adapt_cfg_seen != version + 1) C.adapt_cfg_seen = version + 1, C.adapt_on = cfg_bool("TOTK_AO_ADAPTIVE");
-    int adaptive = C.adapt_on;
-    if (!adaptive) C.adapt_quality = -1, C.adapt_ema_ms = 0.0f, C.adapt_last_ns = 0;
+    // The cached snapshot stands until a setting or a pipeline changes.
     if (C.settings_valid && C.settings_version == version &&
-        C.settings_gen == __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE) &&
-        !(adaptive && C.settings.mode == AO_XEGTAO))
+        C.settings_gen == __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE))
         return C.settings;
     vk_contact_enabled();
     VkAoSettings ao = {.mode = ao_mode(), .quality = 2, .strength = ao_strength(), .radius = ao_radius()};
@@ -375,46 +355,7 @@ VkAoSettings vk_ao_snapshot(void) {
             }
         }
     }
-    if (adaptive && ao.mode == AO_XEGTAO) {
-        // The chosen quality is the ceiling. A settings change (the toggle, the quality row, the mode)
-        // restarts from it; then the smoothed interval between snapshots -- one a drawn frame -- steps
-        // the preset down past 19 ms and back up only under 12.5 ms, at most one step per dwell, so a
-        // scene sitting on a threshold holds its quality instead of flickering between two.
-        uint64_t now = kern_now_ns();
-        if (C.adapt_version != version || C.adapt_quality < 0 || !C.adapt_last_ns) {
-            C.adapt_version = version, C.adapt_quality = (int)ao.quality;
-            C.adapt_ema_ms = 0.0f, C.adapt_last_ns = now, C.adapt_dwell_ns = now + 1000000000ull;
-        } else if (C.adapt_last_ns && now > C.adapt_last_ns) {
-            float dt_ms = (float)(now - C.adapt_last_ns) / 1e6f;
-            C.adapt_last_ns = now;
-            if (dt_ms > 250.0f)
-                C.adapt_ema_ms = 0.0f;   // a load or a menu: not a frame time, and no step on the way back
-            else
-                C.adapt_ema_ms = C.adapt_ema_ms > 0.0f ? C.adapt_ema_ms * 0.95f + dt_ms * 0.05f : dt_ms;
-            if (C.adapt_ema_ms > 0.0f && now >= C.adapt_dwell_ns) {
-                int step = C.adapt_ema_ms > 19.0f && C.adapt_quality > 0 ? -1
-                           : C.adapt_ema_ms < 12.5f && C.adapt_quality < (int)ao.quality ? 1
-                                                                                          : 0;
-                if (step) {
-                    C.adapt_quality += step;
-                    C.adapt_dwell_ns = now + 1500000000ull;
-                    rt_log("vk: AO adaptive: XeGTAO quality %s (smoothed frame %.1f ms)",
-                           ao_qualities[C.adapt_quality], C.adapt_ema_ms);
-                }
-            }
-        }
-        if (C.adapt_quality > (int)ao.quality) C.adapt_quality = (int)ao.quality;
-        uint32_t ceiling = ao.quality;
-        ao.quality = (uint32_t)C.adapt_quality;
-        // Every preset at or under the ceiling builds ahead of need, so a step never waits on a
-        // pipeline (the fallback below would drop the frame to game SSAO while it built).
-        for (uint32_t q = 0; q <= ceiling; q++) request_pipeline(1 + q);
-        if (!(__atomic_load_n(&C.pipeline_ready, __ATOMIC_ACQUIRE) & (1u << (1 + ao.quality))) &&
-            C.settings_valid && C.settings.mode == AO_XEGTAO &&
-            (__atomic_load_n(&C.pipeline_ready, __ATOMIC_ACQUIRE) & (1u << (1 + C.settings.quality))))
-            ao.quality = C.settings.quality;   // hold the running preset until the stepped one is ready
-    }
-    unsigned variant = ao.mode == AO_XEGTAO ? 1 + ao.quality : ao.mode == AO_SSDO ? 5 : 0, bit = 1u << variant;
+    unsigned variant = ao.mode == AO_XEGTAO ? 1 + ao.quality : 0, bit = 1u << variant;
     unsigned gen = __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE);
     if (C.strength) request_pipeline(0);   // contact shadows
     if (ao.mode != AO_SSAO) {
@@ -511,10 +452,8 @@ static void build_pipeline(VkCtx *c, unsigned variant) {
     unsigned bit = 1u << variant;
     uint64_t start = plat_now_ns();
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = xegtao ? sizeof contact_shadow_xegtao_spv
-                    : variant == 5 ? sizeof contact_shadow_ssdo_spv : sizeof contact_shadow_spv,
-        .pCode = xegtao ? contact_shadow_xegtao_spv
-                 : variant == 5 ? contact_shadow_ssdo_spv : contact_shadow_spv};
+        .codeSize = xegtao ? sizeof contact_shadow_xegtao_spv : sizeof contact_shadow_spv,
+        .pCode = xegtao ? contact_shadow_xegtao_spv : contact_shadow_spv};
     VkSpecializationMapEntry quality = {.constantID = 0, .offset = 0, .size = sizeof preset};
     VkSpecializationInfo spec = {.mapEntryCount = 1, .pMapEntries = &quality,
                                  .dataSize = sizeof preset, .pData = &preset};
@@ -543,7 +482,7 @@ static void build_pipeline(VkCtx *c, unsigned variant) {
                    C.debug == 3 ? " (debug view: overhead cover)" : C.debug == 2 ? " (debug view: sun visibility)" : C.debug ? " (debug view)" : "", ms);
         if (C.replacement_supported && C.storage)
             rt_log("vk: %s %s pipeline ready in %.1f ms%s%s",
-                   ao_names[xegtao ? AO_XEGTAO : variant == 5 ? AO_SSDO : AO_HBAO_PLUS], format, ms,
+                   ao_names[xegtao ? AO_XEGTAO : AO_HBAO_PLUS], format, ms,
                    xegtao ? ", quality " : "", xegtao ? ao_qualities[preset] : "");
     }
     __atomic_add_fetch(&C.ready_gen, 1, __ATOMIC_RELEASE);
@@ -807,7 +746,7 @@ static int ao_buf_for(VkExec *ex, uint32_t w, uint32_t h) {
 // no format, on alternate frames of a ping-pong pair. The shape alone (eight targets at half the scene's size, a
 // texture in slot 0) names the pass then too, and the record is kept so the chunk that records the march can resolve
 // the image (vk_exec.c run_job, vk_contact_exec); dropping it there lost the visibility every other frame, and with it
-// the contact shadows, the god rays and the own far shadows that read the same target.
+// the contact shadows and the god rays that read the same target.
 static int is_lighting(const VkExec *ex) {
     const VkExecTarget *t = &ex->color[0];
     return C.scene.image && ex->pass_ncolor == 8 && t->tex && !t->level &&
@@ -837,8 +776,8 @@ static uint64_t frame_now(void) {
 
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int ssr = vk_ssr_wanted();
-    if (!ssr && !vk_godrays_wanted() && !vk_fog_wanted() && !vk_shadow_own_wanted() &&
-        !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() && !C.strength &&
+    if (!ssr && !vk_godrays_wanted() && !vk_fog_wanted() &&
+        !vk_reshade_depth_on() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
         return 0;
@@ -881,7 +820,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = frame_now();
             return 0;
         }
-        if ((C.strength || vk_godrays_wanted() || vk_fog_wanted() || vk_shadow_own_wanted() ||
+        if ((C.strength || vk_godrays_wanted() || vk_fog_wanted() ||
              (ex->ao.mode != AO_SSAO && ex->ao.strength > 0.0f)) && is_lighting(ex)) {   // the AO ambient share and the fog read the visibility too
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
@@ -928,8 +867,8 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() &&
-        !ssr && !vk_godrays_wanted() && !vk_fog_wanted() && !vk_shadow_own_wanted())
+    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() &&
+        !ssr && !vk_godrays_wanted() && !vk_fog_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -945,8 +884,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
                             0, 0, ao_strength * fx_fade, ex->ao.radius}, .fx_fade = fx_fade};
-    // The scene camera's view rows 0-2, for the own far shadow map: its casters are patched with a
-    // world-space matrix, composed from this view and the map's view-space one (vk_shadow_own.c).
+    // The scene camera's view rows 0-2: the fog march and the AO ambient share read them.
     memcpy(j->cam_view, u, sizeof j->cam_view);
     return 1;
 }
@@ -955,9 +893,8 @@ static void march(VkExec *ex, const VkExecJob *j) {
     if (vk_reshade_depth_on()) vk_reshade_record(ex, &j->depth, j->pc[2]);
     if (!C.tried) init(vk_ctx());
     if (!C.ok) return;
-    unsigned variant = j->pc[14] > 0.0f && ex->ao.mode == AO_XEGTAO ? 1 + ex->ao.quality
-                       : j->pc[14] > 0.0f && ex->ao.mode == AO_SSDO ? 5 : 0;
-    int xegtao = variant >= 1 && variant <= 4, ssdo = variant == 5;
+    unsigned variant = j->pc[14] > 0.0f && ex->ao.mode == AO_XEGTAO ? 1 + ex->ao.quality : 0;
+    int xegtao = variant >= 1 && variant <= 4;
     VkPipeline pipeline = contact_pipeline(variant);
     if (!pipeline) return;
     VkImageView in = vk_exec_target_view(j->depth.img, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1032,11 +969,6 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // horizon taps already average the plateaus away in the pixel, so it keeps the in-place main pass with the
     // tile denoise alone and pays neither a stage nor the composite. The debug views keep it in place too.
     int buffer = xegtao && !C.debug && C.atrous && ex->ao.quality < 3;
-    // SSDO (contact_shadow.comp ssdo_scatter): scatter into the AO buffer reading the scene colour for its
-    // coloured bounce, the original's depth-bilateral blur horizontal and vertical, composite, and only
-    // then the contact march in place with the AO strength zeroed, so each darkening lands once. The
-    // debug views keep the main pass alone, as XeGTAO's do.
-    int ssdo_buffer = ssdo && !C.debug;
     int max_stride = j->pc[15] >= 2.0f ? 16 : j->pc[15] >= 1.0f ? 8 : j->pc[15] >= 0.5f ? 4 : 2;
     int stages = 0;
     if (buffer)
@@ -1122,7 +1054,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
     // pc.env: the AO environment. x: strength by the hour, from the main light's world elevation -- the view
     // direction (pcv[4..6]) turned back to world by the camera view's transpose (column 1 is world up in view
-    // space), only when the view rows look like a basis, as vk_shadow_own_exec checks them. Low light (dawn,
+    // space), only when the view rows look like a basis. Low light (dawn,
     // dusk, night) takes 0.65 so the AO does not crush an already dark ambient; high light takes 1. The game
     // clock itself is not read anywhere in the host, and at night the main light is the moon, so a high moon
     // reads as a high sun: the factor follows the light, not the clock. y: the sun ramp, so the ambient
@@ -1172,11 +1104,9 @@ static void march(VkExec *ex, const VkExecJob *j) {
                           si = {C.sampler, sun ? sun : in, VK_IMAGE_LAYOUT_GENERAL},   // not read without a sun view
                           ui = {C.sampler, up ? up : in, VK_IMAGE_LAYOUT_GENERAL},     // not read without an up view
                           mi = {VK_NULL_HANDLE, xegtao ? C.mip.level[0] : out, VK_IMAGE_LAYOUT_GENERAL},
-                          // SSDO samples the scene colour at binding 5 for its bounce; XeGTAO its depth chain
-                          ci = {C.sampler_mip, xegtao ? C.mip.view : ssdo ? out : in, VK_IMAGE_LAYOUT_GENERAL},
+                          ci = {C.sampler_mip, xegtao ? C.mip.view : in, VK_IMAGE_LAYOUT_GENERAL},
                           ai_out = {VK_NULL_HANDLE, variant != 0 ? C.ao_buf.view[0] : out, VK_IMAGE_LAYOUT_GENERAL},
-                          ai_in = {ssdo ? C.sampler_mip : C.sampler, variant != 0 ? C.ao_buf.view[1] : in,
-                                   VK_IMAGE_LAYOUT_GENERAL};   // SSDO's blur taps land between texels
+                          ai_in = {C.sampler, variant != 0 ? C.ao_buf.view[1] : in, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w[8] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
@@ -1220,28 +1150,6 @@ static void march(VkExec *ex, const VkExecJob *j) {
         }
         ii.imageView = in;
         mi.imageView = C.mip.level[0];
-    }
-    if (ssdo_buffer) {
-        // Scatter, blur horizontal, blur vertical, composite (contact_shadow.comp modes 8, 9, 10, 7),
-        // ping-ponging the AO buffers with a barrier between stages, as the a-trous chain does. The
-        // scatter reads the scene colour sampled at binding 5 and writes only the buffer, so the bounce
-        // sees the picture before any of this pass's darkening, as the preset's first effect did.
-        static const struct { float mode; int in, out; } stages[] = {{8, 1, 0}, {9, 0, 1}, {10, 1, 0}, {7, 0, 1}};
-        for (unsigned s = 0; s < sizeof stages / sizeof *stages; s++) {
-            float den[28];
-            memcpy(den, pcv, sizeof den);
-            den[12] = 0.0f;
-            den[20] = stages[s].mode;   // pc.mip.x
-            ai_out.imageView = C.ao_buf.view[stages[s].out];
-            ai_in.imageView = C.ao_buf.view[stages[s].in];
-            if (s) mem_barrier_compute(cb);
-            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
-            vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den, den);
-            vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
-            ex->recorded += 4;
-        }
-        mem_barrier_compute(cb);
-        pcv[14] = 0.0f;   // the composite already landed the occlusion; the march below is contact only
     }
     rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pcv, pcv);
@@ -1302,15 +1210,11 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
         }
     }
     j = &job;
-    // The depth-aware sharpening's depth copy (vk_color.c), at the same point reshade_depth reads the depth:
-    // the linear depth is final for the frame here, and the present colour pass sharpens with it.
-    if (vk_sharpen_depth_wanted()) vk_color_depth_record(ex, j);
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
     if (j->fx_fade >= 0.5f)
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
-    vk_shadow_own_exec(ex, j);   // the own far shadows, under the reflections and the shafts
     if (j->fx_fade >= 0.5f)
         vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed

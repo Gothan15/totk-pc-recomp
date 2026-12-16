@@ -80,7 +80,7 @@ typedef struct {
 // vk_dlaa_hud_plan, vk_dlaa_exec), or SMAA's passes over the scene in the game's FXAA's place (vk_smaa.c:
 // vk_smaa_plan, vk_smaa_exec). The chunk that holds the op records it.
 enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SMAA };
-enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO, AO_SSDO };
+enum { AO_SSAO, AO_HBAO_PLUS, AO_XEGTAO };
 typedef struct {
     int mode;
     uint32_t quality;
@@ -106,7 +106,7 @@ typedef struct VkExecJob {
     float fx_fade;                       // contact: 0 in the title and the game's menus, ramping to 1 in play
                                          // (vk_contact.c menu gate); effects scale their strength by it
     float cam_view[12];                  // contact: the scene camera block's view rows 0-2 (3x4, world to view),
-                                         // for the own far shadow map's world-space patch matrix; zero: none read
+                                         // for the fog march and the AO ambient share; zero: none read
 } VkExecJob;
 
 // An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them). old, set by
@@ -390,9 +390,6 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j);
 // vk_contact_exec, at the composite).
 int vk_reshade_depth_on(void);
 void vk_reshade_record(VkExec *ex, const VkExecTarget *depth, float zfar);
-// vk_color.c: the frame's linear depth copied for the depth-aware sharpening on the present colour pass
-// (from vk_contact_exec, at the composite, when vk_sharpen_depth_wanted).
-void vk_color_depth_record(VkExec *ex, const VkExecJob *j);
 // vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
 // projection in pc[0..2]). Nothing when both settings are off.
 void vk_ssr_exec(VkExec *ex, const VkExecJob *j);
@@ -403,11 +400,6 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
 // depth, the sun target, the enclosure cube, the projection, light direction and cam_view rows).
 // Nothing when the setting is vanilla.
 void vk_fog_exec(VkExec *ex, const VkExecJob *j);
-void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances, uint64_t ibuf, int32_t base,
-                           int32_t base_inst);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
-// El censo según su resolución única: -1 sin resolver, 0 apagado, 1 encendido. El caller de cada draw lo
-// mira en línea y con 0 ni llama a vk_shadow_census_draw.
-extern volatile int vk_shadow_census_on;
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

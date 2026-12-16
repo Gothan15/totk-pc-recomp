@@ -170,11 +170,6 @@ int vk_has_reflex(void);
 // scales that one instead, crop {0, 0, w, h}); VK_NULL_HANDLE = nothing recorded. src is in GENERAL, fmt its format.
 // generated: this present is frame generation's generated picture (TOTK_FX_TIMES times the two apart).
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4], int generated);
-// vk_color_frame reads the depth-aware sharpening's setting at each present (TOTK_SHARPEN_DEPTH, as
-// vk_ssr_frame reads its own); vk_sharpen_depth_wanted: its intensity is above 0, so vk_contact.c's planner
-// follows the frame for the depth capture (vk_exec.h vk_color_depth_record).
-void vk_color_frame(void);
-int vk_sharpen_depth_wanted(void);
 void vk_color_release(void);   // before the device goes away
 // HDR output (vk_hdr.c). vk_hdr_wanted: TOTK_HDR, read once. vk_hdr_surface_format: the HDR10 surface format when wanted
 // and offered (1). vk_hdr_set_active: gfx_present.c says whether the swapchain is HDR10 (vk_hdr_active). vk_hdr_encode:
@@ -200,8 +195,8 @@ void vk_contact_prepare(void);   // at device creation: the passes' layouts; the
 int vk_ao_needs_restart(void);   // always 0: the AO mode applies live (the scene images carry storage usage)
 void vk_contact_release(void);   // before the device goes away
 void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
-// vk_ssr.c: screen-space reflections on water and smooth surfaces (TOTK_WATER_REFLECTIONS, TOTK_SURFACE_REFLECTIONS).
-// vk_ssr_frame reads the settings at each present; vk_ssr_wanted: one is on and the pass can run on this device.
+// vk_ssr.c: screen-space reflections on smooth surfaces (TOTK_SURFACE_REFLECTIONS).
+// vk_ssr_frame reads the setting at each present; vk_ssr_wanted: it is on and the pass can run on this device.
 void vk_ssr_frame(void);
 int vk_ssr_wanted(void);
 void vk_ssr_release(void);       // before the device goes away
@@ -210,19 +205,11 @@ void vk_ssr_release(void);       // before the device goes away
 void vk_godrays_frame(void);
 int vk_godrays_wanted(void);
 void vk_godrays_release(void);   // before the device goes away
-// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG) and the light cloud band in the same
-// march (TOTK_VOL_CLOUDS), recorded from vk_contact_exec before
+// vk_fog.c: volumetric fog replacing the native fog (TOTK_VOL_FOG), recorded from vk_contact_exec before
 // the shafts. vk_fog_frame reads the setting at each present; vk_fog_wanted: it is on and the passes can run.
 void vk_fog_frame(void);
 int vk_fog_wanted(void);
 void vk_fog_release(void);       // before the device goes away
-// vk_shadow_own.c: the own far shadow map (shadow_far), recorded from vk_contact_exec. The frame call
-// reads the setting at each present; wanted: it is own or own_plus (vk_shadow_own.h).
-void vk_shadow_own_frame(void);
-int vk_shadow_own_wanted(void);
-void vk_shadow_own_release(void);   // before the device goes away
-// vk_shadow_far.c: the shadow caster census (TOTK_SHADOW_CENSUS), log only; the frame call logs whether it is on.
-void vk_shadow_census_frame(void);
 void vk_present_flip(void);
 int vk_present_is_immediate(void);   // the swapchain's actual mode after any fallback
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
