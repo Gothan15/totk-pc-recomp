@@ -4,8 +4,8 @@
 // Rec. 709 luma, then a power curve: the order and ranges of STS78721's colour profiles (issue #136).
 //
 // Fork addition (grade modes 1, 2 and 3, COLOR_PRESET = naturalfrio, natural and awakened): mode 3 is the
-// BotW Awakened 0.9 ReShade preset's colour chain at its own values, in the preset's order after its SSDO
-// (the AO mode of the same name in contact_shadow.comp): Deband, Technicolor2, Clarity, Tonemap,
+// BotW Awakened 0.9 ReShade preset's colour chain at its own values, in the preset's order: Deband,
+// Technicolor2, Clarity, Tonemap,
 // LiftGammaGain, AmbientLight, Vignette. It needs a third stage for AmbientLight (below). Mode 1 is the
 // BotW Awakened-lite
 // 0.9 preset with the Natural Frio
