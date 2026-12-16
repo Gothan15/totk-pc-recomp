@@ -120,7 +120,6 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
-    "DARK_NIGHTS",
     "DEBUG_ALL",
     "DEFER_COMPLETION_FREE",
     "DEMOTE",
@@ -605,7 +604,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"VOL_CLOUDS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
     {"PCSS", "display"},
-    {"DARK_NIGHTS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
     {"MODS_DISABLED", "mods"},
@@ -878,7 +876,6 @@ static const CfgMeta metas[] = {
     {"AO_ADAPTIVE", "0", "0|1", LIVE},   // vk_contact.c: XeGTAO quality follows the frame time (off by default)
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
-    {"DARK_NIGHTS", "off", "off|light|strong", RESTART},   // dark_nights.c
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|72|80|90|120|144|display", LIVE},

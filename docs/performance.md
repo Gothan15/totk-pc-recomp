@@ -80,7 +80,7 @@ python tools/perf_bench.py --baseline meadow-before=logs/meadow-before.log meado
 The table gives drawn fps and the worst period's 1% low (the `frametime:` reports), window fps, pacing share,
 replay and render-busy milliseconds, GPU milliseconds and the bound tally (the `perf:` windows), the slow
 frame count, and each `fx times:` effect's weighted mean. Under it, the last `fx context:` line of each run
-(colour profile and values, auto exposure, god rays, fog, AO, AA, far shadows, water, dark nights) is what
+(colour profile and values, auto exposure, god rays, fog, AO, AA, far shadows, water) is what
 proves two runs ran under the same settings; if the contexts differ, the fps difference is not the change
 being tested. A metric a log does not carry prints as `-`. `tools/perf_summary.py` remains the tool for one
 log over a frame window; this one is only the comparison across runs.
