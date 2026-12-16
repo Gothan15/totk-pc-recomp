@@ -445,8 +445,8 @@
 # (the BotW Awakened preset's PPFX directional occlusion with coloured bounce).
 # XeGTAO quality: low, medium, high or ultra.
 # Strength (0..300%) and radius (25..300%) scale the selected effect. Strength 0 disables it.
-# Requires a recognized game AO shader. Changes in the F1 menu apply live, except switching from ssao to a Vulkan
-# mode, which takes effect after a restart.
+# Requires a recognized game AO shader. Changes in the F1 menu apply live while scene_storage_always is on (the
+# default, below); with it off, switching from ssao to a Vulkan mode takes effect after a restart.
 # ao_mode = ssao
 # ao_quality = high
 # Adaptive XeGTAO quality (0 = off, the default): while frame times stay long the preset steps down from
@@ -454,6 +454,12 @@
 # ao_adaptive = 0
 # ao_strength = 100
 # ao_radius = 100
+# 1 (the default): the scene colour images are made with Vulkan storage usage from the start wherever a Vulkan AO
+# mode is supported, so switching from ssao to hbao_plus/xegtao in play applies at once (Advanced: Scene storage
+# always on). 0: they only get storage when contact shadows, a Vulkan AO mode or a scene effect is already on at
+# start, because storage usage can turn colour compression off for those targets on some GPUs; switching to a
+# Vulkan AO mode then waits for a restart. Read at start.
+# scene_storage_always = 1
 # A steady depth buffer for ReShade (Windows, a ReShade with full add-on support): 1 makes the game hand ReShade its
 # own depth, made from the scene every frame, so depth effects such as MXAO or DisplayDepth stop flickering when ReShade
 # picks another of the game's depth buffers (menus, the ability wheel). Turn off ReShade's "Generic Depth" add-on in its
