@@ -111,11 +111,16 @@ static struct {
 // and say in the log whether the census is on and which way it was set: an environment variable that never
 // reaches the process (a launcher that does not pass it on) otherwise fails silently, with no census lines
 // and nothing saying why. The menu toggle writes the totk.ini key, so it reads as the file here.
+// Flag para el caller de cada draw (vk_exec_draw.c): -1 sin resolver todavía (el caller llama y esto resuelve),
+// 0 apagado (el caller ni llama al hook), 1 encendido. Se resuelve una vez, al primer present o draw.
+volatile int vk_shadow_census_on = -1;
+
 static void census_resolve(void) {
     if (CS.on >= 0) return;
     plat_mutex_lock(&CS.lock);
     if (CS.on < 0) {
         CS.on = cfg_bool("TOTK_SHADOW_CENSUS") ? 1 : 0;
+        __atomic_store_n(&vk_shadow_census_on, CS.on, __ATOMIC_RELAXED);
         const char *via = cfg_from_env("TOTK_SHADOW_CENSUS") ? "TOTK_SHADOW_CENSUS in the environment"
                           : cfg_is_set("TOTK_SHADOW_CENSUS") ? "shadow_census in totk.ini"
                                                              : "shadow_census unset, the default";

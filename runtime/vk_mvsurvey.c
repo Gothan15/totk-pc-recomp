@@ -131,13 +131,18 @@ static int by_bank_addr(const void *a, const void *b) {
     return x->addr < y->addr ? -1 : x->addr > y->addr;
 }
 
+// Flag para el caller de cada draw: 0 sin resolver (el caller llama y esto resuelve), -1 apagado (ni llama), 1 encendido.
+volatile int vk_mvsurvey_on;
+
 static void survey_init(void) {
     S.on = rt_knob("MV_SURVEY", "0") ? 1 : -1;
+    __atomic_store_n(&vk_mvsurvey_on, S.on, __ATOMIC_RELAXED);
     if (S.on < 0) return;
     for (int i = 0; i < 3; i++) S.t[i] = calloc(TABLE, sizeof(Block));
     S.x = malloc(TABLE * sizeof *S.x), S.y = malloc(TABLE * sizeof *S.y);
     if (!S.t[0] || !S.t[1] || !S.t[2] || !S.x || !S.y) {
         S.on = -1;
+        __atomic_store_n(&vk_mvsurvey_on, -1, __ATOMIC_RELAXED);
         return;
     }
     rt_log("mv_survey: on (scene draws' uniform blocks, a summary every %d frames)", SURVEY_FRAMES);

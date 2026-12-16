@@ -42,6 +42,7 @@ static struct {
     int ok;                      // -1 not built, 0 failed, 1 ready
     int level;                   // the setting as of the last present (vk_fog_frame): 0 vanilla, 1 light, 2 strong
     int clouds;                  // TOTK_VOL_CLOUDS=light as of the last present: the cloud band in the same march
+    unsigned cfg_seen;           // cfg_version leída, + 1 (0: nunca): sin cambio de ajustes no se relee la config
     PFN_vkCmdPushDescriptorSetKHR push;
     VkSampler nearest, linear;
     struct { VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkPipeline pipe; } fog, blend, blend_scene;
@@ -55,6 +56,10 @@ static struct {
 } S = {.ok = -1};
 
 void vk_fog_frame(void) {
+    // Cacheado por cfg_version (como SMAA y color): cada present releía dos claves aunque nada hubiera cambiado.
+    unsigned ver = cfg_version();
+    if (S.cfg_seen == ver + 1) return;
+    S.cfg_seen = ver + 1;
     const char *v = cfg_value("TOTK_VOL_FOG");
     S.level = !strcmp(v, "light") ? 1 : !strcmp(v, "strong") ? 2 : 0;
     S.clouds = !strcmp(cfg_value("TOTK_VOL_CLOUDS"), "light");

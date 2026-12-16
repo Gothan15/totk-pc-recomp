@@ -6062,7 +6062,12 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     if (!vs || (has_fs && !fs)) return 0;
     if (draw_skipped(vs, fs)) return perf_count(PERF_CNT_SHADER_SKIP), 0;   // TOTK_SKIP_VS, TOTK_SKIP_FS
-    if (vk_dlaa_skip_draw(ex, fs)) return 0;   // the game's FXAA off, or its scaling replaced by DLSS (vk_dlaa.c)
+    // Early-out en línea: con el modo de la submission ya resuelto a FXAA del juego y sin imagen del
+    // upscaler que reemplazar, vk_dlaa_skip_draw devolvería 0; ni se le llama por draw.
+    if ((ex->dlaa_skip_fence != ex->fence || ex->dlaa_skip_mode != 1 ||
+         __atomic_load_n(&vk_dlaa_skip_active, __ATOMIC_RELAXED)) &&
+        vk_dlaa_skip_draw(ex, fs))
+        return 0;   // the game's FXAA off, or its scaling replaced by DLSS (vk_dlaa.c)
     if (ex->pass_merged && merge_guard(ex, vs, fs)) {   // barrier_merge: the full barrier the merged Barrier skipped
         vk_exec_pass_end(ex);
         vk_exec_pass_begin(ex);
@@ -6275,9 +6280,10 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         if (ex->mark && ex->fr.draws == ex->mark_draws0) ex->mark->first[0] = vs, ex->mark->first[1] = fs;
     }
     D->B.st_pm = D->PM.valid;   // st is this draw's state, which PM holds while valid
-    vk_dlaa_draw(ex);
-    vk_mvsurvey_draw(ex);   // its own lock, and only while the survey is on
-    vk_mvprev_draw(ex);     // lock-free: entries are claimed by compare-and-swap (vk_mvprev.c)
+    // Early-out en línea por flag: apagados, ni se llama a los hooks por draw (~5900 draws por frame).
+    if (__atomic_load_n(&vk_dlaa_draw_on, __ATOMIC_RELAXED)) vk_dlaa_draw(ex);
+    if (__atomic_load_n(&vk_mvsurvey_on, __ATOMIC_RELAXED) >= 0) vk_mvsurvey_draw(ex);   // its own lock, and only while the survey is on
+    if (__atomic_load_n(&vk_mvprev_draw_on, __ATOMIC_RELAXED)) vk_mvprev_draw(ex);     // lock-free: entries are claimed by compare-and-swap (vk_mvprev.c)
     record_fixed(ex);
     repeat_stats(ex, info);
     // TOTK_BIND_FAST (BF): this draw's side, where TOTK_BIND_DIRTY's sparse visits run
@@ -7367,10 +7373,12 @@ static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
     D->c0_binst = (uint32_t)d->base_instance;
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
-    vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->first,
-                          d->base_instance);
-    shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1,
-                       (uint32_t)d->first, 0, (uint32_t)d->base_instance, VK_NULL_HANDLE, 0, VK_INDEX_TYPE_UINT32);
+    if (__atomic_load_n(&vk_shadow_census_on, __ATOMIC_RELAXED))
+        vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->first,
+                              d->base_instance);
+    if (__atomic_load_n(&vk_shadow_own_on, __ATOMIC_RELAXED))
+        shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1,
+                           (uint32_t)d->first, 0, (uint32_t)d->base_instance, VK_NULL_HANDLE, 0, VK_INDEX_TYPE_UINT32);
     ex->fr.draws++;
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1, first = (uint32_t)d->first, n = (uint32_t)d->count;
     if (d->prim == NVN_DRAW_PRIMITIVE_QUADS && n >= 4) {   // quads become two triangles each
@@ -7424,8 +7432,9 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     if (d->itype < 0 || d->itype > 2) return warn_once(W_INDEX, "index type %d is unknown: draw skipped", d->itype);
     int restart = restart_for(ex, d->prim, d->itype);
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, restart)) return;
-    vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, d->ibuf,
-                          d->base_vertex, d->base_instance);
+    if (__atomic_load_n(&vk_shadow_census_on, __ATOMIC_RELAXED))
+        vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, d->ibuf,
+                              d->base_vertex, d->base_instance);
     ex->fr.draws++;
     uint64_t bytes = (uint64_t)d->count * isize[d->itype];
     VkMemSpan sp;
@@ -7456,9 +7465,10 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
                      (uint32_t)d->base_instance);
     ex->recorded++;
     if (d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE) {
-        shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0,
-                           d->base_vertex, (uint32_t)d->base_instance, sp.buffer, sp.offset,
-                           d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+        if (__atomic_load_n(&vk_shadow_own_on, __ATOMIC_RELAXED))
+            shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0,
+                               d->base_vertex, (uint32_t)d->base_instance, sp.buffer, sp.offset,
+                               d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
         mvobj_draw(ex, d, sp.buffer, sp.offset);
     }
 }
@@ -7477,7 +7487,8 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     if (!vk_mem_resolve(d->ibuf, 1, &ib) || ib.offset % (d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? 2 : 4))
         return warn_once(W_INDEX, "index buffer %#llx is not backed or not aligned: indirect draws skipped", (unsigned long long)d->ibuf);
     if (!prepare_draw(ex, d->prim, 0x7fffffff, restart_for(ex, d->prim, d->itype))) return;
-    vk_shadow_census_draw(ex, 0, 1, d->ibuf, 0, 0);   // indirect: the count is the GPU's, the census counts the draw
+    if (__atomic_load_n(&vk_shadow_census_on, __ATOMIC_RELAXED))
+        vk_shadow_census_draw(ex, 0, 1, d->ibuf, 0, 0);   // indirect: the count is the GPU's, the census counts the draw
     ex->fr.draws++;
     VK_MEM_USE(ip, sizeof(VkDrawIndexedIndirectCommand));
     VK_MEM_USE(ib, ib.avail);   // the index count is the GPU's: the rest of the pool

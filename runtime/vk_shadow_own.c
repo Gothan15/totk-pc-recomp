@@ -70,6 +70,7 @@ static PlatMutex own_lock = PLAT_MUTEX_INIT;
 static struct {
     int ok;                 // -1 not built, 0 failed, 1 ready (the composite pipeline and maps)
     int level;              // shadow_far at the last present: 0 off, 1 own, 2 own_plus
+    unsigned cfg_seen;      // cfg_version leída, + 1 (0: nunca): sin cambio no se reparsea ni se toma el mutex
     int debug;              // shadow_far_debug 0..3
     float strength, bias;   // shadow_far_strength percent, shadow_far_bias percent, as factors
     OwnPatch patch;
@@ -138,7 +139,16 @@ static void own_parse_patch(const char *raw, OwnPatch *p) {
     p->set = 1, p->stage = stage == 'f' ? 1 : 0, p->slot = slot, p->offset = offset;
 }
 
+// Flag para el caller de cada draw (vk_exec_draw.c): con shadow_far apagado ni se llama a la captura.
+// Lo escribe vk_shadow_own_frame en cada present donde la config cambió; antes del primero vale 0, como S.level.
+volatile int vk_shadow_own_on;
+
 void vk_shadow_own_frame(void) {
+    // Cacheado por cfg_version: cada present leía cinco claves, reparseaba shadow_far_patch (sscanf/strtok)
+    // y tomaba own_lock aunque nada hubiera cambiado.
+    unsigned ver = cfg_version();
+    if (S.cfg_seen == ver + 1) return;
+    S.cfg_seen = ver + 1;
     const char *v = cfg_value("TOTK_SHADOW_FAR");
     int level = !strcmp(v, "own") ? 1 : !strcmp(v, "own_plus") ? 2 : 0;
     OwnPatch patch;
@@ -146,6 +156,7 @@ void vk_shadow_own_frame(void) {
     plat_mutex_lock(&own_lock);
     int changed = level != S.level || strcmp(patch.raw, S.patch.raw);
     __atomic_store_n(&S.level, level, __ATOMIC_RELAXED);
+    __atomic_store_n(&vk_shadow_own_on, level > 0, __ATOMIC_RELAXED);
     S.debug = cfg_int("TOTK_SHADOW_FAR_DEBUG");
     if (S.debug < 0 || S.debug > 3) S.debug = 0;
     int strength = cfg_int("TOTK_SHADOW_FAR_STRENGTH");

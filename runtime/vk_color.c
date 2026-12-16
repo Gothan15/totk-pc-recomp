@@ -132,6 +132,7 @@ static struct {
     float dither;                  // 1 while dark nights are on: shadow dither against sky banding
     unsigned frame;                // present counter seeding the grain, advanced per recorded present
     int sharpen_wanted;            // its intensity above 0 as of the last present (vk_color_frame): the planner's gate
+    unsigned sharpen_seen;         // cfg_version leída por vk_color_frame, + 1 (0: nunca)
     PlatMutex depth_lock;          // the depth image below: written by the replay, read by the present
     VkImage depth_img;             // the captured linear depth (R32F, the G-buffer's size), GENERAL between frames
     VmaAllocation depth_alloc;
@@ -400,7 +401,13 @@ static int adjusting(void) {
 // The sharpening's setting as of the last present, for vk_contact.c's planner (vk_ssr_frame's pattern): the
 // capture is planned in replay order, a frame behind the menu change at worst, and the present reads the
 // intensity itself in adjusting() above.
-void vk_color_frame(void) { C.sharpen_wanted = cfg_double("TOTK_SHARPEN_DEPTH") > 0.0; }
+void vk_color_frame(void) {
+    // Cacheado por cfg_version: cfg_double parseaba el número (strtod) en cada present sin cambios.
+    unsigned v = cfg_version();
+    if (C.sharpen_seen == v + 1) return;
+    C.sharpen_seen = v + 1;
+    C.sharpen_wanted = cfg_double("TOTK_SHARPEN_DEPTH") > 0.0;
+}
 
 int vk_sharpen_depth_wanted(void) { return C.sharpen_wanted; }
 

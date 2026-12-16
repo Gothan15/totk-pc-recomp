@@ -1584,7 +1584,9 @@ static int shape_spawn(const char *const *argv, const char *dir, const char *fol
             if (grown) shape_started = grown, shape_started_cap = cap;
         }
         // never start a writer whose folder cannot be remembered for deduplication
-        ok = shape_started_n < shape_started_cap && plat_spawn(argv, dir);
+        // Generador Python en fondo (make_romfs_patches.py, el pesado): prioridad baja, que no compita
+        // con el juego mientras este sigue corriendo.
+        ok = shape_started_n < shape_started_cap && plat_spawn_background(argv, dir);
         if (ok) snprintf(shape_started[shape_started_n++], sizeof *shape_started, "%s", folder);
     }
     plat_mutex_unlock(&shape_lock);

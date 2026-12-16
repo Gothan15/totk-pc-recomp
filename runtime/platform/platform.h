@@ -499,6 +499,11 @@ int plat_restart(void);
 // Starts argv[0] with the arguments argv[1..] (NULL-terminated, UTF-8) in folder cwd, detached from this process: no
 // console, no handle of this one. 1 when it started (the setup window that rebuilds the game, runtime/cheats.c).
 int plat_spawn(const char *const *argv, const char *cwd);
+// Como plat_spawn, pero con prioridad baja (Windows: BELOW_NORMAL_PRIORITY_CLASS; Linux: nice 10):
+// para el trabajo pesado en fondo que no debe competir con el juego, como los generadores Python de
+// romfs (make_romfs_patches.py) y la comprobación de actualizaciones. Sin contención corre igual de
+// rápido; solo cede CPU cuando el juego la necesita.
+int plat_spawn_background(const char *const *argv, const char *cwd);
 // In a process plat_restart started: waits, at most timeout_ms, until the process that started it has exited. 1 after
 // the wait, -1 on timeout, 0 when there is nothing to wait for (not started by plat_restart, or that process is gone).
 int plat_restart_wait(uint32_t timeout_ms);

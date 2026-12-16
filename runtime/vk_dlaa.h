@@ -54,13 +54,19 @@ void vk_dlaa_sub_end(VkExec *ex);
 // vk_exec_draw.c, each draw before its fixed state is recorded: notes the scene camera block (vk_dlaa_draw), and moves
 // the viewport of the scene's draws by the frame's jitter (vk_dlaa_viewport, when the viewport is recorded).
 void vk_dlaa_draw(VkExec *ex);
+// -1 hasta el primer present, 0 cuando vk_dlaa_draw no tiene trabajo (sin upscaler, frame generation ni
+// SMAA T2x), 1 cuando sí: el caller de cada draw lo mira en línea y con 0 ni llama.
+extern volatile int vk_dlaa_draw_on;
 void vk_dlaa_scan_draw(const VkExec *ex);   // a chunked replay's scan, at each draw: the camera note of vk_dlaa_draw
 void vk_dlaa_viewport(VkExec *ex, VkViewport *v);
 // vk_mvsurvey.c (TOTK_MV_SURVEY): notes the uniform blocks of each scene draw, beside vk_dlaa_draw; each present
 // compares them with the previous frames' and logs a summary now and then.
 void vk_mvsurvey_draw(VkExec *ex);
+// 0 sin resolver, -1 apagado, 1 encendido (TOTK_MV_SURVEY, leído una vez): con -1 el caller ni llama.
+extern volatile int vk_mvsurvey_on;
 void vk_mvsurvey_frame(void);
 void vk_mvprev_draw(VkExec *ex);   // vk_mvprev.c: notes the scene draw's object and bone blocks
+extern volatile int vk_mvprev_draw_on;   // 1 solo con las tablas en marcha: con 0 el caller ni llama
 // Per-object motion (vk_exec_draw.c): the moving scene draws are listed again during the replay with
 // their vertex shader's last-frame variant; vk_dlaa.c mv_pass records them over the camera motion into ex->cb (and
 // leaves every binding of the replay to be set again; draws whose camera block is not cam are left out).
@@ -90,3 +96,6 @@ void vk_mvcheck_output(VkCommandBuffer cb, VkImage out, uint32_t ow, uint32_t oh
 // vk_exec_draw.c, once a draw's fragment shader is known: 1 skips the draw (the game's FXAA while TOTK_FXAA is 0, its
 // scaling draw when DLSS wrote the scaled picture).
 int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs);
+// 1 mientras el upscaler ya escribió su imagen (escalada o FSR en el sitio) y vk_dlaa_skip_draw puede
+// tener trabajo aunque el modo resuelto de la submission sea el FXAA del juego (VkExec.dlaa_skip_mode).
+extern volatile int vk_dlaa_skip_active;

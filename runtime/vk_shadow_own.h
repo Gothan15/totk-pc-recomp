@@ -22,6 +22,9 @@ typedef struct {
 
 // At each present (vk_backend.c): reads shadow_far and the shadow_far_* knobs.
 void vk_shadow_own_frame(void);
+// 1 mientras shadow_far es own/own_plus según el último present: el caller de cada draw lo mira en línea
+// y con 0 ni llama a la captura de casters (vk_exec_draw.c shadow_own_capture).
+extern volatile int vk_shadow_own_on;
 // The setting is own or own_plus. The contact plan (vk_contact.c) keeps its job for the composite then.
 int vk_shadow_own_wanted(void);
 // Before the device goes away.

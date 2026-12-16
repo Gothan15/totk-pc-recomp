@@ -51,6 +51,9 @@ typedef struct {
 
 static Cheat *g_cheats;
 static int g_n, g_cap, g_vm;   // g_vm: some cheat needs cheats_frame
+// Cheats que ahora mismo necesitan cheats_frame (data encendido, key encendido, master de datos):
+// con 0, cheats_frame ni sondea la entrada. Lo mantienen cheats_init y cheats_set.
+static volatile int32_t g_vm_active;
 static char g_file[64];        // "<build id>.txt"
 static char g_dir[PLAT_PATH_MAX];   // the folder of totk.exe, with a trailing separator
 static int g_files;            // mods whose file was read
@@ -670,6 +673,12 @@ void cheats_init(void) {
         counts[kind]++;
     }
     free(status);
+    for (int i = 0; i < g_n; i++) {
+        const Cheat *c = &g_cheats[i];
+        if ((c->info.kind == CHEAT_DATA && c->on) || (c->info.kind == CHEAT_KEY && c->on) ||
+            (c->info.kind == CHEAT_MASTER && c->set < 0))
+            g_vm_active++;
+    }
     rebuild_if_needed(dir);
     for (int i = 0; i < g_n; i++) plain_name((char *)g_cheats[i].info.name);   // the hashes above read the file's bytes
     int on = 0;
@@ -708,14 +717,22 @@ void cheats_set(int i, int on) {
     if (i < 0 || i >= g_n) return;
     Cheat *c = &g_cheats[i];
     if (c->info.kind != CHEAT_CODE && c->info.kind != CHEAT_KEY && c->info.kind != CHEAT_DATA) return;
-    plat_xchg32(&c->on, on != 0);
+    int was = plat_xchg32(&c->on, on != 0);
+    if (was != (on != 0) && (c->info.kind == CHEAT_DATA || c->info.kind == CHEAT_KEY))
+        __atomic_add_fetch(&g_vm_active, on ? 1 : -1, __ATOMIC_RELAXED);
     if (c->info.kind == CHEAT_CODE) rt_patch_switch(c->set, on);   // CHEAT_KEY: cheats_frame follows the buttons
+    // Un key cheat que se apaga con los botones apretados dejaría su parche encendido si cheats_frame
+    // deja de correr por no quedar ninguno activo: se apaga aquí mismo.
+    if (c->info.kind == CHEAT_KEY && !on && c->set >= 0) rt_patch_switch(c->set, 0);
     cfg_set(c->info.key, on ? "1" : "0");
     rt_log("cheats: %s/%s %s", c->info.mod, c->info.name, on ? "on" : "off");
 }
 
 void cheats_frame(uint64_t frame) {
-    if (!g_vm || frame < 60) return;   // the game polls its input (and starts SDL) before this
+    // Sin ningún cheat activo no hay nada que seguir: se salta el sondeo de entrada entero (input_poll
+    // pregunta cada tecla del teclado, ~95 GetAsyncKeyState por present en Windows). El juego sondea su
+    // entrada por su cuenta (ov_input.c), así que los efectos laterales de input_poll no se pierden.
+    if (!g_vm || !__atomic_load_n(&g_vm_active, __ATOMIC_RELAXED) || frame < 60) return;   // the game polls its input (and starts SDL) before this
     uint64_t keys = 0;
     int32_t lx, ly, rx, ry;
     input_poll(&keys, &lx, &ly, &rx, &ry);   // 0 while the menu is open
