@@ -181,8 +181,9 @@ def ini_value(text, name):
     return value
 
 
-# The pad prompts' folder suffixes (make_romfs_patches.py --prompts), each written at 16:9 on every install
-# (steps.Prepare): the Xbox and PlayStation ones, for the Nintendo pad layout and for xbox and auto
+# The pad prompts' folder suffixes (make_romfs_patches.py --prompts); the setup writes only the selected one
+# at 16:9 (steps.Prepare, steps.selected_prompts): the Xbox and PlayStation ones, for the Nintendo pad layout
+# and for xbox and auto
 PAD_PROMPTS = ('xbox', 'xbox-label', 'playstation', 'playstation-xbox')
 # Every prompts folder suffix: the pad ones and the keyboard and mouse one (steps.PcPrompts)
 PROMPTS_STYLES = PAD_PROMPTS + ('pc',)

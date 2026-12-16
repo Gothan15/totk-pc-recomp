@@ -1485,8 +1485,9 @@ int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h) { ret
 
 // ---- missing folders, made in the background (the settings menu, ui/menu.cpp folders_tick, and the start,
 // overlay_init)
-// The setup writes the 16:9 prompts' folders on every install (installer/steps.py Prepare, PcPrompts) and the shaped
-// folders for the displays connected when it ran (Shapes). An install by an older setup, a failed setup step, a
+// The setup writes only the selected 16:9 prompts folder on an install (installer/steps.py Prepare, PcPrompts)
+// and the shaped folders for the displays connected when it ran (Shapes). An install by an older setup, a style
+// chosen after it ran, a failed setup step, a
 // monitor change or a change of resolution, HUD width, prompts or pad layout can ask for a folder it did not write.
 // The game then starts the same generator: the setup's Python and tools/make_romfs_patches.py, which
 // build-cache/rebuild.txt names (installer/steps.py write_rebuild_command: line 1 the Python, pythonw on Windows, so

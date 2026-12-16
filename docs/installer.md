@@ -108,15 +108,17 @@ loads the saves 1.4.3 wrote.
    identity still re-prepares and drops the old cache, whose keys no longer name anything. totk.exe reads the pack
    first and writes the translations it makes in play as loose files; running the tool again with the game closed
    folds those in.
-   The patches are written five times: `romfs-patches`, `romfs-patches-xbox` and `romfs-patches-xbox-label`
-   (`--prompts`: Xbox button prompts for `prompts = xbox`, the first for `pad_layout = nintendo`, the second for `xbox`
-   and `auto`), `romfs-patches-playstation` and `romfs-patches-playstation-xbox` (PlayStation prompts for
-   `prompts = playstation`, the same split). The prompt folders are optional: when one cannot be made, the setup warns
-   and finishes.
-   **PC prompts** (step `pc_prompts`): `romfs-patches-pc`, the keyboard and mouse prompts for `prompts = pc`, drawn
-   from the `bind_` lines of `totk.ini` (`--binds`). Its key holds those lines, so a setup run after a change of the
-   bindings draws only these again. Optional like the Xbox prompts. All six 16:9 folders are always written, so a
-   switch of the prompts style at 16:9 needs no setup run.
+   The patches are written as `romfs-patches` plus, only when `totk.ini` selects them, one prompts folder:
+   `romfs-patches-xbox` or `romfs-patches-xbox-label` (`--prompts`: Xbox button prompts for `prompts = xbox`, the
+   first for `pad_layout = nintendo`, the second for `xbox` and `auto`), or `romfs-patches-playstation` /
+   `romfs-patches-playstation-xbox` (PlayStation prompts for `prompts = playstation`, the same split). The prompt
+   folder is optional: when it cannot be made, the setup warns and finishes. When the patches tools or the
+   extraction change, folders of styles not selected are removed, so a later switch cannot load a stale one.
+   **PC prompts** (step `pc_prompts`): `romfs-patches-pc`, the keyboard and mouse prompts, only for
+   `prompts = pc`, drawn from the `bind_` lines of `totk.ini` (`--binds`); with another style selected the folder
+   is removed. Its key holds the selection and those lines, so a setup run after a change of the bindings draws
+   only these again. Optional like the pad prompts. A prompts style chosen later in the menu is made by the game
+   in the background for the next start, as a missing shaped folder already was, so no setup run is needed.
    When the graphics driver crashes while building the shaders, `prepare_shaders.py` runs that part again without the
    variants it was building ([building.md](building.md), step 6), and the setup finishes with a warning that names how
    many were left out.

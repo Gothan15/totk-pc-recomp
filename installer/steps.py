@@ -9,9 +9,9 @@ with the bundled clang (hostcheck.c).
 
 Install folder: exefs/, romfs/ (romfs.bin, index.json), profile/, shared-fonts/ (Chinese and Korean text), totk.exe
 and its DLLs, nvngx_dlss.dll (with --dlss), amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll (with
---fsr), romfs-index.bin, romfs-patches/, romfs-patches-xbox/,
-romfs-patches-xbox-label/, romfs-patches-pc/, romfs-patches-<w>x<h>/ and romfs-patches-<style>-<w>x<h>/ (for the
-screen shapes and the prompts style this player needs, installer/screens.py), totk_xlate.exe, the
+--fsr), romfs-index.bin, romfs-patches/, romfs-patches-<style>/ (only the button prompts style totk.ini
+selects), romfs-patches-<w>x<h>/ and romfs-patches-<style>-<w>x<h>/ (for the screen shapes and the prompts
+style this player needs, installer/screens.py), totk_xlate.exe, the
 shader state of totk.exe --prepare-shaders, totk.ini, totk-install.json, and on Windows build-kit/ (Kit): the release
 folder the steps after the kit step run from, and the game's rebuild with them.
 Temp folder (build-cache/work in the install folder on Windows, .setup-temp there on Linux, <temp>/<dest name>-<hash>
@@ -1892,6 +1892,18 @@ def xlate_identity(exe):
     return text if re.fullmatch(r'[0-9a-fA-F]{64}', text) else None
 
 
+def selected_prompts(dest):
+    """The button prompts folder suffix totk.ini selects (installer/screens.py prompts_style), or None for the
+    game's own prompts: the only prompts folder the setup draws at 16:9 (Prepare, PcPrompts). Another style
+    chosen later in the menu is made by the game in the background for the next start (runtime/romfs.c
+    romfs_folders_prepare), so drawing every style on every install only cost time and disk."""
+    try:
+        text = (Path(dest) / 'totk.ini').read_text(encoding='utf-8-sig', errors='replace')
+    except OSError:
+        text = ''
+    return screens.prompts_style(text)
+
+
 class Prepare(Step):
     """The RomFS patches and the prepared shaders, keyed apart so an ordinary update redoes neither.
 
@@ -1930,7 +1942,11 @@ class Prepare(Step):
 
     def key(self, ctx):
         patches, shaders, _ = self.subkeys(ctx)
-        return fingerprint('prepare-3', patches, shaders, ctx.layout.xlate)
+        # The selected pad prompts style too: a setup run after prompts/pad_layout changed in totk.ini draws
+        # that folder (run() then finds the plain patches and the shaders current and does nothing else).
+        style = selected_prompts(ctx.dest)
+        return fingerprint('prepare-4', patches, shaders, ctx.layout.xlate,
+                           style if style in screens.PAD_PROMPTS else '')
 
     def current(self, ctx, record):
         dest = ctx.dest
@@ -1942,17 +1958,20 @@ class Prepare(Step):
                 and xlate.is_file() and file_sha256(xlate) == record.get('xlate_sha256'))
 
     def verify(self, ctx, record):
-        """Every patch folder complete by its manifest, the shader pack whole, the prepared record there.
-        A prepare interrupted while redrawing the prompt folders or packing the cache, or a file damaged
-        since, prepares again; the optional prompt folders only count when their last draw did not already
-        fail and warn (patches_failed), so a known failure is not retried on every update."""
+        """The patch folders complete by their manifests, the shader pack whole, the prepared record there.
+        A prepare interrupted while redrawing the selected prompt folder or packing the cache, or a file
+        damaged since, prepares again; the optional prompt folder only counts when its last draw did not
+        already fail and warn (patches_failed for this style), so a known failure is not retried on every
+        update. Folders of styles totk.ini does not select are not the setup's to keep."""
         if not self.current(ctx, record):
             return False
         dest = ctx.dest
         if not manifest_complete(dest / 'romfs-patches'):
             return False
-        if not record.get('patches_failed') and not all(
-                manifest_complete(dest / f'romfs-patches-{style}') for style in screens.PAD_PROMPTS):
+        style = selected_prompts(dest)
+        if style in screens.PAD_PROMPTS and not (
+                record.get('patches_failed') and record.get('patches_style') == style) and not \
+                manifest_complete(dest / f'romfs-patches-{style}'):
             return False
         return (pack_valid(dest / 'shader-cache' / 'shader-cache.pack')
                 and (dest / 'shader-prepared.bin').stat().st_size > 0)
@@ -1985,42 +2004,51 @@ class Prepare(Step):
         else:
             remove(xlate.with_suffix('.id'))
 
-        patches_current = (record.get('patches_key') == patches_key
-                           and manifest_complete(dest / 'romfs-patches')
-                           and (record.get('patches_failed') or all(
-                               manifest_complete(dest / f'romfs-patches-{style}')
-                               for style in screens.PAD_PROMPTS)))
+        # Only the pad prompts folder totk.ini selects is drawn (selected_prompts); the keyboard and mouse
+        # one is the PcPrompts step's, under the same rule. A style chosen later in the menu is made by the
+        # game in the background for the next start, as a shaped folder already was.
+        style = selected_prompts(dest)
+        pad_style = style if style in screens.PAD_PROMPTS else None
+        base_current = (record.get('patches_key') == patches_key
+                        and manifest_complete(dest / 'romfs-patches'))
+        selected_current = (pad_style is None or manifest_complete(dest / f'romfs-patches-{pad_style}')
+                            or (base_current and record.get('patches_failed')
+                                and record.get('patches_style') == pad_style))
+        patches_current = base_current and selected_current
         patches_failed = bool(record.get('patches_failed')) if patches_current else False
         if patches_current:
             rep.log('prepare: RomFS patches current; not redrawn')
         else:
             rep.progress('prepare', 'romfs_patches', force=True)
-            remove(dest / 'romfs-patches')
-            code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
-                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
-                                  dest / 'romfs-patches'])
-            if code:
-                raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
-            # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
-            # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
-            # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
-            # input_prompts_folder). All are written on every install, so the menu choices work without another run of
-            # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
-            # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
-            # step's: they follow totk.ini's bindings.
-            failed = None
-            for style in screens.PAD_PROMPTS:
-                out = dest / f'romfs-patches-{style}'
+            if not base_current:
+                remove(dest / 'romfs-patches')
+                code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
+                                     ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
+                                      dest / 'romfs-patches'])
+                if code:
+                    raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
+                if record.get('patches_key') != patches_key:
+                    # The tools or the extraction changed: folders of styles not selected now are stale, and
+                    # a later menu switch would load them as they are. Removing them makes the game draw the
+                    # chosen one in the background with the current tools instead.
+                    for other in screens.PAD_PROMPTS:
+                        if other != pad_style:
+                            remove(dest / f'romfs-patches-{other}')
+            # The same with the selected button icons in the prompts (make_romfs_patches.py --prompts):
+            # romfs-patches-xbox for prompts = xbox with the Nintendo pad layout, romfs-patches-xbox-label for
+            # xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
+            # input_prompts_folder). Optional: when it fails, the game keeps the Switch prompts with that
+            # layout and the menu says the files are missing, so the setup warns once and goes on.
+            if pad_style and not selected_current:
+                out = dest / f'romfs-patches-{pad_style}'
                 remove(out)
-                code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
-                                     ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
-                                      '--prompts', style])
+                code, log = run_tool(ctx, f'prepare-{pad_style}', layout.tools / 'make_romfs_patches.py',
+                                     ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs',
+                                      '--out', out, '--prompts', pad_style])
                 if code:
                     remove(out)
-                    failed = failed or (code, log)
-            if failed:
-                patches_failed = True
-                rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
+                    patches_failed = True
+                    rep.warning('warn.xbox_prompts_failed', code=code, log=str(log))
 
         shaders_current = (record.get('shader_key') == shader_key
                            and (dest / 'shader-prepared.bin').is_file()
@@ -2068,7 +2096,7 @@ class Prepare(Step):
             if code:
                 raise InstallError('prepare.pack_failed', code=code, log=str(log))
         return {'xlate_sha256': file_sha256(xlate), 'xlate_id': identity, 'patches_key': patches_key,
-                'shader_key': shader_key, 'patches_failed': patches_failed}
+                'shader_key': shader_key, 'patches_failed': patches_failed, 'patches_style': pad_style or ''}
 
 
 # ---- 6b. Keyboard and mouse prompts
@@ -2091,30 +2119,40 @@ def pc_binds(dest):
 
 
 class PcPrompts(Step):
-    """romfs-patches-pc (16:9), for prompts = pc: the prompts drawn as the keys and mouse buttons of totk.ini's bind_
-    lines (make_romfs_patches.py --prompts pc --binds), the keyboard defaults without them. Its own step, keyed by those
-    lines, so running the setup again after a change of the bindings draws the prompts again and leaves the shaders
-    alone. The shaped romfs-patches-pc-<w>x<h> are the Shapes step's, which follows this key. Optional like the Xbox
-    prompts: a failure warns, and the game keeps the Switch prompts."""
+    """romfs-patches-pc (16:9), only when totk.ini selects prompts = pc (selected_prompts): the prompts drawn as
+    the keys and mouse buttons of totk.ini's bind_ lines (make_romfs_patches.py --prompts pc --binds), the keyboard
+    defaults without them. Its own step, keyed by the selection and those lines, so running the setup again after a
+    change of the bindings (or selecting pc) draws the prompts again and leaves the shaders alone; with another
+    style selected it removes the folder, so a later menu switch to pc is drawn in the background with the current
+    bindings and tools instead of loading a stale one. The shaped romfs-patches-pc-<w>x<h> are the Shapes step's,
+    which follows this key. Optional like the pad prompts: a failure warns, and the game keeps the Switch prompts."""
     id = 'pc_prompts'
 
     def key(self, ctx):
         layout = ctx.layout
         tools = [layout.tools / n for n in ('make_romfs_patches.py', 'ultrawide_layout.py', 'button_icons.py')]
-        return fingerprint('pc-prompts-1', ctx.keys['extract'], *tools, bind_lines(ctx.dest))
+        selected = selected_prompts(ctx.dest) == 'pc'
+        return fingerprint('pc-prompts-2', ctx.keys['extract'], *tools,
+                           bind_lines(ctx.dest) if selected else '', 'pc' if selected else '')
 
     def current(self, ctx, record):
-        return record.get('failed') or (ctx.dest / 'romfs-patches-pc' / 'manifest.tsv').is_file()
+        return (selected_prompts(ctx.dest) != 'pc' or record.get('failed')
+                or (ctx.dest / 'romfs-patches-pc' / 'manifest.tsv').is_file())
 
     def verify(self, ctx, record):
         # Complete by manifest, or it draws again: an interrupted draw removed the folder first, and a
-        # recorded failure is retried when an update or a recovery verifies what was kept.
-        return manifest_complete(ctx.dest / 'romfs-patches-pc')
+        # recorded failure is retried when an update or a recovery verifies what was kept. With another
+        # style selected there is nothing to verify.
+        return selected_prompts(ctx.dest) != 'pc' or manifest_complete(ctx.dest / 'romfs-patches-pc')
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
-        rep.progress('pc_prompts', 'draw', force=True)
         plain = dest / 'romfs-patches-pc'
+        if selected_prompts(dest) != 'pc':
+            remove(plain)
+            rep.log('pc_prompts: prompts = pc is not selected; romfs-patches-pc not drawn')
+            return {'style': ''}
+        rep.progress('pc_prompts', 'draw', force=True)
         remove(plain)
         code, log = run_tool(ctx, 'prepare-pc', layout.tools / 'make_romfs_patches.py',
                              ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', plain,
@@ -2122,8 +2160,8 @@ class PcPrompts(Step):
         if code:
             remove(plain)
             rep.warning('warn.xbox_prompts_failed', code=code, log=str(log))
-            return {'failed': True}
-        return {}
+            return {'failed': True, 'style': 'pc'}
+        return {'style': 'pc'}
 
 
 # ---- 6b. screen shapes
