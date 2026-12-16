@@ -120,6 +120,8 @@ static struct {
     int ao_hour_bucket;                // the main-light elevation (tenths) the last "AO natural" log line named
     int adapt_quality;                 // TOTK_AO_ADAPTIVE: the stepped XeGTAO quality, -1 = follow the setting
     unsigned adapt_version;            // cfg_version the adaptive state was reset at
+    unsigned adapt_cfg_seen;           // cfg_version leída para adapt_on, + 1 (0: nunca)
+    int adapt_on;                      // TOTK_AO_ADAPTIVE cacheado por cfg_version
     float adapt_ema_ms;                // smoothed frame interval the steps read, 0 = no sample yet
     uint64_t adapt_last_ns, adapt_dwell_ns;   // last snapshot, and the earliest next step (hysteresis)
     struct {                           // the XeGTAO occlusion buffers the a-trous stages ping-pong (contact_shadow.comp):
@@ -343,7 +345,9 @@ VkAoSettings vk_ao_snapshot(void) {
     unsigned version = cfg_version();
     // Adaptive quality reads the frame interval, so its snapshot is taken every frame; every other
     // configuration keeps the cached one until a setting or a pipeline changes.
-    int adaptive = cfg_bool("TOTK_AO_ADAPTIVE");
+    // TOTK_AO_ADAPTIVE cacheado por cfg_version: cfg_bool releía y reparseaba la clave en cada snapshot.
+    if (C.adapt_cfg_seen != version + 1) C.adapt_cfg_seen = version + 1, C.adapt_on = cfg_bool("TOTK_AO_ADAPTIVE");
+    int adaptive = C.adapt_on;
     if (!adaptive) C.adapt_quality = -1, C.adapt_ema_ms = 0.0f, C.adapt_last_ns = 0;
     if (C.settings_valid && C.settings_version == version &&
         C.settings_gen == __atomic_load_n(&C.ready_gen, __ATOMIC_ACQUIRE) &&

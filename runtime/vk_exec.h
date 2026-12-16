@@ -132,6 +132,11 @@ typedef struct VkExec {
     VkPassMark *mark;
     uint64_t mark_draws0;
     uint32_t mark_passes, mark_dispatches;
+    // Modo FXAA/SMAA resuelto para esta submission (vk_dlaa.c vk_dlaa_skip_draw): la fence de la submission
+    // en que se resolvió y el modo (0 off, 1 FXAA del juego, 2 SMAA, 3 SMAA T2x). El caller de cada draw
+    // lo mira en línea: con modo 1 y sin upscaler activo ni llama al hook.
+    uint64_t dlaa_skip_fence;
+    int dlaa_skip_mode;
 
     // ---- render targets (OP_SET_RT) and the current pass
     p_set_rt rt;                         // last OP_SET_RT payload (a change ends the open pass); rt.n 0, no depth: none
@@ -400,6 +405,9 @@ void vk_godrays_exec(VkExec *ex, const VkExecJob *j);
 void vk_fog_exec(VkExec *ex, const VkExecJob *j);
 void vk_shadow_census_draw(VkExec *ex, uint32_t count, uint32_t instances, uint64_t ibuf, int32_t base,
                            int32_t base_inst);  // vk_shadow_far.c, TOTK_SHADOW_CENSUS
+// El censo según su resolución única: -1 sin resolver, 0 apagado, 1 encendido. El caller de cada draw lo
+// mira en línea y con 0 ni llama a vk_shadow_census_draw.
+extern volatile int vk_shadow_census_on;
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

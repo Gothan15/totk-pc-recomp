@@ -27,6 +27,9 @@ typedef struct { char *key, *value; int dirty, removed; } CfgEntry;   // key upp
 static CfgEntry entries[CFG_MAX_KEYS];
 static int n_entries;
 static unsigned version;
+// Estado de debug_all resuelto una sola vez (es ajuste de reinicio): -1 sin resolver, 0 auto, 1 on, 2 off.
+// cfg_load lo vuelve a -1; cfg_set de DEBUG_ALL no lo mueve, el cambio entra al reiniciar como dice el menú.
+static volatile int debug_all_state = -1;
 static PlatMutex set_lock = PLAT_MUTEX_INIT;   // cfg_set, cfg_reset, cfg_save
 static int save_ok = 1;                         // the last cfg_save_to wrote (or had nothing to write)
 
@@ -1157,6 +1160,7 @@ static void migrate(void) {
 }
 
 int cfg_load(const char *path) {
+    __atomic_store_n(&debug_all_state, -1, __ATOMIC_RELEASE);   // el archivo nuevo manda: se resuelve de nuevo
     clear();
     uint64_t size = 0;
     uint8_t *data = plat_file_read(path, &size);
@@ -1385,6 +1389,22 @@ int cfg_screen_size(unsigned out[2]) {
 // be A/B'd off under the master switch. Deliberately not forced: VK validation and the visual debug views
 // (aa_debug, shadow_far_debug), which change what is measured, and input recording. Read at start like the keys
 // it forces, so toggling it needs a restart.
+// Resuelve debug_all una vez y lo cachea: cfg_get pasa por aquí en cada lectura y antes cada llamada hacía
+// getenv de la clave, getenv de DEBUG_ALL y un escaneo lineal de las entradas del ini. En auto (lo normal)
+// esto es una carga atómica y fuera; el entorno sigue ganando clave a clave en los modos on/off.
+static int debug_all_resolve(void) {
+    int s = __atomic_load_n(&debug_all_state, __ATOMIC_ACQUIRE);
+    if (s >= 0) return s;
+    const char *master = raw_get(PREFIX "DEBUG_ALL");
+    s = 0;   // auto: individual rows decide (also legacy 0, never force-off)
+    if (master && *master && strcasecmp(master, "auto")) {
+        if (!strcmp(master, "1") || !strcasecmp(master, "on")) s = 1;
+        else if (!strcasecmp(master, "off")) s = 2;
+    }
+    __atomic_store_n(&debug_all_state, s, __ATOMIC_RELEASE);
+    return s;
+}
+
 static const char *debug_all_forced(const char *name) {
     static const struct { const char *key, *value; } forced[] = {
         {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
@@ -1392,14 +1412,13 @@ static const char *debug_all_forced(const char *name) {
         {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
         {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL}, {PREFIX "SHADOW_FAR_DEBUG", NULL},
     };
-    if (getenv(name)) return NULL;   // the environment wins, key by key
-    const char *master = raw_get(PREFIX "DEBUG_ALL");
-    if (!master || !*master || !strcasecmp(master, "auto")) return NULL;   // individual rows decide
-    int on = !strcmp(master, "1") || !strcasecmp(master, "on");
-    int off = !strcasecmp(master, "off");   // legacy 0 means auto, never force-off
-    if (!on && !off) return NULL;
+    int s = debug_all_resolve();
+    if (!s) return NULL;
     for (size_t i = 0; i < sizeof forced / sizeof *forced; i++)
-        if (!strcasecmp(forced[i].key, name)) return on ? forced[i].value : (!strcasecmp(name, PREFIX "TRACE") ? "" : "0");   // NULL value: only forced off
+        if (!strcasecmp(forced[i].key, name)) {
+            if (getenv(name)) return NULL;   // the environment wins, key by key
+            return s == 1 ? forced[i].value : (!strcasecmp(name, PREFIX "TRACE") ? "" : "0");   // NULL value: only forced off
+        }
     return NULL;
 }
 

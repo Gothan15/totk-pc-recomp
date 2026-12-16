@@ -2083,7 +2083,7 @@ static size_t quote_arg(const wchar_t *a, wchar_t *out, size_t cap, size_t at) {
     return at;
 }
 
-int plat_spawn(const char *const *argv, const char *cwd) {
+static int spawn_impl(const char *const *argv, const char *cwd, int background) {
     enum { CMD = 32768 };
     wchar_t *cmd = calloc(CMD, sizeof *cmd), *arg = malloc(WPATH * sizeof *arg), *dir = malloc(WPATH * sizeof *dir);
     int ok = cmd && arg && dir && argv[0] && widen(cwd, dir, WPATH);
@@ -2096,8 +2096,8 @@ int plat_spawn(const char *const *argv, const char *cwd) {
     if (ok) cmd[at - 1] = 0;   // the last separator
     STARTUPINFOW si = {.cb = sizeof si};
     PROCESS_INFORMATION pi;
-    ok = ok && CreateProcessW(NULL, cmd, NULL, NULL, FALSE, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, NULL, dir, &si,
-                              &pi);
+    DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | (background ? BELOW_NORMAL_PRIORITY_CLASS : 0);
+    ok = ok && CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags, NULL, dir, &si, &pi);
     if (ok) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -2107,6 +2107,11 @@ int plat_spawn(const char *const *argv, const char *cwd) {
     free(dir);
     return ok;
 }
+
+int plat_spawn(const char *const *argv, const char *cwd) { return spawn_impl(argv, cwd, 0); }
+
+// Prioridad baja para el trabajo en fondo (platform.h): los generadores Python no roban CPU al juego.
+int plat_spawn_background(const char *const *argv, const char *cwd) { return spawn_impl(argv, cwd, 1); }
 
 int plat_restart_wait(uint32_t timeout_ms) {
     char v[48];

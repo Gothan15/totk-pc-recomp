@@ -2149,6 +2149,7 @@ typedef struct {
     const char *cwd;
     unsigned refs;
     int done, ok;
+    int background;   // prioridad baja: nice 10 al hijo recién creado
 } SpawnRequest;
 
 static void spawn_request_release(SpawnRequest *request) {
@@ -2171,6 +2172,9 @@ static void *spawn_reap_main(void *arg) {
     posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSID);
     pid_t pid;
     int e = posix_spawn(&pid, request->argv[0], &fa, &at, (char *const *)request->argv, environ);
+    // Prioridad baja para el trabajo en fondo (platform.h): nice 10 al hijo. posix_spawn no lleva nice,
+    // así que se pone justo tras crearle; si falla, el hijo corre con prioridad normal y no pasa nada.
+    if (!e && request->background) setpriority(PRIO_PROCESS, pid, 10);
     posix_spawnattr_destroy(&at);
     posix_spawn_file_actions_destroy(&fa);
     plat_mutex_lock(&request->lock);
@@ -2187,11 +2191,12 @@ static void *spawn_reap_main(void *arg) {
     return NULL;
 }
 
-int plat_spawn(const char *const *argv, const char *cwd) {
+static int spawn_impl(const char *const *argv, const char *cwd, int background) {
     SpawnRequest *request = calloc(1, sizeof *request);
     if (!request) return 0;
     request->argv = argv;
     request->cwd = cwd;
+    request->background = background;
     request->refs = 2;
     // This OS-only worker needs no crash signal stack or PlatThread handle, both kept by the general thread wrapper.
     pthread_attr_t attributes;
@@ -2214,6 +2219,11 @@ int plat_spawn(const char *const *argv, const char *cwd) {
     spawn_request_release(request);
     return ok;   // the worker waits for the child independently of the caller
 }
+
+int plat_spawn(const char *const *argv, const char *cwd) { return spawn_impl(argv, cwd, 0); }
+
+// Prioridad baja para el trabajo en fondo (platform.h): los generadores Python no roban CPU al juego.
+int plat_spawn_background(const char *const *argv, const char *cwd) { return spawn_impl(argv, cwd, 1); }
 
 int plat_restart_wait(uint32_t timeout_ms) {
     const char *v = getenv(RESTART_WAIT);
