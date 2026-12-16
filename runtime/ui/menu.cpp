@@ -7,7 +7,7 @@
 // image, an internal descriptor pool, vertex buffers rotated over more frames than are in flight.
 //
 // The pages are rows of option_rows.cpp. The look is the Herencia system of the fork owner's usb_monitor panel
-// (dark tokens, a section sidebar switched with L / R and Q / E, a search box, the description in a bottom bar,
+// (Control-style borderless top tabs switched with L / R and Q / E, a search box, the description in a bottom bar,
 // Inter / Playfair Display / JetBrains Mono), approved from a mock of that panel; the window over a dimmed game
 // and the navigation follow SavageWindRecomp's runtime/ui/menu.mm (https://github.com/Revivedx/SavageWindRecomp @
 // 575ad88e02f9a89a9a885d90039d48af33c982f4, MIT, Copyright (c) 2026 Revivedx and the Savage Wind Recomp
@@ -221,19 +221,33 @@ static float menu_scale(uint32_t h) {
 // panel has no setting to follow here, so the overlay keeps the mock's dark default.
 static void style_init(ImGuiStyle &s) {
     bool light = menu_theme_light();
+    bool herencia = menu_style_herencia();
     if (light) ImGui::StyleColorsLight(&s); else ImGui::StyleColorsDark(&s);
-    s.WindowRounding = 8; s.FrameRounding = 5; s.GrabRounding = 5; s.TabRounding = 5; s.ChildRounding = 6;
+    // Phase 1 (Control + Herencia): rounder corners in the Herencia presentation only. The sidebar and
+    // NVIDIA presentations keep their previous geometry until their own pass.
+    s.WindowRounding = herencia ? 18 : 8;
+    s.FrameRounding = herencia ? 10 : 5;
+    s.GrabRounding = herencia ? 10 : 5;
+    s.TabRounding = herencia ? 10 : 5;
+    s.ChildRounding = herencia ? 14 : 6;
     s.WindowPadding = ImVec2(32, 26); s.FramePadding = ImVec2(16, 10); s.ItemSpacing = ImVec2(16, 14);
-    s.WindowBorderSize = 1; s.ChildBorderSize = 1; s.FrameBorderSize = 1; s.ScrollbarSize = 14;
+    s.WindowBorderSize = 1; s.ChildBorderSize = herencia ? 0 : 1; s.FrameBorderSize = herencia ? 0 : 1;
+    s.ScrollbarSize = 14;
     ImVec4 *c = s.Colors;
     // Both themes are the usb_monitor panel tokens (globals.css, oklch to sRGB; ui/menu_theme.h carries
     // the hand-drawn side of both).
-    ImVec4 bg = light ? ImVec4(0.941f, 0.953f, 0.965f, 0.98f) : ImVec4(0.029f, 0.042f, 0.069f, 0.97f);
-    ImVec4 card = light ? ImVec4(0.984f, 0.992f, 0.996f, 1) : ImVec4(0.053f, 0.072f, 0.103f, 1);
-    ImVec4 surface2 = light ? ImVec4(0.914f, 0.929f, 0.949f, 1) : ImVec4(0.085f, 0.101f, 0.130f, 1);
-    ImVec4 surface3 = light ? ImVec4(0.859f, 0.878f, 0.906f, 1) : ImVec4(0.119f, 0.136f, 0.167f, 1);
-    ImVec4 primary = light ? ImVec4(0.145f, 0.149f, 0.161f, 1) : ImVec4(0.52f, 0.64f, 0.818f, 1);
-    ImVec4 steel = light ? ImVec4(0.361f, 0.416f, 0.482f, 1) : ImVec4(0.608f, 0.678f, 0.753f, 1);
+    ImVec4 bg = herencia ? (light ? ImVec4(0.941f, 0.953f, 0.965f, 0.98f) : ImVec4(0.055f, 0.043f, 0.027f, 0.97f))
+                         : light ? ImVec4(0.941f, 0.953f, 0.965f, 0.98f) : ImVec4(0.029f, 0.042f, 0.069f, 0.97f);
+    ImVec4 card = herencia ? (light ? ImVec4(0.984f, 0.992f, 0.996f, 1) : ImVec4(0.086f, 0.071f, 0.055f, 1))
+                           : light ? ImVec4(0.984f, 0.992f, 0.996f, 1) : ImVec4(0.053f, 0.072f, 0.103f, 1);
+    ImVec4 surface2 = herencia ? (light ? ImVec4(0.914f, 0.933f, 0.953f, 1) : ImVec4(0.149f, 0.129f, 0.106f, 1))
+                               : light ? ImVec4(0.914f, 0.929f, 0.949f, 1) : ImVec4(0.085f, 0.101f, 0.130f, 1);
+    ImVec4 surface3 = herencia ? (light ? ImVec4(0.847f, 0.871f, 0.902f, 1) : ImVec4(0.200f, 0.176f, 0.141f, 1))
+                               : light ? ImVec4(0.859f, 0.878f, 0.906f, 1) : ImVec4(0.119f, 0.136f, 0.167f, 1);
+    ImVec4 primary = herencia ? (light ? ImVec4(0.145f, 0.149f, 0.161f, 1) : ImVec4(0.788f, 0.643f, 0.290f, 1))
+                              : light ? ImVec4(0.145f, 0.149f, 0.161f, 1) : ImVec4(0.52f, 0.64f, 0.818f, 1);
+    ImVec4 steel = herencia ? (light ? ImVec4(0.737f, 0.573f, 0.247f, 1) : ImVec4(0.773f, 0.627f, 0.314f, 1))
+                            : light ? ImVec4(0.361f, 0.416f, 0.482f, 1) : ImVec4(0.608f, 0.678f, 0.753f, 1);
     ImVec4 fg = light ? ImVec4(0.071f, 0.090f, 0.129f, 1) : ImVec4(0.859f, 0.879f, 0.903f, 1);
     ImVec4 muted = light ? ImVec4(0.322f, 0.349f, 0.384f, 1) : ImVec4(0.536f, 0.564f, 0.60f, 1);
     ImVec4 border = light ? ImVec4(0.812f, 0.831f, 0.855f, 1) : ImVec4(0.143f, 0.17f, 0.207f, 1);
@@ -987,10 +1001,14 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     opt_group(UI_MENU_HDR_GROUP);
     opt_toggle("TOTK_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
-    opt_slider("TOTK_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
-    opt_slider("TOTK_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 5, "%.0f");
-    opt_slider("TOTK_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 5, "%.0f");
-    opt_slider("TOTK_HDR_HUE", UI_MENU_HDR_HUE, 0, 100, UI_MENU_HDR_HUE_DESC, 5, "%.0f %%");
+    // Phase 0/1 conditional rows: with HDR off its four sliders are noise (the Legion panel has no HDR), so
+    // the Herencia presentation hides them until the toggle is on. Values and keys are untouched.
+    if (!menu_style_herencia() || cfg_bool("TOTK_HDR")) {
+        opt_slider("TOTK_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
+        opt_slider("TOTK_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 5, "%.0f");
+        opt_slider("TOTK_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 5, "%.0f");
+        opt_slider("TOTK_HDR_HUE", UI_MENU_HDR_HUE, 0, 100, UI_MENU_HDR_HUE_DESC, 5, "%.0f %%");
+    }
     opt_end();
 }
 
@@ -1872,7 +1890,8 @@ static char g_search[128];
 static const char *const kPageIds[TAB_COUNT] = {"##screen", "##graphics", "##game",     "##sound",   "##controls",
                                                 "##amiibo", "##menu",     "##advanced", "##mods",    "##cheats"};
 
-// Presentation (TOTK_MENU_STYLE): herencia = the centred Herencia window with a section sidebar; sidebar = a
+// Presentation (TOTK_MENU_STYLE): herencia = the centred Control + Herencia window with borderless top
+// tabs and a sliding gold/steel underline; sidebar = a
 // full-height panel docked left with the sections as chips on top, like ReShade's overlay; nvidia = a centred
 // overlay with a narrow navigation rail and a green accent, like the NVIDIA overlay. TOTK_MENU_ANIM fades and
 // slides the window in and out (closing keeps laying out, disabled, until the fade ends) and cross-fades tabs.
@@ -1884,6 +1903,7 @@ extern "C" int menu_closing(void) {
 }
 static float g_tab_anim = 1;     // 0 at a tab switch, 1 settled
 static float g_nav_pos;          // the active section's indicator, eased toward g_tab (vertical styles)
+static float g_tab_line_x = -1, g_tab_line_w;   // Herencia top-tab underline, eased toward the active label
 static int menu_style(void) {
     const char *v = cfg_value("TOTK_MENU_STYLE");
     return !strcmp(v, "sidebar") ? STYLE_SIDEBAR : !strcmp(v, "nvidia") ? STYLE_NVIDIA : STYLE_HERENCIA;
@@ -1907,9 +1927,9 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
     dt = dt < 0 ? 0 : dt > 0.25f ? 0.25f : dt;
     if (!anim) g_menu_anim = closing ? 0 : 1, g_tab_anim = 1;
     else {
-        float step = dt / 0.18f;
+        float step = dt / 0.20f;
         g_menu_anim = closing ? fmaxf(0.0f, g_menu_anim - step) : fminf(1.0f, g_menu_anim + step);
-        g_tab_anim = fminf(1.0f, g_tab_anim + dt / 0.16f);
+        g_tab_anim = fminf(1.0f, g_tab_anim + dt / 0.22f);
     }
     const float e = ease01(g_menu_anim);
     menu_fade() = e;   // hand-drawn colours fade with the window (menu_theme.h)
@@ -1972,14 +1992,80 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
     }
 
     // the heights the page leaves free: the description bar and the bottom row
-    float desc_h = fs * 5.6f, foot_h = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
+    float desc_h = fs * (style == STYLE_HERENCIA ? 3.25f : 5.6f),
+          foot_h = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
     opt_reserve_bottom(desc_h + foot_h + st.ItemSpacing.y);
 
     float body_y = ImGui::GetCursorPosY();
     float body_h = ImGui::GetContentRegionAvail().y - desc_h - foot_h - st.ItemSpacing.y;
     float content_x, content_y = body_y;
     ImVec2 win = ImGui::GetWindowPos();
-    if (style == STYLE_SIDEBAR) {
+    if (style == STYLE_HERENCIA) {
+        // Control-style top tabs: text only, no chip borders, one gold/steel underline that slides to the
+        // active label. Focus changes first; the underline only chases it (180-260 ms, never blocking
+        // input). The ten current sections stay until the six-section phase; L/R and Q/E still switch.
+        float avail_w = ImGui::GetWindowWidth() - st.WindowPadding.x * 2;
+        float widths[TAB_COUNT], total_w = 0;
+        for (int k = 0; k < TAB_COUNT; k++) {
+            widths[k] = ImGui::CalcTextSize(menu_text(kTabNames[k])).x;
+            total_w += widths[k];
+        }
+        float gap = TAB_COUNT > 1 ? (avail_w - total_w) / (float)(TAB_COUNT - 1) : 0;
+        gap = fminf(30 * scale, fmaxf(10 * scale, gap));
+        float tab_h = fs * 1.75f;
+        float x = st.WindowPadding.x;
+        float active_x = x, active_w = widths[g_tab];
+        for (int k = 0; k < TAB_COUNT; k++) {
+            ImGui::SetCursorPos(ImVec2(x, body_y));
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::PushID(k);
+            ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+            bool clicked = ImGui::InvisibleButton("##section", ImVec2(widths[k], tab_h),
+                                                  ImGuiButtonFlags_EnableNav);
+            ImGui::PopStyleColor();
+            bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused();
+            if (clicked && k != g_tab) {
+                g_tab = k;
+                g_focus_page = k;
+                g_tab_anim = 0;
+            }
+            if (k == g_tab) active_x = x, active_w = widths[k];
+            dl->AddText(ImVec2(p.x, p.y + (tab_h - fs) * 0.38f),
+                        k == g_tab ? menu_pal().fg : hov || foc ? menu_pal().accent : menu_pal().dim,
+                        menu_text(kTabNames[k]));
+            if (k == TAB_GAME && u.phase == updates::Available)
+                dl->AddCircleFilled(ImVec2(p.x + widths[k] + 7 * scale, p.y + tab_h * 0.34f), 0.20f * fs,
+                                    menu_pal().accent);
+            int modified = opt_page_modified(kPageIds[k]);
+            if (modified > 0) {
+                char count[16];
+                snprintf(count, sizeof count, "%d", modified);
+                ImFont *mono = menu_font_mono() ? menu_font_mono() : ImGui::GetFont();
+                dl->AddText(mono, fs * 0.72f, ImVec2(p.x + widths[k] + 5 * scale, p.y + 2 * scale),
+                            menu_pal().accent, count);
+            }
+            ImGui::PopID();
+            x += widths[k] + gap;
+        }
+        if (g_tab_line_x < 0 || !anim) g_tab_line_x = active_x, g_tab_line_w = active_w;
+        else {
+            float k = fminf(1.0f, dt * 14.0f);   // settles in roughly 200 ms at any refresh rate
+            g_tab_line_x += (active_x - g_tab_line_x) * k;
+            g_tab_line_w += (active_w - g_tab_line_w) * k;
+            if (fabsf(g_tab_line_x - active_x) < 0.5f * scale) g_tab_line_x = active_x;
+            if (fabsf(g_tab_line_w - active_w) < 0.5f * scale) g_tab_line_w = active_w;
+        }
+        dl->AddRectFilled(ImVec2(win.x + g_tab_line_x, win.y + body_y + tab_h - 3 * scale),
+                          ImVec2(win.x + g_tab_line_x + g_tab_line_w, win.y + body_y + tab_h),
+                          menu_pal().accent, 1.5f * scale);
+        dl->AddLine(ImVec2(win.x + st.WindowPadding.x, win.y + body_y + tab_h),
+                    ImVec2(win.x + ImGui::GetWindowWidth() - st.WindowPadding.x, win.y + body_y + tab_h),
+                    menu_pal().border, 1.0f);
+        content_x = st.WindowPadding.x;
+        content_y = body_y + tab_h + st.ItemSpacing.y;
+        body_h -= tab_h + st.ItemSpacing.y;
+        g_nav_pos = (float)g_tab;
+    } else if (style == STYLE_SIDEBAR) {
         // ReShade-like: the sections as chips across the top of the side panel, five to a row; the page takes
         // the panel's whole width under them. A click or A on a chip selects it; the modified counter rides
         // after the label.
@@ -2218,7 +2304,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - st.WindowPadding.x - cw - rw - qw - st.ItemSpacing.x * 2,
                                y + cont_press * 2.0f * scale));
     ImGui::PushStyleColor(ImGuiCol_Button, menu_theme_light() ? ImVec4(0.145f, 0.149f, 0.161f, 1) : ImVec4(0.36f, 0.47f, 0.68f, 1));   // primary, darkened for white text
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, menu_theme_light() ? ImVec4(0.153f, 0.235f, 0.392f, 1) : ImVec4(0.42f, 0.54f, 0.76f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, menu_theme_light() ? ImVec4(0.361f, 0.416f, 0.482f, 1) : ImVec4(0.42f, 0.54f, 0.76f, 1));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.97f, 0.98f, 1, 1));
     if (ImGui::Button(cont, ImVec2(cw, 0))) set_open(0);
     cont_press += ((ImGui::IsItemActive() ? 1.0f : 0.0f) - cont_press) * bk;
@@ -2726,9 +2812,11 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
         set_open(0);
         return 0;
     }
-    static int g_style_light = -1;
-    if (g_style_light != (int)menu_theme_light()) {   // the theme row switched: repaint from the new palette
+    static int g_style_light = -1, g_style_herencia = -1;
+    if (g_style_light != (int)menu_theme_light() ||
+        g_style_herencia != (int)menu_style_herencia()) {   // theme/presentation switched: repaint
         g_style_light = (int)menu_theme_light();
+        g_style_herencia = (int)menu_style_herencia();
         style_init(g_base_style);
         g_style_scale = 0;
     }

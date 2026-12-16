@@ -1,7 +1,7 @@
 // The overlay's two themes, both the usb_monitor panel tokens (globals.css): Herencia dark and its light
-// theme (ivory paper, navy ink, steel), the default. TOTK_MENU_THEME picks it live; every
-// hand-drawn colour of the menu reads this palette, so a switch repaints rows, sidebar and description bar at
-// once. Present path only (ImGui).
+// theme (broken white, carbon black, brass gold and steel details), the default. TOTK_MENU_THEME picks it
+// live; every hand-drawn colour of the menu reads this palette, so a switch repaints rows, tabs and the
+// description bar at once. Present path only (ImGui).
 #pragma once
 #include <string.h>
 
@@ -27,6 +27,12 @@ struct MenuPal {
 };
 
 inline bool menu_theme_light(void) { return strcmp(cfg_value("TOTK_MENU_THEME"), "dark") != 0; }
+// Phase 1 of the Control + Herencia redesign applies to the Herencia presentation only; the sidebar and
+// NVIDIA presentations keep their previous palette and density until their own pass.
+inline bool menu_style_herencia(void) {
+    const char *v = cfg_value("TOTK_MENU_STYLE");
+    return strcmp(v, "sidebar") != 0 && strcmp(v, "nvidia") != 0;
+}
 
 // 0..1, set by layout_menu from the open/close (and tab) animation; 1 outside it.
 inline float &menu_fade(void) { static float f = 1.0f; return f; }
@@ -54,7 +60,25 @@ inline const MenuPal &menu_pal(void) {
                                   IM_COL32(168, 116, 42, 255),  IM_COL32(40, 106, 69, 255),
                                   IM_COL32(18, 23, 33, 255),    IM_COL32(92, 106, 123, 255),
                                   IM_COL32(251, 253, 254, 255), IM_COL32(180, 188, 198, 255)};
-    const MenuPal &base = menu_theme_light() ? light : dark;
+    // Control layout, Herencia skin (approved mock): broken white, carbon black, brass gold for the active
+    // mark and steel only in details. The dark variant is the panel's warm black, not a blue-grey theme.
+    static const MenuPal herencia_dark = {IM_COL32(197, 160, 80, 255),  IM_COL32(201, 164, 74, 255),
+                                          IM_COL32(232, 228, 220, 255), IM_COL32(164, 158, 148, 255),
+                                          IM_COL32(118, 112, 102, 255), IM_COL32(58, 50, 40, 255),
+                                          IM_COL32(22, 18, 14, 255),    IM_COL32(38, 33, 27, 255),
+                                          IM_COL32(201, 164, 74, 255),  IM_COL32(108, 176, 137, 255),
+                                          IM_COL32(232, 228, 220, 255), IM_COL32(92, 106, 123, 255),
+                                          IM_COL32(245, 243, 239, 255), IM_COL32(66, 59, 50, 255)};
+    static const MenuPal herencia_light = {IM_COL32(188, 146, 63, 255),  IM_COL32(37, 38, 41, 255),
+                                           IM_COL32(18, 23, 33, 255),    IM_COL32(92, 106, 123, 255),
+                                           IM_COL32(140, 148, 158, 255), IM_COL32(216, 222, 230, 255),
+                                           IM_COL32(251, 253, 254, 255), IM_COL32(233, 238, 243, 255),
+                                           IM_COL32(168, 130, 47, 255),  IM_COL32(40, 106, 69, 255),
+                                           IM_COL32(18, 23, 33, 255),    IM_COL32(92, 106, 123, 255),
+                                           IM_COL32(251, 253, 254, 255), IM_COL32(180, 188, 198, 255)};
+    const MenuPal &base = menu_style_herencia()
+                              ? (menu_theme_light() ? herencia_light : herencia_dark)
+                              : (menu_theme_light() ? light : dark);
     if (menu_fade() >= 1.0f) return base;
     static MenuPal faded;
     faded = base;
