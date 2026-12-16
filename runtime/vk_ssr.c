@@ -59,7 +59,8 @@ void vk_ssr_frame(void) {
     unsigned v = cfg_version();
     if (S.cfg_seen == v + 1) return;
     S.cfg_seen = v + 1;
-    S.surf = choice("TOTK_SURFACE_REFLECTIONS", "soft", "sharp");
+    const char *sr = cfg_get("TOTK_SURFACE_REFLECTIONS");
+    S.surf = sr && !strcmp(sr, "sharp") ? 2 : sr && !strcmp(sr, "soft") ? 1 : 0;
     const char *d = cfg_get("TOTK_SSR_DEBUG");   // 1: what reflects (surfaces cyan); 2: the reflections alone
     S.debug = d && *d ? atoi(d) : 0;
 }
