@@ -411,6 +411,21 @@ static int track(void) { return dl_active() || D.fg; }
 // resolve (vk_dlaa_t2x_resolved), as DLSS's follows a frame it ran on.
 static int t2x_wanted(void) { return vk_smaa_mode() == 3 && !dl_active() && !D.fg; }
 int vk_dlaa_fg_on;               // D.fg for vk_exec_draw.c's per-draw test (vk_dlaa_hud)
+// Flag para el caller de cada draw: vk_dlaa_draw solo tiene trabajo si se sigue la escena (upscaler o frame
+// generation) o si SMAA T2x quiere su jitter. -1 hasta el primer present (el caller llama, como antes),
+// 0 sin trabajo (ni llama), 1 con trabajo. Lo refresca vk_dlaa_frame en cada present, así un cambio del
+// menú (FXAA a smaa_t2x, upscaler, frame generation) entra en el present siguiente, como el resto de hooks.
+volatile int vk_dlaa_draw_on = -1;
+static void draw_flag_refresh(void) {
+    __atomic_store_n(&vk_dlaa_draw_on, track() || t2x_wanted(), __ATOMIC_RELAXED);
+}
+// 1 mientras vk_dlaa_skip_draw puede tener que saltar un draw aunque el modo sea el FXAA del juego: el
+// upscaler escribió la imagen escalada (D.up) o FSR corrió en el sitio (D.done con D.fsr y sin D.up).
+// Lo refrescan los sitios que mueven D.up/D.done/D.fsr; el caller de cada draw lo mira en línea.
+volatile int vk_dlaa_skip_active;
+static void skip_active_refresh(void) {
+    __atomic_store_n(&vk_dlaa_skip_active, D.up || (D.done && !D.up && D.fsr), __ATOMIC_RELAXED);
+}
 
 int vk_upscaler_running(void) {
     return dl_active() && D.evals ? (D.fsr ? D.fsr : UPSCALER_DLSS) : UPSCALER_OFF;
@@ -1917,6 +1932,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
         D.end_fence = ex->fence, D.end_pos = ex->pos;
         __atomic_store_n(&D.ended, 1, __ATOMIC_RELEASE);
         D.done = 1, D.fx_frames++;
+        skip_active_refresh();
         *j = (VkExecJob){.kind = VK_JOB_DLSS};   // DLAA in place
         return 1;
     }
@@ -1973,6 +1989,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
         res_sizes(o, s);
         if (dl_active() && D.color.width < o[0]) return 0;   // wait for the scaling pass
         D.done = 1;
+        skip_active_refresh();
         if (!track()) return 0;   // following the scene for SMAA alone: no record of the upscaler's is due
         *j = (VkExecJob){.kind = VK_JOB_DLSS};   // DLAA in place; without DLSS frame generation's motion, at any size
         return 1;
@@ -1983,6 +2000,7 @@ int vk_dlaa_plan(const VkExec *ex, VkExecJob *j) {
     if (ex->pass_ncolor == 1 && c->image && !z->image && scene_color(c->format) && c->width > D.color.width &&
         c->width == o[0] && c->height == o[1] && c->samples <= 1 && !c->is3d) {
         D.done = 1;
+        skip_active_refresh();
         if (!track()) return 0;   // following the scene for SMAA alone: no record of the upscaler's is due
         *j = (VkExecJob){.kind = VK_JOB_DLSS, .scene = *c};
         return 1;
@@ -2036,7 +2054,7 @@ static void fg_motion(VkExec *ex) {
     uint64_t c0 = kern_now_ns();
     VkExecTarget zt;
     VkImageView zv;
-    if (!ex->chunked) D.done = 1;   // chunked, the scan set it when it planned this record
+    if (!ex->chunked) D.done = 1, skip_active_refresh();   // chunked, the scan set it when it planned this record
     vk_exec_barrier(ex);   // what drew the scene is done (no pass is open here)
     D.jdepth = z->image;   // the scene depth note_camera knows the scene's draws by in the next frame
     static int said;
@@ -2198,6 +2216,7 @@ void vk_dlaa_exec(VkExec *ex, const VkExecJob *j) {
     if (!dl_active()) return fg_motion(ex);
     if (!t.tex) return evaluate(ex, NULL);
     D.up = 1;
+    skip_active_refresh();
     evaluate(ex, &t);
 }
 
@@ -2285,9 +2304,13 @@ void vk_dlaa_frame(void) {
             D.fx_seen = D.fx_open = D.fx_bad = D.fx_comp = 0, D.fx_steady = 0;
             D.nodepth = D.glight = D.light_z = VK_NULL_HANDLE;
             D.hold = 0;
+            draw_flag_refresh();
+            skip_active_refresh();
             return;
         }
     }
+    draw_flag_refresh();
+    skip_active_refresh();
     if (!track() && vk_smaa_mode() < 2) return;   // SMAA's frames reset the scene's tracking too (vk_smaa_plan reads it)
     static unsigned fx_seen;   // the cfg_version read, + 1 (0: never)
     static int fx_after;
@@ -2305,6 +2328,7 @@ void vk_dlaa_frame(void) {
     else if (D.hold) D.hold--;
     if (!D.done) D.jit_ok = 0;
     D.armed = D.done = D.jit_used = D.gbuf = D.ended = D.up = D.ids_ok = 0;
+    skip_active_refresh();
     D.nodepth = D.glight = D.light_z = VK_NULL_HANDLE;
     D.zc_src = VK_NULL_HANDLE;   // the motion depth is this frame's only
     D.cam_addr = 0;
@@ -2372,16 +2396,19 @@ static uint64_t spirv_hash(const GfxShader *s) {
 }
 
 int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
-    static uint64_t frame_read = ~0ull;
-    static int fxaa = 1;
-    static int mode = 1;   // the FXAA setting's mode (vk_smaa_mode): 0 off, 1 the game's FXAA, 2 SMAA, 3 SMAA T2x
     // fxaa = 0 reports once whether it found the game's FXAA draw: the first skip, or a minute of frames (3600) with
-    // none, which is what a translator change that moves FXAA_FS looks like on every GPU, with or without DLSS
-    static uint64_t fx_off_frames;
-    static int fx_found, fx_reported;
-    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (f != frame_read) {   // once a frame: the menu switches it live
-        frame_read = f, mode = vk_smaa_mode();
+    // none, which is what a translator change that moves FXAA_FS looks like on every GPU, with or without DLSS.
+    // Atómicos: los contextos de un replay por chunks resuelven y cuentan a la vez.
+    static volatile uint64_t fx_off_frames, fx_counted_frame;
+    static volatile int fx_found, fx_reported;
+    // El modo se resuelve una vez por submission y contexto (ex->dlaa_skip_*), no por draw: antes cada draw
+    // cargaba el contador de frames y comparaba, y los estáticos compartidos se pisaban entre chunks. Un
+    // cambio del menú entra en la submission siguiente; dentro de una, el modo es uno solo.
+    int mode;   // the FXAA setting's mode (vk_smaa_mode): 0 off, 1 the game's FXAA, 2 SMAA, 3 SMAA T2x
+    if (ex->dlaa_skip_fence == ex->fence) {
+        mode = ex->dlaa_skip_mode;
+    } else {
+        mode = vk_smaa_mode();
         // an upscaler's picture is already anti-aliased, and SMAA that could not be made leaves the frame to the
         // game's FXAA: both read as the FXAA in what follows
         if (mode >= 2 && (dl_active() || !vk_smaa_ready())) mode = 1;
@@ -2390,13 +2417,17 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
         // still replaces the scaling draw below (D.up) and FSR in place still skips the FXAA it sharpens over:
         // that is the resolution pipeline the player picked, not a post effect over the menu.
         if (mode != 1 && menu_title_open()) mode = 1;
-        fxaa = mode == 1;
-        if (mode == 0 && !fx_found && !fx_reported && ++fx_off_frames == 3600) {
-            fx_reported = 1;
-            rt_log("dlaa: fxaa = 0 found no draw of the game's FXAA in %llu frames (its fragment shader is not in "
-                   "FXAA_FS): the FXAA stays on", (unsigned long long)fx_off_frames);
+        ex->dlaa_skip_fence = ex->fence, ex->dlaa_skip_mode = mode;
+        if (mode == 0 && !__atomic_load_n(&fx_found, __ATOMIC_RELAXED)) {
+            uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+            if (__atomic_exchange_n(&fx_counted_frame, f, __ATOMIC_RELAXED) != f &&
+                __atomic_add_fetch(&fx_off_frames, 1, __ATOMIC_RELAXED) == 3600 &&
+                !__atomic_exchange_n(&fx_reported, 1, __ATOMIC_RELAXED))
+                rt_log("dlaa: fxaa = 0 found no draw of the game's FXAA in 3600 frames (its fragment shader is not in "
+                       "FXAA_FS): the FXAA stays on");
         }
     }
+    int fxaa = mode == 1;
     // FSR 3.1 or FSR 4 in place (the scene as large as the output, so no scaling draw follows) goes without the game's
     // FXAA on every frame, as codexx-dev found for FSR (pull request #1245, vk_dlaa.c vk_dlaa_skip_draw there), and
     // keeps the tonemap that follows it (the comment after FXAA_FS). Measured there on 1.4.3 at a 2560x1440 scene and
@@ -2450,16 +2481,14 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader *fs) {
             }
             return 0;
         }
-        if (!fx_found) {
-            fx_found = 1;
+        if (!__atomic_exchange_n(&fx_found, 1, __ATOMIC_RELAXED)) {
             rt_log("dlaa: %s replaces the game's FXAA (fragment shader %016llx, target format %d)",
                    mode == 3 ? "SMAA T2x" : "SMAA", (unsigned long long)h, (int)ex->color[0].format);
         }
         if (!ex->chunked) vk_smaa_run(ex, &ex->color[0]);
         return 1;
     }
-    if (!fxaa && !fx_found) {
-        fx_found = 1;
+    if (!fxaa && !__atomic_exchange_n(&fx_found, 1, __ATOMIC_RELAXED)) {
         rt_log("dlaa: fxaa = 0 skips the game's FXAA (fragment shader %016llx)", (unsigned long long)h);
     }
     return !fxaa;

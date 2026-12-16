@@ -2486,7 +2486,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     perf_tick(plat_now_ns(), t);
     amiibo_tick();
     bool open = g_open.load(std::memory_order_relaxed);
-    const updates::State &u = updates::poll();
+    const updates::State &u = updates::poll(open);
     static bool first_check = true;
     if (first_check && u.phase != updates::Checking && u.phase != updates::Idle) {
         first_check = false;
