@@ -624,7 +624,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MENU_PAUSE] = "Pause game in menu",
     [UI_MENU_MENU_PAUSE_DESC] = "Opening the menu pauses the game completely, the way losing the window focus does: the world stops behind the menu and resumes where it stopped when you close it. Off keeps the world running. Applies at once.\nPerformance: no impact while playing.",
     [UI_MENU_VIDEO_RECORD] = "Video recording (F9)",
-    [UI_MENU_VIDEO_RECORD_DESC] = "F9 records up to 20 seconds of presented frames, real and generated, as a 720p MP4 with a frame list beside it. Applies at once.\nPerformance: recording copies each presented frame; the encoder drops frames instead of blocking the game.",
+    [UI_MENU_VIDEO_RECORD_DESC] = "F9 records up to 20 seconds of presented frames, real and generated, as an MP4 with a frame list beside it. Applies at once.\nPerformance: recording copies each presented frame; the encoder drops frames instead of blocking the game. Lower resolution below sinks fps less.",
+    [UI_MENU_VIDEO_RECORD_RES] = "Recording resolution",
+    [UI_MENU_VIDEO_RECORD_RES_DESC] = "Height of the F9 recording. 540p is the default: enough to see frame-generation ghosting and much cheaper than 720p while falling. Applies to the next recording.\nPerformance: lower records cheaper; 720p costs the most fps.",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Shows \"Playing TotK Recomp\" with the play time in your Discord status while the "
                                  "game runs. discord_app_id and discord_image in totk.ini choose the application.\nPerformance: negligible impact.",
@@ -6078,7 +6080,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MENU_PAUSE] = "Pausar el juego en el menú",
     [UI_MENU_MENU_PAUSE_DESC] = "Abrir el menú pausa el juego por completo, como cuando la ventana pierde el foco: el mundo se detiene detrás del menú y sigue donde estaba al cerrarlo. Apagado, el mundo sigue corriendo. Se aplica al momento.\nRendimiento: sin impacto jugando.",
     [UI_MENU_VIDEO_RECORD] = "Grabación de vídeo (F9)",
-    [UI_MENU_VIDEO_RECORD_DESC] = "F9 graba hasta 20 segundos de fotogramas presentados, reales y generados, como MP4 720p con la lista de fotogramas al lado. Se aplica al momento.\nRendimiento: grabar copia cada fotograma presentado; el codificador descarta fotogramas en vez de bloquear el juego.",
+    [UI_MENU_VIDEO_RECORD_DESC] = "F9 graba hasta 20 segundos de fotogramas presentados, reales y generados, como MP4 con la lista de fotogramas al lado. Se aplica al momento.\nRendimiento: grabar copia cada fotograma presentado; el codificador descarta fotogramas en vez de bloquear el juego. Menos resolución abajo hunde menos los fps.",
+    [UI_MENU_VIDEO_RECORD_RES] = "Resolución de grabación",
+    [UI_MENU_VIDEO_RECORD_RES_DESC] = "Altura de la grabación F9. 540p por defecto: sobra para ver el ghosting del frame generation y cuesta mucho menos que 720p cayendo. Se aplica a la próxima grabación.\nRendimiento: menos resolución graba más barato; 720p es lo que más fps cuesta.",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Muestra \"Jugando a TotK Recomp\" con el tiempo de juego en tu estado de Discord "
                                  "mientras el juego está abierto. discord_app_id y discord_image en totk.ini eligen "

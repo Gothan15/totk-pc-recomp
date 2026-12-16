@@ -462,6 +462,7 @@ static const char *const known[] = {
     "VB_USED",
     "VERT_PLUS",
     "VIDEO_RECORD",
+    "VIDEO_RECORD_RES",
     "VK_DYN_A2C",
     "VK_DYN_VERTEX",
     "VK_NO_FLOAT64",
@@ -529,6 +530,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SCREENSHOT", "display"},
     {"SCREENSHOT_DIR", "display"},
     {"VIDEO_RECORD", "display"},
+    {"VIDEO_RECORD_RES", "display"},
     {"PERF_OVERLAY", "display"},
     {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"},
@@ -858,7 +860,8 @@ static const CfgMeta metas[] = {
     {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
     {"FG_MIN_DRAWN", "50", "0..60", LIVE},
     {"FG_ASYNC_FLIP", "1", "0|1", RESTART},   // vk_backend.c present_main: flip pacing on its own thread (read at start)
-    {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records 720p MP4 (video_record.cpp)   // vk_fg.cpp vk_fg_wanted: suspend FG below this drawn rate (0: never)
+    {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records MP4 (video_record.cpp)
+    {"VIDEO_RECORD_RES", "540", "480|540|720", LIVE},   // gfx_present.c rec_collect: recording height cap; 540 default so recording sinks fps less
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},

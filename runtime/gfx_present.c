@@ -1161,15 +1161,18 @@ static void shot_collect(unsigned slot) {
 }
 
 
-// Video F9: la copia de ese slot ya completo; se reduce a 720p y se entrega al grabador etiquetada
+// Video F9: la copia de ese slot ya completo; se reduce a la altura de TOTK_VIDEO_RECORD_RES
+// (540 por defecto: a 720p grabar hundia los fps en caida) y se entrega al grabador etiquetada
 // real/generado. Corre en el present pero solo copia pixeles: codificar va en el hilo del grabador.
 static void rec_collect(unsigned slot) {
     int w = g_rec_pending[slot].w, h = g_rec_pending[slot].h;
     if (w <= 0 || h <= 0) return;
     VkCtx *c = vk_ctx();
     vmaInvalidateAllocation(c->vma, g_cap_alloc[slot], 0, VK_WHOLE_SIZE);
-    int ow = w > 1280 ? 1280 : w & ~1, oh = (int)((int64_t)h * ow / w) & ~1;
-    if (oh > 720) { oh = 720; ow = (int)((int64_t)w * oh / h) & ~1; }
+    int target = cfg_int("TOTK_VIDEO_RECORD_RES");
+    if (target != 480 && target != 540 && target != 720) target = 540;
+    int oh = h > target ? target : h & ~1;
+    int ow = (int)((int64_t)w * oh / h) & ~1;
     if (ow <= 0 || oh <= 0) return;
     uint8_t *px = malloc((size_t)ow * oh * 4);
     if (!px) return;
@@ -1326,7 +1329,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                      g_sc_ext.height, cw, ch, g_scaler};
     int overlay;
     if (pair == 2) {
-        overlay = g_sc_view[idx] && g_overlay_on;
+        overlay = g_sc_view[idx] && g_overlay_on && (menu_is_open() || menu_closing());
     } else {
         overlay = g_sc_view[idx] &&
                   menu_overlay_frame(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), &mt, &menu_shot);
@@ -1559,7 +1562,9 @@ static void menu_pause_main(void *arg) {
         plat_rmutex_lock(&g_pl);
         int have = g_last.valid;
         plat_rmutex_unlock(&g_pl);
-        int want = have && menu_is_open() && cfg_bool("TOTK_MENU_PAUSE");
+        // closing counts too: the repeats drive the fade-out over the frozen frame, so no menu
+        // pieces are left on the swapchain while the guest takes its time resuming
+        int want = have && (menu_is_open() || menu_closing()) && cfg_bool("TOTK_MENU_PAUSE");
         if (want != applied) {
             applied = want;
             oe_set_menu_pause(want);

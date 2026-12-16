@@ -970,6 +970,10 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_MOVIE_ASPECT", UI_MENU_MOVIE_ASPECT, movie_aspect, 2, UI_MENU_MOVIE_ASPECT_DESC);
     opt_toggle("TOTK_SCREENSHOT", UI_MENU_SCREENSHOT, UI_MENU_SCREENSHOT_DESC);
     opt_toggle("TOTK_VIDEO_RECORD", UI_MENU_VIDEO_RECORD, UI_MENU_VIDEO_RECORD_DESC);
+    static const char *const rec_res[] = {"480", "540", "720"};
+    static const char *const rec_res_names[] = {"480p", "540p", "720p"};
+    opt_choice_list("TOTK_VIDEO_RECORD_RES", UI_MENU_VIDEO_RECORD_RES, rec_res, rec_res_names, 3,
+                    UI_MENU_VIDEO_RECORD_RES_DESC);
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
     opt_group(UI_MENU_GROUP_FRAME);
@@ -985,6 +989,9 @@ static void tab_screen(float scale) {
     static const UiTextId fg_pacing[] = {UI_MENU_FG_PACING_SYMMETRIC, UI_MENU_FG_PACING_LEGACY};
     opt_choice("TOTK_FG_PACING", UI_MENU_FG_PACING, fg_pacing, 2, UI_MENU_FG_PACING_DESC);
     opt_slider("TOTK_FG_MIN_DRAWN", UI_MENU_FG_MIN_DRAWN, 0, 60, UI_MENU_FG_MIN_DRAWN_DESC, 5, "%.0f fps");
+    opt_toggle("TOTK_FG_ASYNC_FLIP", UI_MENU_FG_ASYNC_FLIP, UI_MENU_FG_ASYNC_FLIP_DESC);
+    static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
+    opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     opt_group(UI_MENU_HDR_GROUP);
     opt_toggle("TOTK_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
     opt_slider("TOTK_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
@@ -1094,9 +1101,9 @@ static void update_card(const updates::State &u, float scale) {
     const float height = title_h + ImGui::GetFrameHeight() + 2 * pad;
     const ImVec2 q(p.x + width, p.y + height);
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    const ImU32 gold = IM_COL32(236, 194, 84, 255);
-    dl->AddRectFilled(p, q, available ? IM_COL32(236, 194, 84, 15) : IM_COL32(0, 0, 0, 40), 9 * scale);
-    dl->AddRect(p, q, available ? IM_COL32(236, 194, 84, 150) : IM_COL32(255, 255, 255, 40), 9 * scale);
+    const ImU32 gold = menu_faded(IM_COL32(236, 194, 84, 255));
+    dl->AddRectFilled(p, q, menu_faded(available ? IM_COL32(236, 194, 84, 15) : IM_COL32(0, 0, 0, 40)), 9 * scale);
+    dl->AddRect(p, q, menu_faded(available ? IM_COL32(236, 194, 84, 150) : IM_COL32(255, 255, 255, 40)), 9 * scale);
     dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + pad, p.y + pad * 0.7f),
                 available ? gold : ImGui::GetColorU32(ImGuiCol_Text), status, nullptr, inner);
     ImGui::BeginGroup();
@@ -1464,8 +1471,6 @@ static void tab_menu(float scale) {
     opt_toggle("TOTK_MENU_PAUSE", UI_MENU_MENU_PAUSE, UI_MENU_MENU_PAUSE_DESC);
     if (rt_game_version != 143) opt_disable_next(UI_MENU_FREECAM_PAD_V143);   // the patch set is 1.4.3's only
     opt_toggle("TOTK_EXIT_BUTTONS", UI_MENU_EXIT_BUTTONS, UI_MENU_EXIT_BUTTONS_DESC);
-    static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
-    opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     opt_toggle("TOTK_DISCORD_RPC", UI_MENU_DISCORD_RPC, UI_MENU_DISCORD_RPC_DESC);
     opt_end();
 }
@@ -1568,8 +1573,6 @@ static void tab_advanced(float scale) {
     opt_choice("TOTK_ONE_PER_CORE", UI_MENU_ONE_PER_CORE, ab, 3, UI_MENU_ONE_PER_CORE_DESC);
     opt_choice("TOTK_KWORK", UI_MENU_KWORK, ab, 3, UI_MENU_KWORK_DESC);
     opt_toggle("TOTK_TIMER_1MS", UI_MENU_TIMER_1MS, UI_MENU_TIMER_1MS_DESC);
-    opt_toggle("TOTK_FG_ASYNC_FLIP", UI_MENU_FG_ASYNC_FLIP, UI_MENU_FG_ASYNC_FLIP_DESC);
-
     opt_group(UI_MENU_GROUP_SHADERS);
     static const UiTextId wait[] = {UI_MENU_PIPE_WAIT_DEFAULT, UI_MENU_PIPE_WAIT_DRAW};
     opt_choice("TOTK_PIPE_WAIT", UI_MENU_PIPE_WAIT, wait, 2, UI_MENU_PIPE_WAIT_DESC);
@@ -1884,6 +1887,10 @@ static const char *const kPageIds[TAB_COUNT] = {"##screen", "##graphics", "##gam
 // slides the window in and out (closing keeps laying out, disabled, until the fade ends) and cross-fades tabs.
 enum { STYLE_HERENCIA, STYLE_SIDEBAR, STYLE_NVIDIA };
 static float g_menu_anim;        // 0 closed, 1 open; eased in layout_menu
+extern "C" int menu_closing(void) {
+    return !g_open.load(std::memory_order_relaxed) && g_menu_anim > 0.001f &&
+           cfg_bool("TOTK_MENU_ANIM") != 0;
+}
 static float g_tab_anim = 1;     // 0 at a tab switch, 1 settled
 static float g_nav_pos;          // the active section's indicator, eased toward g_tab (vertical styles)
 static int menu_style(void) {
@@ -1895,15 +1902,26 @@ static float ease01(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 
 static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::State &u, bool closing) {
     const int style = menu_style();
     const bool anim = cfg_bool("TOTK_MENU_ANIM") != 0;
-    float dt = ImGui::GetIO().DeltaTime;
-    dt = dt < 0 ? 0 : dt > 0.05f ? 0.05f : dt;
+    // Real elapsed time, not ImGui's DeltaTime: DeltaTime is capped and only advances on presents,
+    // so after closing, a guest that takes a second to present again left menu pieces on screen.
+    // A linear rate over ~180 ms also always finishes, where the old exponential crawl lingered.
+    static uint64_t last_anim_ns;
+    static int last_closing = -1;
+    uint64_t now_ns = plat_now_ns();
+    // a direction change starts a fresh animation: the idle time before it is not animation time
+    float dt = last_anim_ns && (int)closing == last_closing ? (float)((now_ns - last_anim_ns) / 1e9)
+                                                             : 1.0f / 60;
+    last_anim_ns = now_ns;
+    last_closing = closing;
+    dt = dt < 0 ? 0 : dt > 0.25f ? 0.25f : dt;
     if (!anim) g_menu_anim = closing ? 0 : 1, g_tab_anim = 1;
     else {
-        g_menu_anim += ((closing ? 0.0f : 1.0f) - g_menu_anim) * fminf(1.0f, dt / 0.20f * 2.2f);
-        if (fabsf(g_menu_anim - (closing ? 0 : 1)) < 0.01f) g_menu_anim = closing ? 0 : 1;
+        float step = dt / 0.18f;
+        g_menu_anim = closing ? fmaxf(0.0f, g_menu_anim - step) : fminf(1.0f, g_menu_anim + step);
         g_tab_anim = fminf(1.0f, g_tab_anim + dt / 0.16f);
     }
     const float e = ease01(g_menu_anim);
+    menu_fade() = e;   // hand-drawn colours fade with the window (menu_theme.h)
     const int dim = (int)((style == STYLE_SIDEBAR ? 90 : style == STYLE_NVIDIA ? 165 : 140) * e);
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)w, (float)h), IM_COL32(0, 0, 0, dim));
     float ww, wh;
@@ -1943,7 +1961,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
         ImVec2 wp = ImGui::GetWindowPos();
         float ly = wp.y + ImGui::GetCursorPosY() - st.ItemSpacing.y * 0.5f;
         dl->AddRectFilled(ImVec2(wp.x, ly), ImVec2(wp.x + ImGui::GetWindowWidth(), ly + 2 * scale),
-                          IM_COL32(118, 185, 0, 255));
+                          menu_faded(IM_COL32(118, 185, 0, 255)));
     }
 
     bool typing = !closing && ImGui::GetIO().WantTextInput;
@@ -2005,7 +2023,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
                         k == g_tab ? menu_pal().fg : menu_pal().dim, label);
             if (k == TAB_GAME && u.phase == updates::Available)
                 dl->AddCircleFilled(ImVec2(p.x + chip_w - 10 * scale, p.y + 10 * scale), 0.22f * fs,
-                                    IM_COL32(236, 194, 84, 255));
+                                    menu_faded(IM_COL32(236, 194, 84, 255)));
             int modified = opt_page_modified(kPageIds[k]);
             if (modified > 0) {
                 char count[16];
@@ -2036,7 +2054,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
             float iw = side_w - 16 * scale, ih = side_step - 8 * scale;
             dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), menu_pal().surface2, 5 * scale);
             dl->AddRectFilled(ImVec2(p.x, p.y + 6 * scale), ImVec2(p.x + 3 * scale, p.y + ih - 6 * scale),
-                              style == STYLE_NVIDIA ? IM_COL32(118, 185, 0, 255) : menu_pal().accent, 1.5f * scale);
+                              style == STYLE_NVIDIA ? menu_faded(IM_COL32(118, 185, 0, 255)) : menu_pal().accent,
+                              1.5f * scale);
         }
         for (int k = 0; k < TAB_COUNT; k++) {
             ImGui::SetCursorPos(ImVec2(st.WindowPadding.x, body_y + k * side_step));
@@ -2059,7 +2078,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
                         menu_text(kTabNames[k]));
             if (k == TAB_GAME && u.phase == updates::Available)   // the update badge, gold as upstream's tab dot
                 dl->AddCircleFilled(ImVec2(p.x + iw - 14 * scale, p.y + ih * 0.5f), 0.22f * fs,
-                                    IM_COL32(236, 194, 84, 255));
+                                    menu_faded(IM_COL32(236, 194, 84, 255)));
             int modified = opt_page_modified(kPageIds[k]);
             if (modified > 0) {
                 char count[16];
@@ -2088,6 +2107,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
     ImGui::SetCursorPos(ImVec2(content_x + (1 - tab_e) * 14 * scale,
                                content_y + ImGui::GetFrameHeight() + st.ItemSpacing.y));
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, tab_e);
+    menu_fade() = e * tab_e;
     if (g_focus_page == g_tab) {
         opt_focus_first();
         g_focus_page = -1;
@@ -2111,6 +2131,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
     case TAB_ADVANCED: tab_advanced(scale); break;
     }
     ImGui::PopStyleVar();
+    menu_fade() = e;
 
     // the description bar: the focused or hovered row's description, always visible, over a rule
     float desc_y = ImGui::GetWindowHeight() - st.WindowPadding.y - foot_h - desc_h;
@@ -2230,6 +2251,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
         set_open(0);
     ImGui::End();
     ImGui::PopStyleVar();   // the open/close fade
+    menu_fade() = 1.0f;
 }
 
 // a changed setting still waits for its write to totk.ini (opt_save_tick) or for its folders to start (folders_tick)

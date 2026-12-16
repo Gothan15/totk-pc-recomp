@@ -1,4 +1,4 @@
-// Grabacion F9: MP4 720p H.264 con Media Foundation (NVENC si Windows lo ofrece), frames reales y
+// Grabacion F9: MP4 H.264 (540p por defecto, TOTK_VIDEO_RECORD_RES) con Media Foundation (NVENC si Windows lo ofrece), frames reales y
 // generados etiquetados en un txt lateral. Cola acotada en hilo propio: si el codificador se atrasa
 // se descartan frames y se cuentan en el txt; el present nunca espera al codificador.
 #include "video_record.h"
@@ -65,7 +65,7 @@ void run(int w, int h) {
     if (ok) {
         out_t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
         out_t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
-        set_attr(out_t, MF_MT_AVG_BITRATE, 20000000);
+        set_attr(out_t, MF_MT_AVG_BITRATE, h >= 720 ? 16000000 : h >= 540 ? 9000000 : 6000000);
         set_attr(out_t, MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         MFSetAttributeSize(out_t, MF_MT_FRAME_SIZE, w, h);
         MFSetAttributeRatio(out_t, MF_MT_FRAME_RATE, 120, 1);

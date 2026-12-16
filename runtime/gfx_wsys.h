@@ -26,5 +26,5 @@ enum { GFX_WINDOW_WINDOWED, GFX_WINDOW_BORDERLESS, GFX_WINDOW_EXCLUSIVE };
 int gfx_cfg_window_mode(void);             // TOTK_WINDOW_MODE, else TOTK_FULLSCREEN (1 = borderless)
 void *wsys_monitor_handle(void);           // HMONITOR on Win32, NULL elsewhere (exclusive swapchain)
 void gfx_screenshot_request(void);
-void gfx_video_toggle(void);   // F9: 720p MP4 of presented frames, real and generated (video_record.cpp)         // F12: the next presented game frame goes to a PNG (gfx_present.c)
+void gfx_video_toggle(void);   // F9: MP4 of presented frames, real and generated (video_record.cpp)         // F12: the next presented game frame goes to a PNG (gfx_present.c)
 void gfx_cfg_window_size(int *w, int *h);  // TOTK_WINDOW_SIZE, the default when unparsable or out of range

@@ -294,9 +294,11 @@
 # F12 saves the picture as presented (effects and HUD included) as a PNG in the capturas folder beside the game;
 # screenshot_dir moves it, screenshot = 0 turns the key off.
 # screenshot = 1
-# F9 records up to 20 s of presented frames (real and generated) as 720p MP4 in capturas,
+# F9 records up to 20 s of presented frames (real and generated) as MP4 in capturas,
 # with a .txt sidecar labelling each frame real/gen. video_record = 0 turns the key off.
 # video_record = 1
+# Recording height: 480, 540 (default, sinks fps least while falling) or 720.
+# video_record_res = 540
 # fg_async_flip = 1  (Screen menu, frame rate group; flip pacing on its own thread, restart to apply)
 # screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
