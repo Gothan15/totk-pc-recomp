@@ -266,6 +266,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             cfg_save();
             note_applied();   // what cfg_get reads now (the environment may still override it)
         }
+        if (w == VK_F9 && !(l & (1 << 30))) gfx_video_toggle();
         if (w == VK_F12 && !(l & (1 << 30))) gfx_screenshot_request();   // reserved key: never a game bind
         break;
     case WM_APP_SETTINGS:

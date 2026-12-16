@@ -377,7 +377,7 @@ static void present_main(void *arg) {
     // from the previous present keeps the shown times on the grid, the way a flip queue presents a finished frame at
     // its slot (DXGI, Android Swappy).
     flip_ready_mode = rt_knob("PRESENT_READY", "0");
-    int async_flip = rt_knob("FG_ASYNC_FLIP", "1") != 0;   // TOTK_FG_ASYNC_FLIP (Avanzado): flip pacing on its own thread
+    int async_flip = cfg_bool("TOTK_FG_ASYNC_FLIP");   // TOTK_FG_ASYNC_FLIP (Avanzado): flip pacing on its own thread
     // TOTK_FG_DRAWN (job, the default, or issued): which submission value present_pair waits for before the generated
     // picture. "job" is the frame's own last submission, captured in present_image when the job was queued; "issued"
     // reads vk_sync_issued() here, when this thread takes the job (with TOTK_FG_ASYNC_FLIP the previous pair may

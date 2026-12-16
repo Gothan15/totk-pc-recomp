@@ -193,6 +193,7 @@ static void handle(const SDL_Event *e) {
             cfg_save();
             note_applied();
         }
+        if (e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) gfx_video_toggle();
         if (e->key.scancode == SDL_SCANCODE_F12 && !e->key.repeat) gfx_screenshot_request();
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
