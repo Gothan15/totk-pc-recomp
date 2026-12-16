@@ -16,7 +16,7 @@ frametime: exit: 600 frames in 10.0 s, mean 60.0 fps, 1% low 38.0 fps, over 25 m
 perf: frame 120: interval avg 16.67 ms max 30.0 ms (60.0 fps); render thread blocked: pacing 40% fence 10% drain 0% pipeline build 0% shader xlate 0% texture 0% (astc 0%); pipelines built in background 0, draws skipped pending 0, waited 0, waiting for a shader 0, one-shot waited 0; textures uploaded 0 re-uploaded 0; slowest frame: xlate 0.0 ms texture 0.0 ms (astc 0.0) pipeline 0.0 ms fence 0.0 ms; shaders: 1 keys, 1 translated; render busy avg 5.00 ms; replay avg 8.00 ms; ab 0/60; world 10.0 s; main avg 4.00 ms; workers avg 2.00 ms; per frame: draws 100.0 (of 100.0 seen), passes 10.0, dispatches 5.0, submits 2.0
 perf: frame 120: gpu avg 6.00 ms; fence wait per frame: render thread 1.00 ms, other threads 0.50 ms; vram 3000.0 of 6000.0 MiB; ram working set 4000.0 MiB, private 3500.0 MiB; bound: cpu
 fx times: ao 2.000/3.000 ms (n=100), niebla 1.000/1.500 ms (n=100), godrays 0.500/0.900 ms (n=50), color real 0.800/1.000 ms (n=100)
-fx context: color_preset=natural brightness=0 contrast=100 saturation=100 gamma=1.00 auto_exposure=off speed=50 comp=+0 god_rays=light vol_fog=vanilla ao=xegtao/high strength=100 radius=100 aa=smaa_t2x shadow_far=own_plus water=natural dark_nights=off weather=unknown (no host source; label the route)
+fx context: color_preset=natural brightness=0 contrast=100 saturation=100 gamma=1.00 god_rays=light vol_fog=vanilla ao=xegtao/high strength=100 radius=100 aa=smaa_t2x weather=unknown (no host source; label the route)
 perf: slow frame 121: 55.0 ms; blocked pipeline 0.0 xlate 0.0 texture 0.0 astc 0.0 fence 0.0 pacing 0.0
 """
 
