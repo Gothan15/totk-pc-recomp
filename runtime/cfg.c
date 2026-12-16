@@ -689,6 +689,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MEMORY", "performance"},
     {"MIRROR_LAZY", "performance"},
     {"TEX_ALIAS", "performance"},
+    {"VRAM_HEADROOM", "performance"},
     {"TEX_VRAM_PRESSURE", "performance"},
     {"TEX_RELEASED_MIB", "performance"},
     {"TEX_RAW", "performance"},
@@ -952,6 +953,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_DEFER", "1", "0|1", RESTART},
     {"FREE_CORES", "0", "0|1", RESTART},
     {"TIMER_1MS", "1", "0|1", RESTART},
+    {"SPIN", "1", "0|1", RESTART},   // kernel.c: 0 keeps the virtual core while polling
     // shaders and pipelines
     {"PIPE_WAIT", "default", "default|draw", RESTART},
     {"PIPE_SKIP", "fullscreen", "strict|any|fullscreen", RESTART},
@@ -979,6 +981,7 @@ static const CfgMeta metas[] = {
     {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
     {"TEX_ALIAS", "1", "0|1", RESTART},
     {"SCENE_STORAGE_ALWAYS", "1", "0|1", RESTART},   // vk_contact.c: 1 = storage permanente en la escena (defecto); 0 = solo si AO/contacto lo pide al arrancar (A/B)
+    {"VRAM_HEADROOM", "1", "0|1", RESTART},   // vk_headroom.c: spare half-block per memory type
     {"TEX_VRAM_PRESSURE", "90", "0..100", RESTART},
     {"TEX_RELEASED_MIB", "256", "0..65536", RESTART},
     {"TEX_RAW", "1", "0|1", RESTART},

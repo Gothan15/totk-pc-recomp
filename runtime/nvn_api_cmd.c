@@ -2011,6 +2011,10 @@ void nvn_submit_prepare(const uint64_t *handles, int n) {
     }
     for (int i = 0; i < n; i++) resolve_deferred((const uint8_t *)(uintptr_t)handles[i], 0, log ? &log : NULL);
     if (log) memcpy(ubo_log.h, handles, sizeof *handles * (size_t)n), ubo_log.nh = (uint32_t)n, ubo_log.valid = 1;
+    if (now % 7200 == 0)
+        rt_log("nvn: deferred binds at submit %llu: %llu reads, %llu changed", (unsigned long long)now,
+               (unsigned long long)__atomic_load_n(&def_reads, __ATOMIC_RELAXED),
+               (unsigned long long)__atomic_load_n(&def_changed, __ATOMIC_RELAXED));
     if (maincopy_count) maincopy_submit(handles, n, now);
     maincopy_log(now);
     endhand_log();
