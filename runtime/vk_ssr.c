@@ -1,5 +1,5 @@
-// Screen-space reflections (TOTK_WATER_REFLECTIONS: off, natural, clear; TOTK_SURFACE_REFLECTIONS: off, soft, sharp;
-// both read at each present): the world mirrored on TotK's water and on its smooth surfaces. What reflects, the ray
+// Screen-space reflections (TOTK_SURFACE_REFLECTIONS: off, soft, sharp; read at each present): the world
+// mirrored on TotK's smooth surfaces. What reflects, the ray
 // and its limits: runtime/shaders/ssr.comp.
 //
 // Where it runs: at the point of the contact shadows (vk_contact.c), which follows the frame for both: after the pass
@@ -37,9 +37,9 @@
 
 static struct {
     int ok;                      // -1 not built, 0 failed, 1 ready
-    int water, surf, debug;      // the settings as of the last present (vk_ssr_frame): 0 off, 1 natural / soft, 2 clear / sharp
+    int surf, debug;             // the setting as of the last present (vk_ssr_frame): 0 off, 1 soft, 2 sharp
     unsigned cfg_seen;           // cfg_version leída, + 1 (0: nunca): sin cambio de ajustes no se relee la config
-    int logged_water, logged_surf;
+    int logged_surf;
     int no_gbuf;                 // the G-buffer lacked target 0 or 3: logged once
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
@@ -52,25 +52,19 @@ static struct {
         VkImageView copy_view, out_view;
     } work;
     uint64_t runs;
-} S = {.ok = -1, .logged_water = -1, .logged_surf = -1};
-
-static int choice(const char *name, const char *one, const char *two) {
-    const char *v = cfg_value(name);
-    return !strcmp(v, one) ? 1 : !strcmp(v, two) ? 2 : 0;
-}
+} S = {.ok = -1, .logged_surf = -1};
 
 void vk_ssr_frame(void) {
-    // Cacheado por cfg_version (como SMAA y color): cada present releía tres claves aunque nada hubiera cambiado.
+    // Cacheado por cfg_version (como SMAA y color): cada present releía las claves aunque nada hubiera cambiado.
     unsigned v = cfg_version();
     if (S.cfg_seen == v + 1) return;
     S.cfg_seen = v + 1;
-    S.water = choice("TOTK_WATER_REFLECTIONS", "natural", "clear");
     S.surf = choice("TOTK_SURFACE_REFLECTIONS", "soft", "sharp");
-    const char *d = cfg_get("TOTK_SSR_DEBUG");   // 1: what reflects (water magenta, surfaces cyan); 2: the reflections alone
+    const char *d = cfg_get("TOTK_SSR_DEBUG");   // 1: what reflects (surfaces cyan); 2: the reflections alone
     S.debug = d && *d ? atoi(d) : 0;
 }
 
-int vk_ssr_wanted(void) { return S.ok != 0 && (S.water || S.surf); }
+int vk_ssr_wanted(void) { return S.ok != 0 && S.surf; }
 
 static int image2d(uint32_t w, uint32_t h, uint32_t mips, VkFormat format, VkImageUsageFlags usage, VkImage *img,
                    VmaAllocation *mem, VkImageView *view) {
@@ -124,7 +118,7 @@ static int init(void) {
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                            .bindingCount = 5, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 80};
     VkSamplerCreateInfo sn = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
                               .minFilter = VK_FILTER_NEAREST, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
                               .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
@@ -221,13 +215,13 @@ static void blit(VkCommandBuffer cb, VkImage src, uint32_t sl, uint32_t slayer, 
 }
 
 void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
-    int water = S.water, surf = S.surf;
-    if (water != S.logged_water || surf != S.logged_surf) {
-        static const char *const wn[3] = {"off", "natural", "clear"}, *const sn[3] = {"off", "soft", "sharp"};
-        if (S.logged_water >= 0 || water || surf) rt_log("ssr: water reflections %s, surface reflections %s", wn[water], sn[surf]);
-        S.logged_water = water, S.logged_surf = surf;
+    int surf = S.surf;
+    if (surf != S.logged_surf) {
+        static const char *const sn[3] = {"off", "soft", "sharp"};
+        if (S.logged_surf >= 0 || surf) rt_log("ssr: surface reflections %s", sn[surf]);
+        S.logged_surf = surf;
     }
-    if ((!water && !surf) || !init()) return;
+    if (!surf || !init()) return;
     const VkExecTarget *scene = &j->scene, *depth = &j->depth, *cls = &j->aux[0], *nrm = &j->aux[1];
     if (!scene->img || !depth->img || !cls->img || !nrm->img) {
         if (!S.no_gbuf) rt_log("ssr: no reflections: the G-buffer has no RGBA8 target 0 (object classes) or 3 (normal)");
@@ -277,10 +271,9 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
                                                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                        .pImageInfo = infos[i]};
     float noise = vk_dlaa_resolving() ? (float)fmod((double)(S.runs % 64) * 0.6180339887, 1.0) : 0.0f;
-    float pc[24] = {j->pc[0], j->pc[1], j->pc[2], NEAR_M,
+    float pc[20] = {j->pc[0], j->pc[1], j->pc[2], NEAR_M,
                     (float)w, (float)h, 1.0f / (float)k->w, 1.0f / (float)k->h,
                     STEPS, (float)S.debug, noise, RAY_M,
-                    water ? 1.0f : 0.0f, 0.02f, water == 2 ? 0.08f : 0.25f, 12.0f,
                     surf ? 1.0f : 0.0f, 0.5f, 0.04f, (float)last,
                     surf == 1 ? 0.15f : 0.0f, 0, 0, 0};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, in_place ? S.pipe_scene : S.pipe);
@@ -314,5 +307,5 @@ void vk_ssr_release(void) {
     if (S.layout) vkDestroyPipelineLayout(c->device, S.layout, NULL);
     if (S.dsl) vkDestroyDescriptorSetLayout(c->device, S.dsl, NULL);
     memset(&S, 0, sizeof S);
-    S.ok = S.logged_water = S.logged_surf = -1;
+    S.ok = S.logged_surf = -1;
 }

@@ -1,6 +1,6 @@
-"""The natural AO composite and the adaptive XeGTAO quality keep their shape.
+"""The natural AO composite keeps its shape.
 
-    python tests/ao_adaptive_natural_check.py
+    python tests/ao_natural_check.py
 
 The composite (runtime/shaders/contact_shadow.comp) is calibrated so mid-distance ground is not washed
 grey and the fog already in the scene colour is not darkened with it: one distance fade, full to 45 m,
@@ -9,9 +9,7 @@ edge or the domain edge), a 0.40 visibility floor however strong the setting, th
 the fake multi-bounce lift. This reads those constants back out of the shader and evaluates the fade, so
 an edit that moves one fails here instead of in a screenshot.
 
-The adaptive quality (runtime/vk_contact.c, TOTK_AO_ADAPTIVE) is off by default and, when on, steps the
-preset down and up across a wide frame-time band with a dwell between steps; the thresholds and the
-default are checked the same way. No game files, no build.
+No game files, no build.
 """
 import re
 import sys
@@ -27,8 +25,6 @@ def smoothstep(a, b, x):
 
 def main():
     shader = (ROOT / 'runtime/shaders/contact_shadow.comp').read_text(encoding='utf-8')
-    contact = (ROOT / 'runtime/vk_contact.c').read_text(encoding='utf-8')
-    cfg = (ROOT / 'runtime/cfg.c').read_text(encoding='utf-8')
     problems = []
 
     fade = re.search(r'fade = mix\(([\d.]+), 1\.0, 1\.0 - smoothstep\(([\d.]+), ([\d.]+), z\)\);', shader)
@@ -61,21 +57,10 @@ def main():
         if needle not in shader:
             problems.append(f'contact_shadow.comp: {what} is gone')
 
-    if '{"AO_ADAPTIVE", "0", "0|1", LIVE}' not in cfg:
-        problems.append('runtime/cfg.c: AO_ADAPTIVE is not a live setting defaulting to 0 (off)')
-    band = re.search(r'C\.adapt_ema_ms > ([\d.]+)f && C\.adapt_quality > 0 \? -1\s*\n\s*: '
-                     r'C\.adapt_ema_ms < ([\d.]+)f', contact)
-    if not band:
-        problems.append('runtime/vk_contact.c: the adaptive step band was not found')
-    elif float(band.group(2)) >= float(band.group(1)):
-        problems.append(f'runtime/vk_contact.c: adaptive band {band.group(2)}..{band.group(1)} ms has no '
-                        'hysteresis gap')
-    if 'adapt_dwell_ns = now + 1500000000ull' not in contact:
-        problems.append('runtime/vk_contact.c: the adaptive dwell between steps is gone')
 
     for problem in problems:
         print(problem)
-    print(f'ao_adaptive_natural_check: {len(problems)} problems')
+    print(f'ao_natural_check: {len(problems)} problems')
     return 1 if problems else 0
 
 

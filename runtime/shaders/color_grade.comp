@@ -4,8 +4,8 @@
 // Rec. 709 luma, then a power curve: the order and ranges of STS78721's colour profiles (issue #136).
 //
 // Fork addition (grade modes 1, 2 and 3, COLOR_PRESET = naturalfrio, natural and awakened): mode 3 is the
-// BotW Awakened 0.9 ReShade preset's colour chain at its own values, in the preset's order after its SSDO
-// (the AO mode of the same name in contact_shadow.comp): Deband, Technicolor2, Clarity, Tonemap,
+// BotW Awakened 0.9 ReShade preset's colour chain at its own values, in the preset's order: Deband,
+// Technicolor2, Clarity, Tonemap,
 // LiftGammaGain, AmbientLight, Vignette. It needs a third stage for AmbientLight (below). Mode 1 is the
 // BotW Awakened-lite
 // 0.9 preset with the Natural Frio
@@ -26,47 +26,18 @@
 // quarter size), and stage 2 (this shader, binding 2 = the blurred luma) applies Clarity and the rest of the chain.
 // The four adjustments sit between LiftGammaGain and the vignette, as in grade mode 1; at the preset's own values
 // they are the identity, so the tone is the preset's.
-//
-// Depth-aware sharpening (TOTK_SHARPEN_DEPTH, vk_color.c): on the final stage (the plain dispatch, or grade
-// mode 1's stage 2) the source colour is sharpened before the adjustments, by an amount the scene depth at
-// binding 3 sets: full on near and middle ground, a quarter of it in the far distance, none on the sky (the
-// far plane). Only the luma detail of the four neighbours counts, each neighbour weighted down across a depth
-// edge, and the result is clamped near the neighbours' own range, so silhouettes and HUD text grow no halo;
-// a small detail floor keeps dither and banding from being amplified. The depth is the G-buffer's linear
-// depth copied at the lighting composite, sampled by picture coordinate, so a render scale below 100 % or an
-// upscaler leaves it smaller than the picture but aligned. The title and game menus never reach this pass
-// (menu_fx_blocked in vk_color.c).
-//
-// Chromatic aberration and film grain (TOTK_CHROMATIC_ABERRATION and TOTK_FILM_GRAIN, vk_color.c, both
-// 0..100, 0 = off, live) ride the same final stage, so they inherit that gate: the title and game menus get
-// neither, and the HUD, part of the picture, takes both. The aberration is the lens kind: the source fetch
-// itself is split, red sampled displaced radially outward and blue the same amount inward (green stays), the
-// displacement zero at the centre and growing with the square of the aspect-corrected radius, scaled by the
-// picture height so a given setting fringes the same at any resolution; at 100 red sits about 4 picture
-// pixels out at a 1080p corner. It runs before the sharpening and the grade, on the plain dispatch's source
-// and on grade mode 1's intermediate alike (stage 1 fetches plain: the cascade's blurred luma stays
-// unfringed). The grain is last, over the finished picture and its vignette: monochrome, a fresh hash pattern
-// every present (the frame counter, generated presents included), strongest in shadows and midtones and
-// easing off in highlights, as film grain reads. Neither runs on an HDR10 output, where the PQ encode takes
-// this pass's place. Their GPU time rides this pass's fx_times entry.
 layout(local_size_x = 16, local_size_y = 8) in;
 // Which parts of the chain run is a specialization constant per pipeline (vk_color.c grade_pipe), not a
-// push-constant branch: a stage-1 pipeline carries no Clarity, Tonemap, sharpening or grain code at all,
+// push-constant branch: a stage-1 pipeline carries no Clarity or Tonemap code at all,
 // and a plain adjustments pipeline carries none of the grade chain, so each dispatch runs only its own
 // effects instead of the whole file's register pressure. The values mirror the push constants below,
 // which stay for the amounts; the picture is the same either way.
 layout(constant_id = 0) const int GRADE = 0;     // pc.grade
 layout(constant_id = 1) const int STAGE = 0;     // pc.stage
-layout(constant_id = 2) const int SHARPEN = 0;   // pc.sharpen > 0
-layout(constant_id = 3) const int CA = 0;        // pc.ca > 0
-layout(constant_id = 4) const int GRAIN = 0;     // pc.grain > 0
-layout(constant_id = 5) const int DITHER = 0;    // pc.dither > 0
-layout(constant_id = 6) const int EXPOSURE = 0;  // pc.exposure != 0
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
 layout(binding = 2) uniform sampler2D blursrc;   // grade mode 1, stage 2: the blurred luma (r16f, quarter size)
-layout(binding = 3) uniform sampler2D depthsrc;  // sharpening: the scene's linear depth (r32f, view distance);
-                                                  // grade mode 3 stage 3: AmbientLight's 1x1 mean colour instead
+layout(binding = 3) uniform sampler2D meansrc;   // grade mode 3 stage 3: AmbientLight's 1x1 mean colour
 layout(binding = 4) uniform sampler2D dirtsrc;   // grade mode 3 stage 3: AmbientLight's DirtOVR overlay
 layout(push_constant) uniform P {
     ivec2 offset;   // the crop rectangle's corner in src
@@ -75,14 +46,6 @@ layout(push_constant) uniform P {
     int grade;      // 1: Natural Frio, 2: Natural (same chain, neutral), 3: Awakened, 0: adjustments only
     int stage;      // grade modes only: 1 = Deband + Technicolor2, 2 = Clarity..LiftGammaGain (mode 3 stops
                     // there, into a second intermediate), 3 = mode 3's AmbientLight, adjustments and vignette
-    float exposure; // auto exposure correction in stops (0 when off)
-    float sharpen;  // depth-aware sharpening amount, 0..0.85 (0 when off or no depth was captured)
-    float znear;    // the linear depth's near plane in metres (0: it reads as distance / zfar)
-    float zfar;     // the linear depth's far plane in metres (its 1.0)
-    float ca;       // chromatic aberration 0..1 (0 when off; the final stage only)
-    float grain;    // film grain 0..1 (0 when off; the final stage only)
-    uint frame;     // present counter seeding the grain, advancing on every recorded present
-    float dither;   // shadow dither amount in 8-bit steps (1 while dark nights are on, else 0)
 } pc;
 
 // SweetFX Technicolor2 (Strength and Brightness are the same in both presets that use it here).
@@ -240,107 +203,6 @@ vec3 clarity(vec3 orig, float blurred) {
     return clamp(c, 0.0, 1.0);
 }
 
-// The depth-aware sharpening of the source colour c at p (see the file head). Neighbour colours are clamped
-// to the crop, neighbour depths sampled by picture coordinate at one picture pixel aside.
-vec3 sharpen_depth(vec3 c, ivec2 p) {
-    // Smart Sharp style (after the ReShade effect of that name), replacing the old four-neighbour Laplacian:
-    // that amplified single-pixel detail, which is exactly what crawls (shimmer) when the camera moves.
-    // Here the detail is measured against a wide Gaussian low-pass (3x3 plus the cross at two pixels), an
-    // edge mask keeps flat and noisy texture (grass, distant ground) out, a soft threshold drops the rest,
-    // and the result is clamped inside the neighbours' own range with no widening, so no new extrema and
-    // no halo pair to flicker from frame to frame. Depth still weights the blur and fades the amount.
-    // The depth binding's sampler is nearest (vk_color.c record_grade), so a texelFetch at the scaled
-    // coordinate returns the very texel texture() would, without the filtering path: thirteen of them
-    // a pixel here. The depth image may be smaller than the picture (a render scale, an upscaler).
-    vec2 dscale = vec2(textureSize(depthsrc, 0)) / vec2(pc.size);
-    ivec2 dlast = textureSize(depthsrc, 0) - 1;
-    float lc = clamp(texelFetch(depthsrc, clamp(ivec2((vec2(p) + 0.5) * dscale), ivec2(0), dlast), 0).r, 0.0, 1.0);
-    if (lc >= 0.999) return c;   // the sky and everything at the far plane: nothing to sharpen, only noise
-    float dc = pc.znear + lc * (pc.zfar - pc.znear);   // metres
-    float amount = pc.sharpen * mix(1.0, 0.10, smoothstep(15.0, 120.0, dc));
-    float centre = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float wsum = 4.0, lsum = 4.0 * centre;   // the Gaussian centre weight
-    vec3 lo = c, hi = c;
-    float gx = 0.0, gy = 0.0;
-    for (int dy = -2; dy <= 2; dy++)
-        for (int dx = -2; dx <= 2; dx++) {
-            if (dx == 0 && dy == 0) continue;
-            if (abs(dx) == 2 && abs(dy) == 2) continue;          // corners of the wide ring: no weight
-            if (abs(dx) + abs(dy) == 3) continue;                 // keep 3x3 + cross at two pixels
-            ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), pc.size - 1);
-            vec3 n = texelFetch(src, q + pc.offset, 0).rgb;
-            lo = min(lo, n), hi = max(hi, n);
-            float ln = clamp(texelFetch(depthsrc, clamp(ivec2((vec2(q) + 0.5) * dscale), ivec2(0), dlast), 0).r,
-                             0.0, 1.0);
-            float dn = pc.znear + ln * (pc.zfar - pc.znear);
-            float rel = abs(dn - dc) / max(dc, 1.0);
-            float dw = 1.0 / (1.0 + (rel / 0.04) * (rel / 0.04));   // across a depth edge: another surface
-            float gw = (abs(dx) + abs(dy) == 2 && (dx == 0 || dy == 0)) ? 0.5
-                     : (dx == 0 || dy == 0) ? 2.0 : 1.0;            // Gaussian-ish falloff
-            float nl = dot(n, vec3(0.2126, 0.7152, 0.0722));
-            wsum += gw * dw;
-            lsum += gw * dw * nl;
-            if (dy == 0 && abs(dx) == 1) gx += float(dx) * nl;
-            if (dx == 0 && abs(dy) == 1) gy += float(dy) * nl;
-        }
-    float detail = centre - lsum / wsum;
-    // Edge mask: real contours (a steady gradient) get the sharpening; flat areas and per-pixel noise,
-    // whose gradient is incoherent, get almost none -- that noise is the shimmer.
-    float edge = smoothstep(0.015, 0.10, length(vec2(gx, gy)) * 0.5);
-    detail = sign(detail) * max(abs(detail) - 0.004, 0.0);   // soft threshold above dither and aliasing
-    vec3 outc = c + vec3(detail * amount * edge);
-    return clamp(outc, lo, hi);   // no widening: never past the neighbours, so nothing new to crawl
-}
-
-// The chromatic-aberration fetch of the source colour at p (see the file head). The displaced samples are
-// bilinear (binding 0's sampler is linear; the plain texelFetch path is unaffected by filtering) and clamped
-// to the crop rectangle, so a corner never pulls in whatever sits outside the picture (black bars, another
-// HUD width's margin).
-vec3 fetch_ca(ivec2 p) {
-    vec2 size = vec2(pc.size);
-    vec2 d = ((vec2(p) + 0.5) / size - 0.5) * vec2(size.x / size.y, 1.0);   // aspect-corrected, centre 0
-    vec2 disp = d * dot(d, d) * (pc.ca * size.y * 0.0037);   // picture pixels; ~4 out at a 1080p corner at 100
-    vec2 base = vec2(pc.offset + p) + 0.5;
-    vec2 lo = vec2(pc.offset) + 0.5, hi = vec2(pc.offset + pc.size) - 0.5;
-    vec2 src_size = vec2(textureSize(src, 0));
-    vec3 c;
-    c.r = texture(src, clamp(base + disp, lo, hi) / src_size).r;   // red outward
-    c.g = texelFetch(src, p + pc.offset, 0).g;                     // green stays
-    c.b = texture(src, clamp(base - disp, lo, hi) / src_size).b;   // blue inward
-    return c;
-}
-
-uint grain_hash(uint x) {
-    x ^= x >> 16, x *= 0x7feb352du, x ^= x >> 15, x *= 0x846ca68bu, x ^= x >> 16;
-    return x;
-}
-
-// The film grain over the finished colour c at p (see the file head): two hashes make a triangular
-// distribution (no hard-edged uniform noise), one value for all three channels, and the amplitude follows
-// the luma down so highlights stay clean while shadows and midtones carry the grain.
-vec3 film_grain(vec3 c, ivec2 p) {
-    uint seed = grain_hash(uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca6bu ^ pc.frame * 0xc2b2ae35u);
-    float n1 = float(seed >> 8) * (1.0 / 16777216.0);
-    float n2 = float(grain_hash(seed ^ 0x27d4eb2fu) >> 8) * (1.0 / 16777216.0);
-    float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    return c + vec3((n1 + n2 - 1.0) * pc.grain * 0.10 * (1.0 - 0.55 * luma));
-}
-
-// Shadow dither for dark nights (vk_color.c): the darkened sky's gradients live in the first few 8-bit
-// codes, so without this the moon's halo and the clouds band in visible steps. A static triangular hash
-// of +-1 code, fading out by quarter tone, breaks the steps without shimmering between frames or lifting
-// the black sky on average.
-vec3 shadow_dither(vec3 c, ivec2 p) {
-    float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    float fade = 1.0 - smoothstep(0.10, 0.30, luma);
-    if (fade <= 0.0) return c;
-    uint seed = grain_hash(uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca6bu ^ 0x27d4eb2fu);
-    float n1 = float(seed >> 8) * (1.0 / 16777216.0);
-    float n2 = float(grain_hash(seed ^ 0xc2b2ae35u) >> 8) * (1.0 / 16777216.0);
-    return c + vec3((n1 + n2 - 1.0) * pc.dither * (1.0 / 255.0) * fade);
-}
-
-
 // AmbientLight (by Ganossa, MIT; the BotW Awakened 0.9 preset's values: alInt 2.052001, alThreshold
 // 16.384001, alAdapt 0.768, adaptation on, warm dirt overlay, lens off, dither on), the last colour effect
 // of the preset before its vignette. The blurred highlight field comes finished from
@@ -355,7 +217,7 @@ vec3 ambient_light(vec3 c, ivec2 p) {
     vec3 high_orig = high;
     high += high_orig * high;                              // the dirt term, no dirt texture (AL_DirtTex off)
     high += high_orig * texture(dirtsrc, uv).rgb;          // the warm overlay (AL_Adaptive warm, alDirtOVInt 1)
-    vec3 detect_low = texture(depthsrc, vec2(0.5)).rgb / 4.215;
+    vec3 detect_low = texture(meansrc, vec2(0.5)).rgb / 4.215;
     float low = sqrt(0.241 * detect_low.r * detect_low.r + 0.691 * detect_low.g * detect_low.g +
                      0.068 * detect_low.b * detect_low.b);
     low = pow(low * 1.25, 2.0);
@@ -375,9 +237,7 @@ vec3 ambient_light(vec3 c, ivec2 p) {
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, pc.size))) return;
-    // the aberration splits the fetch itself, on the final stage only (stage 1's intermediate stays plain)
-    // grade 3's stage 3 reads the second intermediate plain: the fetch split already ran in its stage 2
-    vec3 c = CA != 0 && (GRADE == 0 || STAGE == 2) ? fetch_ca(p) : texelFetch(src, p + pc.offset, 0).rgb;
+    vec3 c = texelFetch(src, p + pc.offset, 0).rgb;
     if (GRADE != 0 && STAGE == 1) {
         // First half: Deband, then Technicolor2. Natural Frio keeps the preset's ColorStrength and Saturation;
         // Natural balances the strength across channels and keeps more of the colour (see the file head).
@@ -388,7 +248,6 @@ void main() {
         imageStore(dst, p, vec4(c, 1.0));
         return;
     }
-    if (SHARPEN != 0) c = sharpen_depth(c, p);   // the final stage only (stage 1 returned above)
     if (GRADE != 0 && STAGE == 2) {
         // Second half: Clarity over the blurred luma, then Tonemap (Saturation -0.05) and LiftGammaGain -- the
         // preset's values for Natural Frio, neutral lift/gamma and a barely warm gain for Natural -- then the
@@ -406,15 +265,12 @@ void main() {
         }
     }
     if (GRADE == 3 && STAGE == 3) c = ambient_light(c, p);
-    // the auto exposure correction first, then the four adjustments
-    if (EXPOSURE != 0) c *= exp2(pc.exposure);
+    // the four adjustments
     c += pc.adj.x;
     c = (c - 0.5) * pc.adj.y + 0.5;
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, pc.adj.z);
     c = max(c, vec3(0.0));
     if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
     if (GRADE != 0) c = vignette(c, p);
-    if (GRAIN != 0) c = film_grain(c, p);   // last, over the finished picture
-    if (DITHER != 0) c = shadow_dither(c, p);   // then the dark-night shadow dither, before quantising
     imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
 }

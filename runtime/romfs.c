@@ -1224,53 +1224,10 @@ static void camera_overlay(void) {
 }
 
 #define ENVPAL "Pack/EnvPalette.pack.zs"
-#define BOOTUP "Pack/Bootup.Nin_NX_NVN.pack.zs"
-// Darker nights with TOTK_DARK_NIGHTS (dark_nights.c), in two halves: the Bootup pack with the surface and
-// sky climates that name no time table given one (without it the authored night palettes never rule on the
-// surface and darkening them does nothing), and the EnvPalette pack with those palettes darkened and
-// neutralised. The base of each is the pack as served by then (a mod's packs stay the base, and a climate a
-// mod already assigned keeps its table), else the RomFS original; the dictionary is the RomFS's own. This
-// runs before restbl_overlay: the rebuilt Bootup archive and its grown climate members need their resource
-// size entries raised there, which a generated overlay only gets as a mod's file or at the manifest's
-// priority, so the served Bootup is raised to that priority when no mod serves it.
-static void dark_nights_overlay(void) {
-    static const char keeps[] = "the nights keep the game's brightness";
-    const char *value = cfg_get("TOTK_DARK_NIGHTS");
-    if (!dark_nights_level()) {
-        if (value && *value && strcmp(value, "off"))
-            rt_log("dark nights: TOTK_DARK_NIGHTS=%s is not off, light or strong; the nights keep the game's brightness",
-                   value);
-        return;
-    }
-    Overlay *dic_base;
-    size_t dn;
-    void *dic = read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps);
-    if (!dic) return;
-    Overlay *base, *env_base, *tt_base;
-    size_t n, out_n = 0, env_n = 0, tt_n = 0;
-    void *env = read_served(ENVPAL, &env_base, &env_n, keeps);
-    void *tt = read_served("Pack/EnvPaletteTimeTable.pack.zs", &tt_base, &tt_n, keeps);
-    void *in = read_served(BOOTUP, &base, &n, keeps), *out = NULL;
-    int ok = in && dark_nights_bootup_build(BOOTUP, in, n, dic, dn, env, env_n, tt, tt_n, &out, &out_n);
-    free(in);
-    free(env);
-    free(tt);
-    if (ok && serve_generated(BOOTUP, base, out, out_n, "dark nights", "climate time tables", keeps))
-        for (size_t k = 0; k < noverlay; k++)
-            if (!strcmp(overlays[k].name, BOOTUP) && overlays[k].prio < 1) overlays[k].prio = 1;
-    in = read_served(ENVPAL, &base, &n, keeps);
-    out = NULL;
-    out_n = 0;
-    ok = in && dark_nights_pack_build(ENVPAL, in, n, dic, dn, &out, &out_n);
-    free(in);
-    if (ok) serve_generated(ENVPAL, base, out, out_n, "dark nights", "darker night palettes", keeps);
-    free(dic);
-}
-
 // The open world's palette pack with the native fog turned off (vk_fog.c), when TOTK_VOL_FOG replaces it
-// with our volumetric fog: the base is the pack as served by then (a mod's palette, dark nights' patch),
-// else the RomFS original; the dictionary is the RomFS's own. Served after dark nights, so its night
-// colours stay and only the fog fields are overridden. The cave pack is never touched.
+// with our volumetric fog: the base is the pack as served by then (a mod's palette), else the RomFS
+// original; the dictionary is the RomFS's own. Only the fog fields are overridden. The cave pack is
+// never touched.
 static void vol_fog_overlay(void) {
     static const char keeps[] = "the native fog stays (and no volumetric fog replaces it)";
     const char *value = cfg_get("TOTK_VOL_FOG");
@@ -1566,8 +1523,7 @@ static void overlay_init(void) {
     overlay_contest();
     mods_overlay_log();
     layout_overlay(port_layout, out[0], out[1], wide);
-    dark_nights_overlay();   // before the size table: its rebuilt Bootup pack needs its entries raised there
-    vol_fog_overlay();   // after dark nights, before the size table for the same reason
+    vol_fog_overlay();   // before the size table: its rebuilt pack needs its entries raised there
     restbl_overlay();
     lw_count_end(LW_FILES);
     int actor_grown = heapdef_overlay();

@@ -1,7 +1,7 @@
 #version 450
 // Volumetric fog of our own (runtime/vk_fog.c), the half-resolution pass: a real raymarch along each
 // pixel's view ray, replacing the game's fog (the palette patch turns the native distance fog, Y-fog
-// and volume mask off in the open world; see dark_nights.c vol_fog_pack_build). Density is a height
+// and volume mask off in the open world; see vol_fog_pack.c vol_fog_pack_build). Density is a height
 // layer pooling below the camera, broken into drifting banks by world-space value noise; the march
 // integrates transmittance front to back, so banks occlude what is behind them and geometry ends the
 // ray through the linear depth. In-scatter is ambient light taken from the lit scene itself (soft
@@ -11,16 +11,6 @@
 // face fades it out under rock, where the cave palettes keep their own fog. Sky pixels march to the
 // cap, so the horizon, where geometry stops at draw distance, fades into fog instead of ending
 // against the sky; overhead the height layer thins and the sky keeps its colour.
-//
-// Light volumetric clouds (TOTK_VOL_CLOUDS=light, pc.misc.w) ride the same half-resolution march and
-// the same blend: two noise-broken slabs, one above the camera and a thinner one below it (the sea of
-// cloud under a sky island), integrated with the fog's transmittance so banks occlude what is behind
-// them and geometry ends the ray as it does for fog. They are a band, not a sky replacement: coverage
-// is thresholded noise, the factor is capped below full, and nothing is added within 100 m. The pass
-// runs before the god rays and their mask reads the blended scene, so a cloud bank in front of the sun
-// cuts the shafts by its own darkening, and the sun phase here already eases off when the shafts are on
-// (pc.misc.z), so the two do not double the light. With the fog itself vanilla the march still runs for
-// the clouds alone (20 steps, cloud noise only inside the slabs); the native fog is then untouched.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D scene;      // the lit scene colour: the ambient tint is read from it
@@ -36,7 +26,7 @@ layout(push_constant) uniform Params {
     vec4 up;      // world Y of a view-space point: dot(up, vec4(view, 1)); w is the camera's world height
     vec4 axis_x;  // world X likewise, and axis_z world Z: the inverse-view rows vk_contact_plan captures
     vec4 axis_z;
-    vec4 misc;    // time in seconds, enclosure bound (0/1), god rays also on (0/1), light clouds on (0/1)
+    vec4 misc;    // time in seconds, enclosure bound (0/1), god rays also on (0/1), unused
 } pc;
 
 float metres(float d) { return pc.proj.w + d * (pc.proj.z - pc.proj.w); }
@@ -114,13 +104,10 @@ void main() {
 
     // The march: exponential steps to the surface (or the cap, for the sky), so near banks get fine
     // steps and the horizon still integrates. Nothing at arm's length.
-    float clouds = pc.misc.w > 0.5 ? 1.0 : 0.0;
-    float fog_on = pc.light.w > 0.5 ? 1.0 : 0.0;   // 0 with vanilla fog: the march is the clouds' alone
-    if (fog_on < 0.5 && dist < 120.0) { imageStore(fog, px, vec4(0.0)); return; }   // no cloud that near
-    float cap = min(dist, clouds > 0.5 ? max(mix(900.0, 1300.0, strong), 1800.0) : mix(900.0, 1300.0, strong));
-    float sigma0 = fog_on * mix(0.0011, 0.0022, strong);
+    float cap = min(dist, mix(900.0, 1300.0, strong));
+    float sigma0 = mix(0.0011, 0.0022, strong);
     float cam_y = pc.up.w;
-    int steps = strong > 0.5 ? 40 : fog_on > 0.5 ? (clouds > 0.5 ? 32 : 28) : 20;
+    int steps = strong > 0.5 ? 40 : 28;
     float jitter = ign(vec2(px));
     float transmittance = 1.0;
     float t_prev = 2.0;
@@ -133,31 +120,12 @@ void main() {
         vec3 wp = world_of(ray * t);
         // Height layer: full density in low ground below the camera, thinning with height above it.
         float height = exp(-max(wp.y - (cam_y - 30.0), 0.0) / 55.0);
-        float density = 0.0;
-        if (fog_on > 0.5) {
-            float n = banks(wp, pc.misc.x);
-            density = sigma0 * height * (0.30 + 1.45 * n * n);
-        }
-        if (clouds > 0.5 && t > 100.0) {
-            // The cloud slabs, relative to the camera so they work on the surface and in the sky alike:
-            // a main deck centred 240 m above it and a thinner sea 340 m below. The noise is only
-            // evaluated inside a slab, which is what keeps the band cheap: most steps of most rays
-            // (ground, near geometry) never pay for it.
-            float dy_up = (wp.y - (cam_y + 240.0)) / 150.0;
-            float dy_down = (wp.y - (cam_y - 340.0)) / 120.0;
-            float slab = exp(-dy_up * dy_up) + 0.7 * exp(-dy_down * dy_down);
-            if (slab > 0.02) {
-                vec3 wind = vec3(pc.misc.x * 2.2, 0.0, pc.misc.x * 0.9);   // clouds drift faster than fog banks
-                float cn = vnoise((wp + wind) * 0.0016) * 0.65 + vnoise((wp + wind * 1.6) * 0.0048) * 0.35;
-                float coverage = smoothstep(0.50, 0.75, cn);   // thresholded: puffs with sky between them
-                density += 0.0050 * slab * coverage * smoothstep(100.0, 260.0, t);
-            }
-        }
+        float n = banks(wp, pc.misc.x);
+        float density = sigma0 * height * (0.30 + 1.45 * n * n);
         transmittance *= exp(-density * dt);
         if (transmittance < 0.02) break;
     }
     float factor = (1.0 - transmittance) * open;
-    if (fog_on < 0.5) factor = min(factor, 0.85);   // clouds alone never fully replace the sky
     factor *= smoothstep(2.0, 14.0, dist);   // nothing at arm's length
     imageStore(fog, px, vec4(inscatter, clamp(factor, 0.0, 1.0)));
 }
