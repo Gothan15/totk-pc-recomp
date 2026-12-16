@@ -305,6 +305,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN_DESC] = "A generated picture between each two the game draws: twice the pictures on screen, the "
                                "game at half the frame limit and the controls about half a frame later. For displays "
                                "of 120 Hz and more. Not with DLSS or HDR. Applies at once.\nPerformance: generation measured about 4.25 ms of GPU and 1.4 ms of CPU per generated frame; it doubles the shown frames without the game drawing more.",
+    [UI_MENU_FG_MVPREV] = "Frame generation object motion",
+    [UI_MENU_FG_MVPREV_STRICT] = "Strict", [UI_MENU_FG_MVPREV_RELAXED] = "Relaxed",
+    [UI_MENU_FG_MVPREV_TRUST] = "Trust c5+c7",
+    [UI_MENU_FG_MVPREV_DESC] = "How last frame's bone (c5) and place (c7) blocks are accepted for object motion. "
+                               "Relaxed keeps fast-turning bones and place matrices the strict check refused, which "
+                               "drew Link twice in generated pictures. Trust takes every c5/c7 copy unchecked, for "
+                               "comparison. Applies at once.\nPerformance: no GPU cost; relaxed compares fewer bytes.",
     [UI_MENU_REALTIME] = "Game speed follows the clock",
     [UI_MENU_REALTIME_DESC] = "Steps the game by real time, so a slow frame does not slow the game down.\nStability: experimental; if something looks wrong, turn this off first.",
     [UI_MENU_CLOTH_REALTIME] = "Cloth on the clock",
@@ -5603,6 +5610,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                "pantalla, el juego a la mitad del límite de fotogramas y los controles, alrededor de "
                                "medio fotograma más tarde. Para pantallas de 120 Hz o más. No funciona con DLSS ni "
                                "HDR. Se aplica al momento.\nRendimiento: generar midió unos 4,25 ms de GPU y 1,4 ms de CPU por fotograma generado; duplica los mostrados sin que el juego dibuje más.",
+    [UI_MENU_FG_MVPREV] = "Movimiento de objetos en framegen",
+    [UI_MENU_FG_MVPREV_STRICT] = "Estricto", [UI_MENU_FG_MVPREV_RELAXED] = "Relajado",
+    [UI_MENU_FG_MVPREV_TRUST] = "Confiar c5+c7",
+    [UI_MENU_FG_MVPREV_DESC] = "Cómo se aceptan los bloques de huesos (c5) y lugar (c7) del fotograma anterior para "
+                               "el movimiento por objeto. Relajado conserva huesos que giran rápido y matrices de "
+                               "lugar que el chequeo estricto rechazaba, lo que dibujaba a Link dos veces en los "
+                               "fotogramas generados. Confiar toma toda copia c5/c7 sin chequeo, para comparar. Se "
+                               "aplica al momento.\nRendimiento: sin coste de GPU; relajado compara menos bytes.",
     [UI_MENU_REALTIME] = "Velocidad del juego según el reloj",
     [UI_MENU_REALTIME_DESC] = "Avanza el juego según el tiempo real, para que un fotograma lento no ralentice el "
                               "juego.\nEstabilidad: experimental; si algo se ve raro, apágalo primero.",

@@ -157,6 +157,7 @@ static const char *const known[] = {
     "EXIT_BUTTONS",
     "FEEDBACK",
     "FG_DEBUG",
+    "FG_MVPREV",
     "FG_OBJECTS",
     "FG_SHOT",
     "FG_SHOT_DIR",
@@ -503,6 +504,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FPS60", "frame rate"},
     {"FRAME_QUEUE", "frame rate"},
     {"FRAME_GEN", "frame rate"},
+    {"FG_MVPREV", "frame rate"},
     {"FG_OBJECTS", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
@@ -842,6 +844,7 @@ static const CfgMeta metas[] = {
     {"FPS60", "1", "0|1", LIVE},
     {"FRAME_QUEUE", "0", "0|1", LIVE},
     {"FRAME_GEN", "off", "off|fsr3", LIVE},   // the generator; vk_fg.cpp vk_fg_engine maps it
+    {"FG_MVPREV", "relaxed", "strict|relaxed|trust", LIVE},   // vk_exec_draw.c mo_mode: last-frame c5/c7 check
     {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records MP4 (video_record.cpp)
     {"VIDEO_RECORD_RES", "540", "480|540|720", LIVE},   // gfx_present.c rec_collect: recording height cap; 540 default so recording sinks fps less
     {"REALTIME", "1", "0|1", RESTART},

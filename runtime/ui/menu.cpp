@@ -980,6 +980,8 @@ static void tab_screen(float scale) {
     row_fps_limit();
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
     opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 2, UI_MENU_FRAME_GEN_DESC);
+    static const UiTextId fg_mvprev[] = {UI_MENU_FG_MVPREV_STRICT, UI_MENU_FG_MVPREV_RELAXED, UI_MENU_FG_MVPREV_TRUST};
+    opt_choice("TOTK_FG_MVPREV", UI_MENU_FG_MVPREV, fg_mvprev, 3, UI_MENU_FG_MVPREV_DESC);
     opt_toggle("TOTK_FRAME_QUEUE", UI_MENU_FRAME_QUEUE, UI_MENU_FRAME_QUEUE_DESC);
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);

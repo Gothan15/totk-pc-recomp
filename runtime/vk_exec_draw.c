@@ -6335,6 +6335,8 @@ static struct {
     uint64_t no_out, storage, no_fs;   // variant without the extra output, with storage resources; no fs
     uint64_t other_cam;          // listed draws left out: their camera block is not the scene camera
     uint64_t lk[14][5];          // last-frame lookups per binding index: none, self, side, nearer, refused (another object)
+    uint64_t mode_frames[3];     // vk_mvobj_execute frames per fg_mvprev mode (strict, relaxed, trust)
+    uint64_t mode_lk[3][2][5];   // unique c5/c7 lookups per mode (none/self/side/nearer/refused), for the A/B log
     uint64_t pv_cmp, pv_diff;    // TOTK_MVPREV_CHECK: last-frame copies compared with this snapshot's neighbour, differing
     uint64_t e_draws, e_pipe, e_dyn, e_push, e_pushw, e_sets, e_vb, e_setw, e_setreuse;   // emitted commands (summary)
 } MO;
@@ -6654,10 +6656,40 @@ static void mvobj_banks(VkExec *ex) {
     plat_mutex_unlock(&mo_lock);
 }
 
+// fg_mvprev (Screen > frame generation, live): how mo_prev_block checks last frame's bone (c5) and place (c7)
+// copies. Strict is the old whole-block check; relaxed is upstream PR #1856 (below); trust takes every found c5/c7
+// copy unchecked, the old mvprev_trust = a0 diagnostic for those two banks only. Read through cfg_version, so a
+// menu change applies to the next candidate draw without a restart; the contexts may race to re-parse on a change
+// and all write the same answer.
+enum { MO_STRICT, MO_RELAXED, MO_TRUST };
+static const char *const mo_mode_names[3] = {"strict", "relaxed", "trust"};
+static int mo_mode(void) {
+    static unsigned seen = ~0u;
+    static int mode = MO_RELAXED;
+    unsigned v = cfg_version();
+    if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v) {
+        const char *s = cfg_value("TOTK_FG_MVPREV");
+        __atomic_store_n(&mode, !strcmp(s, "strict") ? MO_STRICT : !strcmp(s, "trust") ? MO_TRUST : MO_RELAXED,
+                         __ATOMIC_RELEASE);
+        __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
+    }
+    return __atomic_load_n(&mode, __ATOMIC_ACQUIRE);
+}
+
 // 1: old is cur a little changed or the same (every float within 10 %, at least 1.0 and at most 4.0); *changed: not
 // the same. The cap: TotK's world positions are in the thousands, and 10 % of them let another object's block a few
 // units away pass as this one moved; nothing moves 4 units in a frame.
-static int mo_similar(const uint8_t *cur, const uint8_t *old, uint64_t n, int *changed) {
+// relax (fg_mvprev = relaxed, matrix banks c5/c7 only, upstream PR #1856), by how the address rule found the copy.
+// 1, the nearer of two neighbours (MVPREV_NEARER): words 0-2 of each row of four (a 3x4 matrix's rotation and
+// scale) may change by up to 2.5, as a bone turns by up to 180 degrees between two drawn frames, and word 3 (its
+// translation) keeps the rule above with a cap of 16. A galloping horse's legs and a hoverbike rider's head turned
+// 60-120 degrees between frames at 30 drawn fps (bone entries 0.85 -> -0.16, -0.91 -> 0.99) and the 1.0 floor
+// refused them: those parts kept the camera's motion and frame generation drew them twice. 2, the only neighbour
+// bound last frame (MVPREV_SIDE): rotation and scale are not compared and the translation may change by up to
+// 1000, which refuses a teleport or another object's block after a spawn; with the nearer rule on these copies
+// too, upstream measured the double images back (bones of scaled skeletons pass 2.5 as they turn, and place
+// translations went 30-300 between frames on copies that, taken unchecked, drew nothing wrong).
+static int mo_similar(const uint8_t *cur, const uint8_t *old, uint64_t n, int *changed, int relax) {
     *changed = 0;
     if (!memcmp(cur, old, n)) return 1;
     // word by word as integers; float arithmetic only on two normal floats (the blocks hold integers too, and
@@ -6670,7 +6702,13 @@ static int mo_similar(const uint8_t *cur, const uint8_t *old, uint64_t n, int *c
         float fx, fy;
         memcpy(&fx, &x[w], 4), memcpy(&fy, &y[w], 4);
         float dd = fabsf(fx - fy), tol = 0.1f * fabsf(fy);
-        if (dd > (tol < 1.0f ? 1.0f : tol > 4.0f ? 4.0f : tol)) return 0;
+        if (relax == 2) {
+            if ((w & 3) == 3 && dd > 1000.0f) return 0;
+        } else if (relax && (w & 3) != 3) {
+            if (dd > 2.5f) return 0;
+        } else if (dd > (tol < 1.0f ? 1.0f : tol > (relax ? 16.0f : 4.0f) ? (relax ? 16.0f : 4.0f) : tol)) {
+            return 0;
+        }
     }
     *changed = 1;
     return 1;
@@ -6689,7 +6727,7 @@ static uint32_t mo_skip(void) {
 // Last frame's copy of a block, accepted when it is this frame's block a little changed (mo_similar,
 // which see): a block of another object the address rule found would make motion up. 1 and *out: found (the block itself
 // when it is unchanged, *changed 0); 0: none, the draw keeps this frame's block there.
-static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo *out, int *changed) {
+static int mo_prev_block(int mode, int index, const p_bind_buf *u, VkDescriptorBufferInfo *out, int *changed) {
     uint64_t max = LIM.ubo_max, n = u->size < max ? u->size : max, pa;
     int how;
     *changed = 0;
@@ -6707,6 +6745,8 @@ static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo 
     uint64_t c1 = __builtin_ia32_rdtsc();
     __atomic_fetch_add(&MO.cyc[0], c1 - c0, __ATOMIC_RELAXED), __atomic_fetch_add(&MO.ncyc, 1, __ATOMIC_RELAXED), __atomic_fetch_add(&MO.big, n, __ATOMIC_RELAXED);
     if (index >= 0 && index < 14) __atomic_fetch_add(&MO.lk[index][found ? how : MVPREV_NONE], 1, __ATOMIC_RELAXED);
+    if (index == 2 || index == 4)   // c5 bones, c7 place: the fg_mvprev A/B counters
+        __atomic_fetch_add(&MO.mode_lk[mode][index == 4][found ? how : MVPREV_NONE], 1, __ATOMIC_RELAXED);
     if (!found) return 0;
     // bound at the same address last frame: not written again, this frame's copy
     if (how == MVPREV_SELF) return vk_usnap_find(pa, n, UINT32_MAX, LIM.ubo_align, out, NULL);
@@ -6726,13 +6766,20 @@ static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo 
         const char *e = cfg_get("TOTK_MVPREV_TRUST");
         trust = e && *e ? strtol(e, NULL, 16) : 0;
     }
-    if (trust >> (index + 3) & 1) {
+    int matrix = index == 2 || index == 4;   // c5 bones, c7 place: fg_mvprev governs these two, mvprev_trust the rest
+    if (matrix ? mode == MO_TRUST : trust >> (index + 3) & 1) {
         *changed = memcmp(cur, old, n) != 0;
         return 1;
     }
-    int r = mo_similar(cur, old, n, changed);
+    // relaxed: a place block on its 3x4 matrix alone (its first 48 bytes; the rest of the 0x100 block holds other
+    // values, one of which went 1 -> 100 -> 1 every frame on many objects and refused their copies as another
+    // object's), then mo_similar's relaxed rules by how the copy was found (which see)
+    int relax = matrix && mode == MO_RELAXED;
+    uint64_t cn = relax && index == 4 && n > 48 ? 48 : n;
+    int r = mo_similar(cur, old, cn, changed, relax ? (how == MVPREV_SIDE ? 2 : 1) : 0);
     __atomic_fetch_add(&MO.cyc[2], __builtin_ia32_rdtsc() - c2, __ATOMIC_RELAXED);
     if (!r && index >= 0 && index < 14) __atomic_fetch_add(&MO.lk[index][4], 1, __ATOMIC_RELAXED);
+    if (!r && matrix) __atomic_fetch_add(&MO.mode_lk[mode][index == 4][4], 1, __ATOMIC_RELAXED);
     return r;
 }
 
@@ -6740,16 +6787,23 @@ static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo 
 // c9 across its parts), and the lookup with its comparison was most of the checks' time. The contexts read the
 // memo atomically: an entry's sequence count is odd while a miss writes it under mo_lock, even when it holds a
 // whole answer, and a reader that sees it move treats it as a miss.
-static int mo_prev_cached(VkExec *ex, uint64_t frame, int index, const p_bind_buf *u, VkDescriptorBufferInfo *out,
-                          int *changed) {
-    static struct { uint32_t seq; uint64_t frame, fence, addr, size; int index, r, changed; VkDescriptorBufferInfo out; } bc[4096];
+static int mo_prev_cached(VkExec *ex, uint64_t frame, int mode, int index, const p_bind_buf *u,
+                          VkDescriptorBufferInfo *out, int *changed) {
+    // the fg_mvprev mode is part of the key: a live toggle must not serve the other mode's answer from this
+    // frame's cache (the counters above count unique lookups, so a mode's refusals stay its own)
+    static struct {
+        uint32_t seq;
+        uint64_t frame, fence, addr, size;
+        int mode, index, r, changed;
+        VkDescriptorBufferInfo out;
+    } bc[4096];
     static int addr_slot = -1;
     if (addr_slot < 0) addr_slot = vk_mv_addr_slot();
     uint32_t i = addr_slot ? vk_mv_slot(u->addr) & 4095
                            : (uint32_t)((u->addr ^ (uint64_t)index << 56 ^ u->size << 40) * 0x9E3779B97F4A7C15ull >> 52);
     uint32_t seq = __atomic_load_n(&bc[i].seq, __ATOMIC_ACQUIRE);
     if (!(seq & 1) && bc[i].frame == frame && bc[i].fence == ex->fence && bc[i].addr == u->addr && bc[i].size == u->size &&
-        bc[i].index == index) {
+        bc[i].mode == mode && bc[i].index == index) {
         VkDescriptorBufferInfo o = bc[i].out;
         int ch = bc[i].changed, r = bc[i].r;
         if (__atomic_load_n(&bc[i].seq, __ATOMIC_ACQUIRE) == seq) {
@@ -6757,10 +6811,11 @@ static int mo_prev_cached(VkExec *ex, uint64_t frame, int index, const p_bind_bu
             return r;
         }
     }
-    int r = mo_prev_block(index, u, out, changed);
+    int r = mo_prev_block(mode, index, u, out, changed);
     plat_mutex_lock(&mo_lock);
     __atomic_store_n(&bc[i].seq, bc[i].seq + 1, __ATOMIC_RELEASE);   // odd: being written
-    bc[i].frame = frame, bc[i].fence = ex->fence, bc[i].addr = u->addr, bc[i].size = u->size, bc[i].index = index;
+    bc[i].frame = frame, bc[i].fence = ex->fence, bc[i].addr = u->addr, bc[i].size = u->size, bc[i].mode = mode,
+    bc[i].index = index;
     bc[i].r = r, bc[i].changed = *changed, bc[i].out = *out;
     __atomic_store_n(&bc[i].seq, bc[i].seq + 1, __ATOMIC_RELEASE);   // even: whole
     plat_mutex_unlock(&mo_lock);
@@ -6882,7 +6937,8 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
     // 16 bytes an entry, read for every candidate; the blocks of a moving one are kept apart (memo_b)
     static struct { uint32_t seq; uint64_t key; uint32_t frame, moving; } memo[8192];
     static struct { VkDescriptorBufferInfo b[17]; uint32_t have; } memo_b[8192];
-    uint64_t key = banks;
+    int mode = mo_mode();   // one fg_mvprev mode for the whole draw, and part of the memo key below
+    uint64_t key = banks ^ (uint64_t)(mode + 1) * 0x9E3779B97F4A7C15ull;
     for (int b = 3; b <= 16; b++)
         if (banks >> b & 1 && b != 4) key = (key ^ ex->ubo[NVN_STAGE_VS][b - 3].addr) * 0x100000001b3ull;
     // the slot from the address of the object's own block (place, else bones, else c6): vk_mv_slot
@@ -6911,7 +6967,7 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
             if (!(banks >> b & 1) || b == 4) continue;
             const p_bind_buf *u = &ex->ubo[NVN_STAGE_VS][b - 3];
             int changed;
-            if (u->addr && u->size && mo_prev_cached(ex, frame, b - 3, u, &prevb[b], &changed))
+            if (u->addr && u->size && mo_prev_cached(ex, frame, mode, b - 3, u, &prevb[b], &changed))
                 have |= 1u << b, moving |= changed << b;   // the banks whose block changed
         }
         moving_mask = (uint32_t)moving;
@@ -7100,6 +7156,7 @@ static int mo_draw_cmp(const void *a, const void *b) {
 int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth, VkFormat depth_fmt, uint32_t w,
                      uint32_t h) {
     static uint64_t frames;
+    __atomic_fetch_add(&MO.mode_frames[mo_mode()], 1, __ATOMIC_RELAXED);
     if (++frames % 60 == 0)
         rt_log("vk_exec: per-object motion: %.2f ms a frame checking, %.2f ms listing (%.1f us a draw), %.2f ms recording",
                MO.ns_check / 1e6 / (frames ? frames : 1), MO.ns_rec / 1e6 / (frames ? frames : 1),
@@ -7118,6 +7175,18 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
                               (unsigned long long)MO.lk[i][1], (unsigned long long)MO.lk[i][2],
                               (unsigned long long)MO.lk[i][3], (unsigned long long)MO.lk[i][4]);
         if (o) rt_log("vk_exec: per-object motion last-frame lookups (none/self/side/nearer/refused):%s", l);
+        // the fg_mvprev A/B: unique c5/c7 lookups (mo_prev_cached serves the rest) and refusals, per mode, with the
+        // frames each mode ran, so strict/relaxed/trust compare in one log
+        o = snprintf(l, sizeof l, "vk_exec: fg_mvprev %s:", mo_mode_names[mo_mode()]);
+        for (int m = 0; m < 3; m++) {
+            uint64_t c5 = MO.mode_lk[m][0][0] + MO.mode_lk[m][0][1] + MO.mode_lk[m][0][2] + MO.mode_lk[m][0][3];
+            uint64_t c7 = MO.mode_lk[m][1][0] + MO.mode_lk[m][1][1] + MO.mode_lk[m][1][2] + MO.mode_lk[m][1][3];
+            o += snprintf(l + o, sizeof l - o, " %s %llu frames c5 %llu/%llu c7 %llu/%llu", mo_mode_names[m],
+                          (unsigned long long)MO.mode_frames[m], (unsigned long long)c5,
+                          (unsigned long long)MO.mode_lk[m][0][4], (unsigned long long)c7,
+                          (unsigned long long)MO.mode_lk[m][1][4]);
+        }
+        rt_log("%s (unique lookups/refused)", l);
         if (MO.pv_cmp)
             rt_log("vk_exec: per-object motion last-frame copies against the neighbour copies: %llu compared, %llu differ",
                    (unsigned long long)MO.pv_cmp, (unsigned long long)MO.pv_diff);

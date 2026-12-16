@@ -28,6 +28,10 @@
 # tested on an HDR display), and in menus and fades. Works with FSR 3.1 and FSR 4 (scene_upscaler) and with
 # replay_workers. Applies at once.
 # frame_gen = off
+# How last frame's bone (c5) and place (c7) blocks are accepted for frame generation object motion:
+# strict, relaxed (default; keeps fast-turning bones the strict check refused) or trust (every c5/c7 copy
+# unchecked, for comparison). Applies at once.
+# fg_mvprev = relaxed
 # Real-time frame step: game speed follows the clock instead of the frame count.
 # realtime = 1
 # Cloth simulation on the real-time clock. Needs realtime = 1.
