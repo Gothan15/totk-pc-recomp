@@ -31,7 +31,6 @@
 #include "vk_exec.h"
 #include "platform/platform.h"
 #include "vk_dlaa.h"
-#include "vk_shadow_own.h"
 #include "memx.h"
 
 #define MAX_BINDINGS 128
@@ -749,7 +748,6 @@ typedef struct {
     VkDeviceSize ib_off;
     VkIndexType it;
     uint32_t count, instances, base_instance;
-    uint32_t first;                      // a non-indexed draw (ib NULL, the own shadow map): its first vertex
     int32_t base_vertex;
     uint64_t cam;                // the draw's camera block (c4), this frame's
     uint32_t pos;                // the draw's op position in the submission (VkExec.pos): the merge order
@@ -839,7 +837,6 @@ typedef struct VkExecDraw {
     int sld_side;                        // TOTK_SLOT_DESC: the side of the draw being prepared (0 off, 1 on, 3 check)
     SlotDesc SD;
     MoList mo;                           // this context's per-object motion list (MoList)
-    MoList sh[2];                        // this context's own far shadow casters, per own cascade (vk_shadow_own.c)
 } VkExecDraw;
 
 static VkExecDraw *draw_new(VkExec *ex) {
@@ -6597,8 +6594,7 @@ static void mo_emit(VkCommandBuffer cb, MoList *l) {
         }
         if (q->ib && (!p || q->ib != p->ib || q->ib_off != p->ib_off || q->it != p->it))
             vkCmdBindIndexBuffer(cb, q->ib, q->ib_off, q->it);
-        if (q->ib) vkCmdDrawIndexed(cb, q->count, q->instances, 0, q->base_vertex, q->base_instance);
-        else vkCmdDraw(cb, q->count, q->instances, q->first, q->base_instance);
+        vkCmdDrawIndexed(cb, q->count, q->instances, 0, q->base_vertex, q->base_instance);
         __atomic_fetch_add(&MO.e_draws, 1, __ATOMIC_RELAXED);
     }
 }
@@ -7055,18 +7051,13 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
 // replay order. A list of another frame or submission was never executed: dropped. The chunks before DLSS's
 // evaluation are recorded and the ones after it held (vk_exec.c run_job), so no context is appending meanwhile.
 static struct { uint64_t frame, fence; VkFormat depth_fmt; } mo_merge;
-// What the merge fills and which of a context's lists it takes: the per-object motion list (-1, into MQ)
-// or an own far shadow cascade's casters (0 or 1, into that cascade's merged list, vk_shadow_own_emit).
-static MoList *mo_merge_dst;
-static int mo_merge_which;
 static void mo_merge_ctx(VkExec *ex) {
     if (!ex->draw) return;
-    MoList *l = mo_merge_which < 0 ? &ex->draw->mo : &ex->draw->sh[mo_merge_which];
-    MoList *dst = mo_merge_dst;
+    MoList *l = &ex->draw->mo;
+    MoList *dst = &MQ;
     if (!l->n) return;
     if (l->frame != mo_merge.frame || l->fence != mo_merge.fence || l->depth_fmt != mo_merge.depth_fmt) {
-        if (mo_merge_which >= 0 && l->n) vk_shadow_own_note(mo_merge_which, 0, 4);   // a stale submission's casters
-        mo_drop(l, mo_merge_which < 0);
+        mo_drop(l, 1);
         return;
     }
     int d0 = dst->n, s0 = dst->nst, v0 = dst->nvb;
@@ -7086,7 +7077,7 @@ static void mo_merge_ctx(VkExec *ex) {
         q->st += (uint32_t)s0, q->desc += e0, q->vb += (uint32_t)v0, q->ord = (uint32_t)(d0 + i);
         dst->n++;
     }
-    for (int i = 0; mo_merge_which < 0 && i < 16 && l->mf[i].n; i++)
+    for (int i = 0; i < 16 && l->mf[i].n; i++)
         for (int j = 0; j < 16; j++)
             if (!MF[j].n || (MF[j].mask == l->mf[i].mask && MF[j].chg == l->mf[i].chg)) {
                 MF[j].mask = l->mf[i].mask, MF[j].chg = l->mf[i].chg, MF[j].n += l->mf[i].n;
@@ -7157,7 +7148,6 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
     mo_merge.fence = ex->fence, mo_merge.depth_fmt = depth_fmt;
     mo_drop(&MQ, 0);
     memset(MF, 0, sizeof MF);
-    mo_merge_dst = &MQ, mo_merge_which = -1;
     vk_exec_contexts(mo_merge_ctx);
     if (!MQ.n) return 0;
     static int exec = -1;
@@ -7205,156 +7195,6 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
     return 1;
 }
 
-
-// ---- the own far shadow map's casters (vk_shadow_own.c)
-// In a refresh frame, each draw of the guest's far cascades (depth-only into layer 2 or 3 of the D16 sun
-// cascade array, the census's signature) is listed again for our own map, as the per-object motion lists
-// scene draws: the same vertex and index buffers and descriptors, the guest's own vertex and fragment
-// shaders (so alpha-tested foliage keeps its cutout), but a depth state of ours (test and write, LESS
-// against the clear value 1, no stencil: the stored depth is smaller toward the sun, whatever test the
-// guest's cascade used) and one uniform block replaced by a copy with our cascade matrix patched in
-// (mo_ovr, the motion override). Which block and offset is shadow_far_patch (v1:48 by default, the
-// light camera's view-projection census v2 identified); cleared by hand, vk_shadow_own_want answers
-// count-only and nothing is listed. The copy is read from guest memory, so a block the
-// submission updated through an overlay (OP_UPDATE_UB inside the pass) would be copied as it was before
-// that update; the cascade blocks are written before the pass in practice, and the log's coverage counts
-// are where a wrong copy would show. The support buffer is filled for a 2048 viewport, not the guest
-// cascade's, so viewport_size in the re-drawn shaders is our map's.
-static MoList SQ[2];   // the merged casters of each own cascade, as MQ is the motion's
-
-static void shadow_own_capture(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t first,
-                               int32_t base_vertex, uint32_t base_instance, VkBuffer ib, VkDeviceSize ib_off,
-                               VkIndexType it) {
-    if (!ex->in_pass || ex->pass_ncolor || ex->pass_depth != VK_FORMAT_D16_UNORM || !ex->depth.img ||
-        ex->depth.img->layers < 4 || ex->depth.base_layer < 2 || ex->depth.base_layer > 3)
-        return;
-    if (!vk_shadow_own_wanted()) return;
-    int guest = (int)ex->depth.base_layer, cascade = guest - 2;
-    uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    VkShadowOwnWant want = vk_shadow_own_want(guest, frame);
-    if (want.mode != 2) return;   // counted in vk_shadow_own_want; no patch, no listing
-    VkExecDraw *D = ex->draw;
-    if (prim != NVN_DRAW_PRIMITIVE_TRIANGLES && prim != NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP &&
-        prim != NVN_DRAW_PRIMITIVE_TRIANGLE_FAN) {
-        vk_shadow_own_note(cascade, 0, 3);
-        return;
-    }
-    if (!D->B.st_valid) {
-        vk_shadow_own_note(cascade, 0, 0);
-        return;
-    }
-    const p_bind_buf *b = &ex->ubo[want.stage][want.slot];
-    if (!b->addr || b->size < (uint64_t)want.offset + want.bytes) {
-        vk_shadow_own_note(cascade, 0, 2);
-        return;
-    }
-    VkPipeState ms = D->B.st;
-    ms.feedback = 0;
-    ms.ds.dt = 1, ms.ds.dw = 1, ms.ds.df = NVN_DEPTH_FUNC_LESS, ms.ds.st = 0;
-    ms.ms.a2c = 0;
-    // The pipeline per state, kept as the motion keeps its own (a hash memo read atomically, written under
-    // mo_lock on a miss): the lookup hashes and locks the whole state, per caster otherwise.
-    static struct { uint32_t seq; VkPipeState st; VkPipeline p; const VkPipeInfo *info; int used; } smemo[64];
-    uint64_t ph = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < sizeof ms; i += 8) {
-        uint64_t w8;
-        memcpy(&w8, (const uint8_t *)&ms + i, sizeof ms - i < 8 ? sizeof ms - i : 8);
-        ph = (ph ^ w8) * 0x100000001b3ull;
-    }
-    uint32_t pi = (uint32_t)(ph >> 58);
-    const VkPipeInfo *info = NULL;
-    VkPipeline pipe = VK_NULL_HANDLE;
-    uint32_t seq = __atomic_load_n(&smemo[pi].seq, __ATOMIC_ACQUIRE);
-    if (!(seq & 1) && smemo[pi].used && !memcmp(&smemo[pi].st, &ms, sizeof ms)) {
-        info = smemo[pi].info;
-        if (__atomic_load_n(&smemo[pi].seq, __ATOMIC_ACQUIRE) == seq) pipe = __atomic_load_n(&info->pipeline, __ATOMIC_ACQUIRE);
-        else info = NULL;
-    }
-    if (!pipe) {
-        int pending = 0;
-        pipe = vk_pipeline_graphics_async(&ms, &info, &pending, 0);
-        if (pending || !pipe || !info) {
-            vk_shadow_own_note(cascade, 0, 0);
-            return;
-        }
-        plat_mutex_lock(&mo_lock);
-        __atomic_store_n(&smemo[pi].seq, smemo[pi].seq + 1, __ATOMIC_RELEASE);
-        smemo[pi].st = ms, smemo[pi].p = pipe, smemo[pi].info = info, smemo[pi].used = 1;
-        __atomic_store_n(&smemo[pi].seq, smemo[pi].seq + 1, __ATOMIC_RELEASE);
-        plat_mutex_unlock(&mo_lock);
-    }
-    MoList *l = &D->sh[cascade];
-    if (l->frame != frame || l->fence != ex->fence || l->depth_fmt != VK_FORMAT_D16_UNORM) mo_begin(l, ex, frame);
-    l->d = mo_grow(l->d, &l->cap, l->n + 1, sizeof *l->d);
-    MoDraw *q = &l->d[l->n];
-    // The patched copy of the guest block, in this submission's scratch (the emit is in the same submission
-    // or the capture is dropped: vk_shadow_own_emit).
-    VkBuffer pbuf;
-    VkDeviceSize poff;
-    uint8_t *copy = scratch(ex, b->size, &pbuf, &poff);
-    memcpy(copy, (const void *)(uintptr_t)b->addr, b->size);
-    float *at = (float *)(copy + want.offset);
-    int rows = want.bytes == 48 ? 3 : 4;
-    for (int r = 0; r < rows; r++)
-        for (int col = 0; col < 4; col++) at[want.transpose ? col * rows + r : r * 4 + col] = want.m[r * 4 + col];
-    memset(mo_ovr, 0, sizeof mo_ovr);
-    mo_ovr[want.stage][want.slot + 3] = (VkDescriptorBufferInfo){pbuf, poff, b->size};
-    mo_ovr_on = 1;
-    // The support buffer for our map's viewport (support_in reads the pass size), restored after.
-    uint32_t pass_w = ex->pass_w, pass_h = ex->pass_h, pass_scale = ex->pass_scale;
-    int has_vp = ex->has_vp;
-    ex->pass_w = ex->pass_h = 2048, ex->pass_scale = 1, ex->has_vp = 0;
-    int bound = mo_desc(ex, l, info, q);
-    ex->pass_w = pass_w, ex->pass_h = pass_h, ex->pass_scale = pass_scale, ex->has_vp = has_vp;
-    mo_ovr_on = 0;
-    if (!bound) {
-        vk_shadow_own_note(cascade, 0, 1);
-        return;
-    }
-    q->pipe = pipe, q->info = info;
-    if (!l->nst || memcmp(&l->st[l->nst - 1], &ms, sizeof ms)) {
-        l->st = mo_grow(l->st, &l->cst, l->nst + 1, sizeof *l->st);
-        l->st[l->nst++] = ms;
-    }
-    q->st = (uint32_t)l->nst - 1;
-    q->v = (VkViewport){0.0f, 2048.0f, 2048.0f, -2048.0f, 0.0f, 1.0f};   // the replay's y flip, as draw_viewport
-    q->sc = (VkRect2D){{0, 0}, {2048, 2048}};
-    q->bias[0] = ex->poly_offset.units, q->bias[1] = ex->poly_offset.clamp, q->bias[2] = ex->poly_offset.factor;
-    q->vb = mo_vertex_buffers(ex, l);
-    q->ib = ib, q->ib_off = ib_off, q->it = it;
-    q->count = count, q->instances = instances, q->first = first;
-    q->base_vertex = base_vertex, q->base_instance = base_instance;
-    q->cam = 0, q->pos = ex->pos;
-    l->n++;
-    vk_shadow_own_note(cascade, 1, 0);
-}
-
-// Records one own cascade's captured casters into its map (vk_shadow_own.c vk_shadow_own_exec, at the
-// composite, the pass already ended and a full barrier recorded). Only this submission's captures: their
-// descriptor copies live in its scratch. Returns the draws recorded.
-int vk_shadow_own_emit(VkExec *ex, int cascade, VkImageView depth) {
-    mo_merge.frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    mo_merge.fence = ex->fence, mo_merge.depth_fmt = VK_FORMAT_D16_UNORM;
-    mo_drop(&SQ[cascade], 0);
-    mo_merge_dst = &SQ[cascade], mo_merge_which = cascade;
-    vk_exec_contexts(mo_merge_ctx);
-    if (!SQ[cascade].n) return 0;
-    qsort(SQ[cascade].d, SQ[cascade].n, sizeof *SQ[cascade].d, mo_draw_cmp);
-    VkRenderingAttachmentInfo da = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = depth,
-                                    .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                    .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-                                    .clearValue = {.depthStencil = {1.0f, 0}}};
-    VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {2048, 2048}},
-                          .layerCount = 1, .pDepthAttachment = &da};
-    vkCmdBeginRendering(ex->cb, &ri);
-    mo_emit(ex->cb, &SQ[cascade]);
-    vkCmdEndRendering(ex->cb);
-    int draws = SQ[cascade].n;
-    ex->recorded += draws + 2;
-    mo_drop(&SQ[cascade], 0);
-    return draws;
-}
-
 static void bind_index(VkExec *ex, const void *data, uint64_t bytes, VkIndexType type) {
     VkBuffer b;
     VkDeviceSize o;
@@ -7369,8 +7209,6 @@ static void op_draw(VkExec *ex, const p_draw *d) {
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
     vk_shadow_census_draw(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->first,
                           d->base_instance);
-    shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1,
-                       (uint32_t)d->first, 0, (uint32_t)d->base_instance, VK_NULL_HANDLE, 0, VK_INDEX_TYPE_UINT32);
     ex->fr.draws++;
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1, first = (uint32_t)d->first, n = (uint32_t)d->count;
     if (d->prim == NVN_DRAW_PRIMITIVE_QUADS && n >= 4) {   // quads become two triangles each
@@ -7455,12 +7293,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
     ex->recorded++;
-    if (d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE) {
-        shadow_own_capture(ex, d->prim, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0,
-                           d->base_vertex, (uint32_t)d->base_instance, sp.buffer, sp.offset,
-                           d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
-        mvobj_draw(ex, d, sp.buffer, sp.offset);
-    }
+    if (d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE) mvobj_draw(ex, d, sp.buffer, sp.offset);
 }
 
 // DrawElementsIndirect: the arguments are read by the GPU from the pool buffer (they are often written by an earlier
