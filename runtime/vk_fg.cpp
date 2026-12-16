@@ -28,6 +28,10 @@
 // 3. vk_fg_generate at the end of the submission that drew the window texture: the optical flow over the HUD-less
 //    picture, then the interpolation between the last frame and this one, with this frame's window texture as the
 //    picture with the HUD, into an RGBA8 image holding bytes as the window texture does (sRGB transfer function).
+//    With TOTK_FG_CHAR_MASK (default on) the character mask vk_dlaa.c mv_pass wrote at step 1 from the G-buffer's
+//    object classes (where a character is now or just was) is then composited over that generated picture with
+//    this frame's real one (char_mask_composite, shaders/fg_char_mask.comp): the interpolation's ghost of Link,
+//    whom the camera follows, is replaced by the real pixels, and characters step at the drawn rate in exchange.
 // The present (vk_backend.c present_pair) shows it before the frame, through vk_fg_present_gen (TOTK_FG_TEST shows it, or
 // the picture before the HUD, in place of the frame instead, for checks only).
 //
@@ -57,6 +61,7 @@ extern "C" {
 #include "vk.h"
 }
 
+#include "fg_char_mask_spv.h"
 #include "fg_hudless_spv.h"
 #include "hdr_fullscreen_spv.h"
 
@@ -148,6 +153,7 @@ static struct {
     uint32_t rw, rh;                // this frame's scene size (the SDK's renderSize), at most cfg.render_w x render_h
     VkFormat win_fmt;               // the window texture's format as last seen (UNORM twin)
     int k;                          // the pair of hudless/out images this frame writes
+    VkImageView char_mask;          // this frame's character mask (VkFgScene), cleared by vk_fg_frame
     VkImage gen_win;                // the window texture this frame's picture was generated against (vk_fg_generate)
     VkImage show_out, show_hl, show_win;   // the frame just ended (vk_fg_frame), for vk_fg_present_swap / _gen
     VkFormat show_out_fmt, show_hl_fmt;
@@ -168,6 +174,7 @@ static struct {
     uint32_t *cpu_us;               // per frame with frame generation work, microseconds
     uint64_t ncpu;
     uint64_t gens, resets, skipped, gens_logged, resized;   // resized: prepares at another scene size than the last
+    uint64_t char_masked;           // generated frames the character mask was composited over (char_mask_composite)
     uint64_t drain_ns, sdk_ns, split_frames;   // since the last summary: recorder drains, the SDK's own recording
     uint64_t drain_run, sdk_run, prep_ns, prep_run;   // prep: the prepare's share of sdk
 } g;
@@ -587,6 +594,25 @@ static void hudless_draw_release(VkCtx *c) {
     hd = {};
 }
 
+// char_mask_composite's pipeline (made at the first generated frame with a character mask; failed: the generated
+// picture goes out as the SDK made it, ghost and all, and frame generation itself stays on)
+static struct {
+    bool tried, ok;
+    PFN_vkCmdPushDescriptorSetKHR push;
+    VkDescriptorSetLayout dsl;
+    VkPipelineLayout layout;
+    VkPipeline pipe;
+    VkSampler samp;
+} cm;
+
+static void char_mask_release(VkCtx *c) {
+    if (cm.pipe) vkDestroyPipeline(c->device, cm.pipe, NULL);
+    if (cm.layout) vkDestroyPipelineLayout(c->device, cm.layout, NULL);
+    if (cm.dsl) vkDestroyDescriptorSetLayout(c->device, cm.dsl, NULL);
+    if (cm.samp) vkDestroySampler(c->device, cm.samp, NULL);
+    cm = {};
+}
+
 extern "C" void vk_fg_release(void) {
     VkCtx *c = vk_ctx();
     if (!c || !c->device) return;
@@ -599,6 +625,7 @@ extern "C" void vk_fg_release(void) {
     img_free(c, &g.hl_srgb), img_free(c, &g.cur);
     for (int i = 0; i < 2; i++) img_free(c, &g.hl[i]), img_free(c, &g.out[i]);
     hudless_draw_release(c);
+    char_mask_release(c);
     if (g.qp) vkDestroyQueryPool(c->device, g.qp, NULL);
     free(g.cpu_us);
     memset(&g, 0, sizeof g);
@@ -1077,6 +1104,7 @@ static void dt_log(const char *what) {
 // ---------------------------------------------------------------- the frame
 extern "C" int vk_fg_prepare(VkCommandBuffer cb, const VkFgScene *s) {
     g.prepared = false;
+    g.char_mask = s->char_mask;   // read by this frame's vk_fg_generate, cleared by vk_fg_frame
     if (g.failed || !g.scratch_shared) return 0;
     // The game's dynamic resolution moves the scene between sizes (1600x896, 1432x808 and 1280x720 under a 1920x1080
     // output, seen within seconds in the town) and each remake waits for the device to idle (89 ms measured). The
@@ -1417,6 +1445,101 @@ static bool fg_wait_ring(uint64_t fence) {
     return true;
 }
 
+static bool char_mask_pipeline(VkCtx *c) {
+    if (cm.tried) return cm.ok;
+    cm.tried = true;
+    cm.push = vk_pipeline_push_fn();
+    VkDescriptorSetLayoutBinding b[3] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo dci = {};
+    dci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, dci.bindingCount = 3, dci.pBindings = b;
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
+    VkPipelineLayoutCreateInfo lci = {};
+    lci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, lci.setLayoutCount = 1, lci.pSetLayouts = &cm.dsl;
+    lci.pushConstantRangeCount = 1, lci.pPushConstantRanges = &pr;
+    VkSamplerCreateInfo si = {};
+    si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, si.magFilter = VK_FILTER_NEAREST;
+    si.minFilter = VK_FILTER_NEAREST, si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, sizeof fg_char_mask_spv,
+                                   fg_char_mask_spv};
+    VkShaderModule m = VK_NULL_HANDLE;
+    bool ok = cm.push && vkCreateDescriptorSetLayout(c->device, &dci, NULL, &cm.dsl) == VK_SUCCESS &&
+              vkCreatePipelineLayout(c->device, &lci, NULL, &cm.layout) == VK_SUCCESS &&
+              vkCreateSampler(c->device, &si, NULL, &cm.samp) == VK_SUCCESS &&
+              vkCreateShaderModule(c->device, &mi, NULL, &m) == VK_SUCCESS;
+    if (ok) {
+        VkComputePipelineCreateInfo ci = {};
+        ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT, ci.stage.module = m, ci.stage.pName = "main";
+        ci.layout = cm.layout;
+        ok = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &cm.pipe) == VK_SUCCESS;
+    }
+    if (m) vkDestroyShaderModule(c->device, m, NULL);
+    if (!ok) {
+        rt_log("fg: the character mask composite could not be set up: generated frames go out as the SDK made "
+               "them (fg_char_mask does nothing this run)");
+        char_mask_release(c);
+        cm.tried = true;
+        return false;
+    }
+    return cm.ok = true;
+}
+
+// TOTK_FG_CHAR_MASK: this frame's real picture over the generated one where the character mask covers it
+// (shaders/fg_char_mask.comp says why and what it costs). Recorded in vk_fg_generate after the interpolation and
+// its full barrier, so the mask mv_pass wrote at the scene's end and the window texture are both visible, and the
+// present's blit and the fg_shot copies after it read the composited picture. The mask is at the scene's size
+// (g.rw x g.rh), the pictures at the output's. Skipped on a reset frame (no history, nothing interpolated to
+// ghost), under the SDK's debug view (it would paint over the view being checked) and on the HDR float path
+// (frame generation is off there anyway, vk_fg_wanted); a window texture that is not RGBA8 bytes is left alone
+// too, as the composite writes the generated RGBA8 image's bytes. Views of the window texture (through its UNORM
+// twin, its bytes as the SDK read them) and of the generated picture are made per frame and deferred, as
+// hudless_draw's are; the mask's view is vk_dlaa.c's, alive until the next frame's mv_pass.
+static void char_mask_composite(VkCommandBuffer cb, VkImage win, VkFormat wf, uint32_t w, uint32_t h, VkImage out) {
+    if (!g.char_mask || g.reset || g.debug || g.hl_hdr) return;
+    if (wf != VK_FORMAT_R8G8B8A8_UNORM || g.ofmt != VK_FORMAT_R8G8B8A8_UNORM) {
+        static int said;
+        if (!said)
+            said = 1, rt_log("fg: fg_char_mask does nothing with a window texture of format %d (the composite writes "
+                             "RGBA8 bytes)", (int)wf);
+        return;
+    }
+    VkCtx *c = vk_ctx();
+    if (!char_mask_pipeline(c)) return;
+    VkImageViewCreateInfo vi = {};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vi.image = win, vi.format = wf;
+    VkImageView wv = VK_NULL_HANDLE, ov = VK_NULL_HANDLE;
+    if (vkCreateImageView(c->device, &vi, NULL, &wv) != VK_SUCCESS) return;
+    vi.image = out, vi.format = g.ofmt;
+    if (vkCreateImageView(c->device, &vi, NULL, &ov) != VK_SUCCESS) return vk_defer_view(wv);
+    VkDescriptorImageInfo ii[3] = {{cm.samp, g.char_mask, VK_IMAGE_LAYOUT_GENERAL},
+                                   {cm.samp, wv, VK_IMAGE_LAYOUT_GENERAL},
+                                   {VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet wr[3] = {};
+    for (int i = 0; i < 3; i++) {
+        wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, wr[i].dstBinding = (uint32_t)i;
+        wr[i].descriptorCount = 1, wr[i].pImageInfo = &ii[i];
+        wr[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    }
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, cm.pipe);
+    rec_push(cm.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, cm.layout, 0, 3, wr);
+    float pc[4] = {(float)w, (float)h, (float)g.rw, (float)g.rh};
+    vkCmdPushConstants(cb, cm.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+    vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
+    full_barrier(cb);   // the present's blit and the shots read the generated picture after this
+    vk_defer_view(wv), vk_defer_view(ov);
+    if (!g.char_masked++)
+        rt_log("fg: fg_char_mask compositing the real picture over the generated one on characters (%ux%u mask "
+               "over %ux%u); fg_char_mask = 0 A/Bs it", g.rw, g.rh, w, h);
+}
+
 extern "C" int vk_fg_generate(VkCommandBuffer cb, uint64_t fence, uint64_t frame, VkImage win, VkFormat fmt, uint32_t w,
                               uint32_t h) {
     if (!g.prepared || !g.hl_ok || g.failed) return 0;
@@ -1506,6 +1629,7 @@ extern "C" int vk_fg_generate(VkCommandBuffer cb, uint64_t fence, uint64_t frame
     }
     g.drain_ns += t1 - t0, g.sdk_ns += kern_now_ns() - t1;
     full_barrier(cb);
+    if (e == FFX_OK) char_mask_composite(cb, cur, wf, w, h, out);   // inside the FI timestamps, as the SDK's work
     vk_fg_mark(cb, FG_T_FI1);
     if (e != FFX_OK) {
         rt_log("fg: the SDK's optical flow or interpolation failed (%#x): frame generation off for this run", (unsigned)e);
@@ -1542,12 +1666,14 @@ extern "C" void vk_fg_frame(void) {
     if (g.hl_ok) g.k ^= 1;
     g.chain = g.gen_ok;   // a frame without a generated picture breaks the chain: the next one starts over
     g.prepared = g.hl_ok = g.gen_ok = g.hl_hdr = false;
+    g.char_mask = VK_NULL_HANDLE;   // vk_dlaa.c's view: the next frame's mv_pass may write or free its image
     g.cpu_frame = 0;
     if (g.gens >= g.gens_logged + LOG_EVERY) {
         static uint64_t from;
         rt_log("fg: %llu frames generated (%llu without history, %llu of them at a new scene size), %llu frames prepared "
-               "without one", (unsigned long long)g.gens, (unsigned long long)g.resets, (unsigned long long)g.resized,
-               (unsigned long long)g.skipped);
+               "without one, %llu with the character mask composited", (unsigned long long)g.gens,
+               (unsigned long long)g.resets, (unsigned long long)g.resized, (unsigned long long)g.skipped,
+               (unsigned long long)g.char_masked);
         if (g.timed) times_log("last frames", g.gpu, g.timed);
         cpu_log("last frames", from);
         uint64_t n = g.ncpu - from ? g.ncpu - from : 1;

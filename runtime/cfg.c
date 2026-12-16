@@ -158,6 +158,7 @@ static const char *const known[] = {
     "FEEDBACK",
     "FG_ASYNC_FLIP",
     "FG_CACHE",
+    "FG_CHAR_MASK",
     "FG_DEBUG",
     "FG_DRAWN",
     "FG_DT",
@@ -515,6 +516,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FG_PACING", "frame rate"},
     {"FG_MIN_DRAWN", "frame rate"},
     {"FG_ASYNC_FLIP", "frame rate"},
+    {"FG_CHAR_MASK", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
     {"AI_TURN_FIX", "frame rate"},
@@ -860,6 +862,7 @@ static const CfgMeta metas[] = {
     {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
     {"FG_MIN_DRAWN", "50", "0..60", LIVE},
     {"FG_ASYNC_FLIP", "1", "0|1", RESTART},   // vk_backend.c present_main: flip pacing on its own thread (read at start)
+    {"FG_CHAR_MASK", "1", "0|1", LIVE},   // vk_dlaa.c fg_char_mask, vk_fg.cpp char_mask_composite: real picture over the generated one on characters
     {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records MP4 (video_record.cpp)
     {"VIDEO_RECORD_RES", "540", "480|540|720", LIVE},   // gfx_present.c rec_collect: recording height cap; 540 default so recording sinks fps less
     {"REALTIME", "1", "0|1", RESTART},

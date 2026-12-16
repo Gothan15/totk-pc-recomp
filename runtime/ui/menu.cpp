@@ -990,6 +990,7 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_FG_PACING", UI_MENU_FG_PACING, fg_pacing, 2, UI_MENU_FG_PACING_DESC);
     opt_slider("TOTK_FG_MIN_DRAWN", UI_MENU_FG_MIN_DRAWN, 0, 60, UI_MENU_FG_MIN_DRAWN_DESC, 5, "%.0f fps");
     opt_toggle("TOTK_FG_ASYNC_FLIP", UI_MENU_FG_ASYNC_FLIP, UI_MENU_FG_ASYNC_FLIP_DESC);
+    opt_toggle("TOTK_FG_CHAR_MASK", UI_MENU_FG_CHAR_MASK, UI_MENU_FG_CHAR_MASK_DESC);
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     opt_group(UI_MENU_HDR_GROUP);
@@ -2106,7 +2107,10 @@ static void layout_menu(uint32_t w, uint32_t h, float scale, const updates::Stat
     const float tab_e = ease01(g_tab_anim);
     ImGui::SetCursorPos(ImVec2(content_x + (1 - tab_e) * 14 * scale,
                                content_y + ImGui::GetFrameHeight() + st.ItemSpacing.y));
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, tab_e);
+    // PushStyleVar sustituye el alfa, no lo multiplica: hay que anidarlo a mano sobre el alfa vigente
+    // (e al abrir/cerrar, e*DisabledAlpha si BeginDisabled está activo), o el contenido de la pestaña
+    // —barra de scroll incluida— queda más opaco que el resto de la ventana durante el fundido.
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * tab_e);
     menu_fade() = e * tab_e;
     if (g_focus_page == g_tab) {
         opt_focus_first();
@@ -2267,22 +2271,27 @@ static std::atomic<int> g_perf_save;     // F10 changed the mode: totk.ini is wr
 static uint64_t g_perf_last_ns, g_perf_win_ns, g_perf_max_ns;
 static int g_perf_frames;
 static char g_perf_text[96];
+// Pausa del menú: los repeats que re-presentan el último frame no cuentan como frames del juego; mientras
+// llegan, la cifra queda congelada tal como estaba y al reanudar se resetea la ventana de medición.
+static int g_perf_frozen;
+static PerfStats g_perf_frozen_stats;    // cifras de frames del panel completo, congeladas en pausa
+static int g_perf_frozen_stats_ok;
 
 // Frame generation shows more pictures than the game draws (vk_backend.c present_pair): the presents a second over the
 // last half second while it runs, else 0. The overlay's frame counts stay the frames the game drew. (PR #1089's
 // shown_tick, by xellow78-lgtm.)
 static double g_shown_fps;
+static uint64_t g_shown_t0, g_shown_n0;   // base de la ventana; se resetea al reanudar tras la pausa
 
 static void shown_tick(uint64_t now) {
-    static uint64_t t0, n0;
     uint64_t n = gfx_presents_shown();
     int live = gfx_frame_gen_live();
-    if (!live || !t0 || now - t0 > 2000000000ull) {
-        t0 = now, n0 = n;
+    if (!live || !g_shown_t0 || now - g_shown_t0 > 2000000000ull) {
+        g_shown_t0 = now, g_shown_n0 = n;
         if (!live) g_shown_fps = 0;
-    } else if (now - t0 >= 500000000ull) {
-        g_shown_fps = (double)(n - n0) * 1e9 / (double)(now - t0);
-        t0 = now, n0 = n;
+    } else if (now - g_shown_t0 >= 500000000ull) {
+        g_shown_fps = (double)(n - g_shown_n0) * 1e9 / (double)(now - g_shown_t0);
+        g_shown_t0 = now, g_shown_n0 = n;
     }
 }
 
@@ -2320,16 +2329,42 @@ static void perf_gpu_once(const MenuTarget *t) {
                     (float)(vram >> 20));
 }
 
-static void perf_tick(uint64_t now, const MenuTarget *t) {
+// Solo el modo: corre en cada layout del overlay (también en los repeats de pausa y en la imagen
+// generada), para que cambiar TOTK_PERF_OVERLAY o pulsar F10 con el menú abierto surta efecto al momento
+// aunque la cifra esté congelada. No cuenta frames.
+static void perf_mode_tick(const MenuTarget *t) {
     if (cfg_version() != g_perf_ver) {
         g_perf_ver = cfg_version();
         int m = perf_mode_of(cfg_value("TOTK_PERF_OVERLAY"));
         if (m != g_perf_mode) {
             g_perf_last_ns = 0, g_perf_text[0] = 0;
+            g_perf_frozen_stats_ok = 0;   // la cifra congelada era del modo anterior
             if (m == 2) perf_gpu_once(t);
             perfmon_mode(m);
         }
         g_perf_mode = m;
+    }
+}
+
+// Cuenta un present. kind es MENU_PERF_GAME (frame del juego) o MENU_PERF_PAUSE_REPEAT (repeat de la pausa
+// del menú, gfx_present.c menu_pause_main): el repeat solo congela la cifra —ni suma a la ventana ni toca
+// la base de shown, cuyo contador sí incluye los flips de los repeats— y el primer frame del juego tras
+// la pausa resetea las ventanas para que el tiempo pausado no entre en ninguna media. La imagen generada
+// de frame generation no pasa por aquí: cuenta el frame del juego que la sigue, uno por frame dibujado.
+static void perf_tick(uint64_t now, int kind) {
+    if (kind == MENU_PERF_PAUSE_REPEAT) {
+        g_perf_frozen = 1;
+        return;
+    }
+    if (g_perf_frozen) {
+        // Reanudar: ventana nueva desde este frame; el texto y shown quedan como estaban hasta que la
+        // ventana nueva se complete, sin caer a cero ni arrastrar el intervalo de la pausa.
+        g_perf_frozen = 0;
+        g_perf_last_ns = 0;
+        g_perf_win_ns = g_perf_max_ns = 0;
+        g_perf_frames = 0;
+        g_shown_t0 = 0;
+        perfmon_reset_frames();
     }
     if (g_perf_mode) shown_tick(now);
     if (g_perf_mode != 1) return;
@@ -2350,6 +2385,12 @@ static void perf_tick(uint64_t now, const MenuTarget *t) {
         }
     }
     g_perf_last_ns = now;
+}
+
+// Gancho de gfx_present.c present_image, con el lock de present tomado como el resto del overlay.
+extern "C" void menu_perf_present(const MenuTarget *t, int kind) {
+    perf_mode_tick(t);
+    perf_tick(plat_now_ns(), kind);
 }
 
 // The panel keeps its width while the numbers change: every column is as wide as the widest text it can show, measured
@@ -2461,6 +2502,25 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
     float w = (float)t->width;
     PerfStats s;
     perfmon_snapshot(&s);
+    // En pausa del menú las cifras de frames quedan congeladas en el último frame del juego (sin esto el
+    // fps del panel caería a cero al segundo de abrir el menú); la máquina sigue en vivo.
+    if (g_perf_frozen && g_perf_frozen_stats_ok) {
+        s.fps = g_perf_frozen_stats.fps;
+        s.frame_ms_avg = g_perf_frozen_stats.frame_ms_avg;
+        s.frame_ms_max = g_perf_frozen_stats.frame_ms_max;
+        s.low1_fps = g_perf_frozen_stats.low1_fps;
+        s.low01_fps = g_perf_frozen_stats.low01_fps;
+        memcpy(s.frame_ms, g_perf_frozen_stats.frame_ms, sizeof s.frame_ms);
+        s.replay_ms = g_perf_frozen_stats.replay_ms;
+        s.gpu_ms = g_perf_frozen_stats.gpu_ms;
+        s.pipe_wait_ms = g_perf_frozen_stats.pipe_wait_ms;
+        s.xlate_ms = g_perf_frozen_stats.xlate_ms;
+        s.tex_ms = g_perf_frozen_stats.tex_ms;
+        s.tex_uploads = g_perf_frozen_stats.tex_uploads;
+    } else if (!g_perf_frozen) {
+        g_perf_frozen_stats = s;
+        g_perf_frozen_stats_ok = 1;
+    }
     ImGui::SetNextWindowPos(ImVec2(w - 12 * scale, 12 * scale), ImGuiCond_Always, ImVec2(1, 0));
     ImGui::SetNextWindowBgAlpha(0.6f);
     ImGui::Begin("##perf", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
@@ -2631,7 +2691,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!g_test.parsed) test_parse();
     if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
     if (g_perf_save.exchange(0)) cfg_save();
-    perf_tick(plat_now_ns(), t);
+    perf_mode_tick(t);   // contar frames es de menu_perf_present: aquí llegan también repeats e imagen generada
     amiibo_tick();
     bool open = g_open.load(std::memory_order_relaxed);
     const updates::State &u = updates::poll(open);
