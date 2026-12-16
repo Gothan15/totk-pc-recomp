@@ -299,9 +299,6 @@
 # video_record = 1
 # Recording height: 480, 540 (default, sinks fps least while falling) or 720.
 # video_record_res = 540
-# fg_async_flip = 1  (Screen menu, frame rate group; flip pacing on its own thread, restart to apply)
-# fg_char_mask = 1  (Screen menu, frame rate group; the real picture composited over the generated one on
-# characters, so Link stops ghosting there; characters step at the drawn rate in exchange; applies at once, A/B)
 # screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
@@ -842,7 +839,7 @@
 # bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
 # wb_fence_limit = 65536
 # Every performance diagnostic at once (Advanced tab too): 1 forces trace = perf,gfx,sched,present, flight,
-# pass_crumbs, fx_times, fg_times, core_diag, plugin_trace and addr_report on, whatever their
+# pass_crumbs, fx_times, core_diag, plugin_trace and addr_report on, whatever their
 # own lines say; a key set in the environment still wins. Vulkan validation and the visual debug views stay
 # out: they change what is measured. Read at start. WARNING: it costs frame time and fills the log, so it is for
 # one diagnostic session, not for normal play or for measuring speed; set it back to 0 and restart after. Default: 0.
