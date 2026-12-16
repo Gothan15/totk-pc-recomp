@@ -315,6 +315,7 @@ static const char *const known[] = {
     "OPTREF_GUARD",
     "OQ_BATCH",
     "OUTPUT_RES",
+    "OVERLAY_PROOF",
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
     "PASS_CRUMBS",

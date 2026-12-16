@@ -16,7 +16,9 @@
 // after the RomFS's own files, file_count + k in path order). The directories, in this order: TOTK_ROMFS_PATCHES and
 // TOTK_ROMFS_MODS; unset or "0" = none. A missing path, a size or hash mismatch or a changed original stops the start.
 // An overlay file is opened when the game opens it; its identity (volume, file id, size, last write) is kept from the
-// start check, and an open that finds another file there stops the game.
+// start check, and an open that finds another file there stops the game. The start check hashes every overlay file
+// and original against the manifest, unless an identity proof in <profile>/overlay-proofs/ says a previous start
+// verified these same files (overlay_load; overlay_proof = 0 hashes at every start).
 //
 // Player mods (mods.c): the files under each enabled mod's RomFS root are overlays too, checked by identity only (no
 // hash, no manifest). A path several overlays give is served by one: a player mod higher in the order beats a lower
@@ -225,6 +227,88 @@ static uint32_t overlay_slot(uint64_t i) {
 }
 
 // ---- overlays
+// The identity proof of one overlay folder (overlay_load): after a start hashed every file of the folder and every
+// original it replaces and they matched the manifest, <profile>/overlay-proofs/<hash of the folder>.bin keeps a key
+// over everything that check read -- the manifest's bytes, the running exe and the RomFS image by identity, and each
+// included row with its file's identity (volume, file id, size, last write, creation). A later start whose key is the
+// same skips the hashing: the files are the ones already verified, which is the identity the overlay layer already
+// trusts (romfs_open stops the game on a file whose identity changed after the start check, and restbl_cache trusts
+// the same). A changed, added or removed file, another manifest, image or build hashes again and replaces the proof.
+// overlay_proof = 0 hashes at every start, as before. The proof is best effort: a profile that cannot be written
+// only costs the hashing next start.
+#define OVERLAY_PROOF_VERSION 1
+typedef struct { char magic[8]; uint32_t version, pad; uint8_t key[32]; } OverlayProof;
+
+static void hash_identity(Sha256 *h, const char *path, const Identity *id) {
+    sha256_update(h, path, strlen(path) + 1);
+    sha256_update(h, id, sizeof *id);
+}
+
+// 0 when path cannot be opened.
+static int hash_file_id(Sha256 *h, const char *path) {
+    PlatFile *f = open_read(path);
+    Identity id = {0};
+    if (f) id = identity_of(f), plat_file_close(f);
+    hash_identity(h, path, &id);
+    return f != NULL;
+}
+
+typedef struct {
+    char *name, *file;   // the RomFS path and the overlay file's path; both move to the Overlay when it is pushed
+    uint64_t index, size, orig_size;
+    char sha[65], orig[65];
+    Identity id;
+    int add;
+} OverlayRow;
+
+// The proof file of dir into out; 0 when the path does not fit.
+static int overlay_proof_path(const char *dir, char *out, size_t cap) {
+    uint8_t sum[32];
+    char hex[65];
+    sha256(dir, strlen(dir), sum);
+    hex32(sum, hex);
+    return snprintf(out, cap, "%s/overlay-proofs/%.16s.bin", rt_config()->profile, hex) < (int)cap;
+}
+
+// The key of this start's check of dir into out; 0 when the manifest or the exe cannot be read (no key: hash).
+static int overlay_proof_key(const char *dir, const char *manifest, int prio, const OverlayRow *rows, size_t n,
+                             uint8_t out[32]) {
+    uint64_t manifest_n = 0;
+    uint8_t *manifest_bytes = plat_file_read(manifest, &manifest_n);
+    char exe[2100];
+    if (!manifest_bytes || !plat_exe_path(exe, sizeof exe)) {
+        free(manifest_bytes);
+        return 0;
+    }
+    Sha256 h;
+    sha256_init(&h);
+    static const char tag[] = "totk overlay proof";
+    uint32_t v = OVERLAY_PROOF_VERSION;
+    sha256_update(&h, tag, sizeof tag);
+    sha256_update(&h, &v, sizeof v);
+    sha256_update(&h, dir, strlen(dir) + 1);
+    int32_t place[2] = {prio, prio == 0 ? cfg_bool("TOTK_AI_TURN_FIX") : 0};   // the rows a setting leaves out
+    sha256_update(&h, place, sizeof place);
+    sha256_update(&h, manifest_bytes, (size_t)manifest_n);
+    free(manifest_bytes);
+    if (!hash_file_id(&h, exe)) return 0;
+    Identity img = identity_of(image);
+    hash_identity(&h, image_file, &img);
+    uint64_t count = n;
+    sha256_update(&h, &count, sizeof count);
+    for (size_t k = 0; k < n; k++) {
+        const OverlayRow *r = &rows[k];
+        uint64_t fields[3] = {r->index, r->size, r->orig_size};
+        sha256_update(&h, r->name, strlen(r->name) + 1);
+        sha256_update(&h, fields, sizeof fields);
+        sha256_update(&h, r->sha, sizeof r->sha);
+        sha256_update(&h, r->orig, sizeof r->orig);
+        hash_identity(&h, r->file, &r->id);
+    }
+    sha256_final(&h, out);
+    return 1;
+}
+
 // Loads and checks one overlay folder. A failed check stops the game, except with optional set (the Xbox prompts
 // folder): the folder is dropped, the reason logged, and 0 returned. Returns 1 when the folder is loaded or has no
 // manifest. prio: the Overlay field (0 for the port's own folders, 1 for the TOTK_ROMFS_MODS manifest).
@@ -239,11 +323,13 @@ static int overlay_load(const char *dir, int optional, int prio) {
     }
     char line[8192];
     size_t first = noverlay;
-    uint64_t hashed = 0;
+    OverlayRow *rows = NULL;
+    size_t nrows = 0, rows_cap = 0;
+    uint64_t hashed = 0, checked = 0;   // bytes hashed this start, and bytes the check covers either way
     double t0 = now_s();
     while (fgets(line, sizeof line, m)) {
         if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
-        char name[4096], sha[65], orig[65], hex[65], setting[64] = {0};
+        char name[4096], sha[65], orig[65], setting[64] = {0};
         unsigned long long size = 0;
         need(sscanf(line, "%4095[^\t]\t%llu\t%64[0-9a-f]\t%64[0-9a-f-]\t%63s", name, &size, sha, orig, setting) >= 4 &&
              strlen(sha) == 64 && (strlen(orig) == 64 || !strcmp(orig, "-")), "overlay manifest line");
@@ -258,48 +344,113 @@ static int overlay_load(const char *dir, int optional, int prio) {
         if (known && add)
             BAD("RomFS overlay: %s/manifest.tsv adds %s, which the RomFS already has; give its original's SHA-256",
                 dir, name);
-        Entry e = {0};
-        if (known) {
-            e = entry(i);
-            sha_range(image, e.offset, e.size, hex, 0);
-            if (strcmp(hex, orig)) BAD("RomFS overlay: the original of %s has SHA-256 %s, %s/manifest.tsv says %s",
-                                       name, hex, dir, orig);
-        } else {
-            i = ADDED;
-        }
         char file[8200];
         need(snprintf(file, sizeof file, "%s/%s", dir, name) < (int)sizeof file, "overlay file path");
         PlatFile *f = open_read(file);
         if (!f) BAD("RomFS overlay: %s missing", file);
         Identity id = identity_of(f);
-        if (id.size != size) {
-            plat_file_close(f);
-            BAD("RomFS overlay: %s has %llu bytes, its manifest says %llu", file, (unsigned long long)id.size, size);
-        }
-        sha_range(f, 0, size, hex, 0);
         plat_file_close(f);
-        if (strcmp(hex, sha)) BAD("RomFS overlay: %s has SHA-256 %s, its manifest says %s", file, hex, sha);
-        hashed += e.size + size;
+        if (id.size != size)
+            BAD("RomFS overlay: %s has %llu bytes, its manifest says %llu", file, (unsigned long long)id.size, size);
+        if (nrows == rows_cap) {
+            rows_cap = rows_cap ? rows_cap * 2 : 16;
+            rows = realloc(rows, rows_cap * sizeof *rows);
+            need(rows != NULL, "overlay rows");
+        }
+        OverlayRow *r = &rows[nrows];
+        memset(r, 0, sizeof *r);
+        r->name = strdup(name);
+        r->file = strdup(file);
+        need(r->name && r->file, "overlay path copy");
+        r->index = known ? i : ADDED;
+        r->size = size;
+        r->orig_size = known ? entry(i).size : 0;
+        memcpy(r->sha, sha, sizeof r->sha);
+        memcpy(r->orig, orig, sizeof r->orig);
+        r->id = id;
+        r->add = add;
+        nrows++;
+        checked += r->orig_size + size;
+    }
+    fclose(m);
+    m = NULL;
+    // The identity proof: the same key as the start that hashed this folder skips the hashing (above).
+    uint8_t key[32];
+    char proof[2300];
+    int proof_on = nrows && rt_knob("OVERLAY_PROOF", "1") && overlay_proof_path(dir, proof, sizeof proof) &&
+                   overlay_proof_key(dir, path, prio, rows, nrows, key);
+    int proof_hit = 0;
+    if (proof_on) {
+        uint64_t n = 0;
+        OverlayProof *saved = (OverlayProof *)plat_file_read(proof, &n);
+        proof_hit = saved && n == sizeof *saved && !memcmp(saved->magic, "TOTKOVLP", 8) &&
+                    saved->version == OVERLAY_PROOF_VERSION && !memcmp(saved->key, key, sizeof key);
+        free(saved);
+    }
+    if (!proof_hit) {
+        char hex[65];
+        for (size_t k = 0; k < nrows; k++) {
+            OverlayRow *r = &rows[k];
+            if (r->index != ADDED) {
+                Entry e = entry(r->index);
+                sha_range(image, e.offset, e.size, hex, 0);
+                if (strcmp(hex, r->orig))
+                    BAD("RomFS overlay: the original of %s has SHA-256 %s, %s/manifest.tsv says %s", r->name, hex,
+                        dir, r->orig);
+            }
+            PlatFile *f = open_read(r->file);
+            if (!f) BAD("RomFS overlay: %s missing", r->file);
+            sha_range(f, 0, r->size, hex, 0);
+            plat_file_close(f);
+            if (strcmp(hex, r->sha))
+                BAD("RomFS overlay: %s has SHA-256 %s, its manifest says %s", r->file, hex, r->sha);
+            hashed += r->orig_size + r->size;
+        }
+        if (proof_on) {
+            char folder[2300];
+            if (snprintf(folder, sizeof folder, "%s/overlay-proofs", rt_config()->profile) < (int)sizeof folder) {
+                plat_file_mkdir_p(folder);
+                OverlayProof out = {.magic = {'T', 'O', 'T', 'K', 'O', 'V', 'L', 'P'},
+                                    .version = OVERLAY_PROOF_VERSION};
+                memcpy(out.key, key, sizeof key);
+                if (!plat_file_write_atomic(proof, &out, sizeof out))
+                    rt_log("RomFS overlay: cannot write %s; %s is hashed at every start", proof, dir);
+            }
+        }
+    }
+    for (size_t k = 0; k < nrows; k++) {
+        OverlayRow *r = &rows[k];
         if (noverlay == overlay_cap) {
             overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
             overlays = realloc(overlays, overlay_cap * sizeof *overlays);
             need(overlays != NULL, "overlay table");
         }
-        char *copy = strdup(file), *rel = strdup(name);
-        need(copy && rel, "overlay path copy");
-        overlays[noverlay++] = (Overlay){i, size, copy, rel, id, prio, 0};
+        overlays[noverlay++] = (Overlay){r->index, r->size, r->file, r->name, r->id, prio, 0};
+        r->file = r->name = NULL;   // the Overlay owns them now
         if (!prio) patches_loaded = 1;
         if (noverlay - first <= 16)
-            rt_log("RomFS overlay: %s (%llu bytes) %s", name, size, add ? "is added" : "replaces the original");
+            rt_log("RomFS overlay: %s (%llu bytes) %s", overlays[noverlay - 1].name,
+                   (unsigned long long)r->size, r->add ? "is added" : "replaces the original");
     }
-    fclose(m);
+    free(rows);
     if (noverlay - first > 16) rt_log("RomFS overlay: %zu files from %s (%zu not listed)", noverlay - first, dir,
                                       noverlay - first - 16);
-    if (noverlay > first) rt_log("RomFS overlay: %s checked, %zu files, %.1f MiB hashed in %.2f s", dir,
-                                 noverlay - first, hashed / 1048576.0, now_s() - t0);
+    if (noverlay > first) {
+        if (proof_hit)
+            rt_log("RomFS overlay: %s checked by identity, %zu files, %.1f MiB not hashed in %.2f s", dir,
+                   noverlay - first, checked / 1048576.0, now_s() - t0);
+        else
+            rt_log("RomFS overlay: %s checked, %zu files, %.1f MiB hashed in %.2f s", dir, noverlay - first,
+                   hashed / 1048576.0, now_s() - t0);
+    }
     return 1;
 bad:
-    fclose(m);
+    if (m) fclose(m);
+    for (size_t k = 0; k < nrows; k++) {
+        free(rows[k].name);
+        free(rows[k].file);
+    }
+    free(rows);
     for (size_t k = first; k < noverlay; k++) {
         free((void *)overlays[k].path);
         free((void *)overlays[k].name);
@@ -801,20 +952,6 @@ static void restbl_cache_paths(char *key, size_t key_cap, char *table, size_t ta
     const char *leaf = strrchr(restbl_rel, '/') ? strrchr(restbl_rel, '/') + 1 : restbl_rel;
     need(snprintf(table, table_cap, "%s/mods/%s", rt_config()->profile, leaf) < (int)table_cap, "table path");
     need(snprintf(key, key_cap, "%s.key", table) < (int)key_cap, "table key path");
-}
-
-static void hash_identity(Sha256 *h, const char *path, const Identity *id) {
-    sha256_update(h, path, strlen(path) + 1);
-    sha256_update(h, id, sizeof *id);
-}
-
-// 0 when path cannot be opened.
-static int hash_file_id(Sha256 *h, const char *path) {
-    PlatFile *f = open_read(path);
-    Identity id = {0};
-    if (f) id = identity_of(f), plat_file_close(f);
-    hash_identity(h, path, &id);
-    return f != NULL;
 }
 
 // The key of this start's inputs into out; 0 when the running exe cannot be opened (no key: the table is built).
