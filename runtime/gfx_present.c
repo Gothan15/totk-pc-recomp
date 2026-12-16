@@ -1248,15 +1248,30 @@ void gfx_fit_rect(int cw, int ch, int dw, int dh, int out[4]) {
 static volatile int32_t g_hold;
 void gfx_present_hold(int on) { plat_xchg32(&g_hold, on != 0); }
 
+// The last game frame presented (g_pl), for the menu pause's repeats: its source image stays as the guest left it
+// while the guest's main thread waits out of focus, so re-blitting it with a fresh menu layout is the frozen game
+// behind a live menu.
+static struct {
+    VkImage src;
+    VkImageLayout layout;
+    VkFormat fmt;
+    int w, h, crop[4], valid;
+} g_last;
+
 // pair: 0 a present of its own; 1 frame generation's generated picture, the first of a pair; 2 the game's frame after
-// it, which leaves the first blit's present waiting in front of its own and draws the menu as that blit laid it out.
-// Returns 1 when the blit was submitted.
+// it, which leaves the first blit's present waiting in front of its own and draws the menu as that blit laid it out;
+// 3 the menu pause's repeat of the last game frame (menu_pause_main below), laid out fresh each time so the menu
+// animates and answers input while the guest is stopped. Returns 1 when the blit was submitted.
 static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4], int defer,
                          int pair, uint64_t tag) {
     int general = layout == VK_IMAGE_LAYOUT_GENERAL, done = 0;
     gfx_window_start();
     VkCtx *c = vk_ctx();
     plat_rmutex_lock(&g_pl);
+    if (pair == 0 || pair == 2) {   // a game frame: the menu pause repeats this one
+        g_last.src = src, g_last.layout = layout, g_last.fmt = fmt, g_last.w = w, g_last.h = h, g_last.valid = 1;
+        for (int i = 0; i < 4; i++) g_last.crop[i] = crop ? crop[i] : 0;
+    }
     if (!defer && pair != 2) flip_locked();
     if (plat_cas32(&g_hold, 0, 0)) goto out;
     if (!g_sc || plat_cas32(&g_dirty, 0, 0)) {
@@ -1317,11 +1332,11 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                   menu_overlay_frame(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), &mt, &menu_shot);
         g_overlay_on = overlay;
     }
-    int shot = pair != 1 && plat_xchg32(&g_shot_want, 0);   // F12: the game frame, never a generated picture
-    int rec = gfx_video_recording();
+    int shot = pair != 1 && pair != 3 && plat_xchg32(&g_shot_want, 0);   // F12: the game frame, never a generated picture
+    int rec = pair != 3 && gfx_video_recording();   // a pause repeat is not a new frame to record
     int cap = (g_capture || menu_shot || shot || rec) && ensure_capture_buffer();
     if (shot && !cap) rt_log("gfx: screenshot dropped: no host buffer for the copy");
-    int thumb = pair != 1 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
+    int thumb = pair != 1 && pair != 3 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
 
     VkCommandBuffer cb = g_cb[slot];
     vkResetCommandBuffer(cb, 0);
@@ -1527,6 +1542,48 @@ int vk_present_blit_pair(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fm
     return vk_present_blit_pair_tag(gen, gen_fmt, src, fmt, w, h, crop, 0, 0);
 }
 
+// TOTK_MENU_PAUSE (default on): opening the settings menu pauses the game the way losing the window focus does.
+// The game is told it is out of focus (oe_set_menu_pause, whatever TOTK_ASSUME_FOCUS says) with the usual
+// notification, and its main thread waits in PopNotificationMessage: the world stops, nothing advances behind the
+// menu. The guest then presents nothing, so this thread re-presents the last game frame with a fresh menu layout
+// at about 60 Hz, which keeps the menu's animations and input alive over the frozen picture. Closing the menu (or
+// turning the row off inside it) restores the focus state the window really has and the guest resumes where it
+// stopped. The row is read every pass, so toggling it in the open menu takes effect at once. No pause before the
+// first game frame: there is no picture to repeat and a load interrupted out of focus may never finish
+// (ov_system.c), so the menu simply stays unpaused until a frame exists.
+static void menu_pause_main(void *arg) {
+    (void)arg;
+    int applied = 0;
+    for (;;) {
+        plat_sleep_ms(8);
+        plat_rmutex_lock(&g_pl);
+        int have = g_last.valid;
+        plat_rmutex_unlock(&g_pl);
+        int want = have && menu_is_open() && cfg_bool("TOTK_MENU_PAUSE");
+        if (want != applied) {
+            applied = want;
+            oe_set_menu_pause(want);
+            oe_push_message(OE_MSG_FOCUS_STATE_CHANGED);
+            rt_log("menu: game %s", want ? "paused (out of focus)" : "resumed");
+        }
+        if (!applied) continue;
+        plat_rmutex_lock(&g_pl);
+        __typeof__(g_last) last = g_last;
+        plat_rmutex_unlock(&g_pl);
+        if (last.valid) present_image(last.src, last.layout, last.fmt, last.w, last.h, last.crop, 0, 3, 0);
+        plat_sleep_ms(8);   // with the pass above, about 60 repeats a second
+    }
+}
+static void menu_pause_ensure(void) {
+    static int started;
+    plat_rmutex_lock(&g_start_lock);
+    if (!started) {
+        started = 1;
+        if (!plat_thread_spawn(menu_pause_main, NULL, "menu-pause", 0)) rt_fatal("gfx: cannot start the menu pause thread");
+    }
+    plat_rmutex_unlock(&g_start_lock);
+}
+
 void vk_present_flip(void) {
     plat_rmutex_lock(&g_pl);
     flip_one();
@@ -1637,4 +1694,5 @@ void gfx_window_start(void) {
     }
     plat_rmutex_unlock(&g_start_lock);
     vsync_ensure();
+    menu_pause_ensure();
 }

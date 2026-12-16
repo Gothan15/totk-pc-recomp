@@ -938,7 +938,7 @@ static const CfgMeta metas[] = {
     {"MENU_THEME", "light", "light|dark", LIVE},   // ui/menu_theme.h: usb_monitor light tokens (default) or Herencia dark
     {"MENU_STYLE", "herencia", "herencia|sidebar|nvidia", LIVE},   // ui/menu.cpp layout_menu: centred window, side panel, NVIDIA-like overlay
     {"MENU_ANIM", "1", "0|1", LIVE},   // ui/menu.cpp: fade/slide the menu and cross-fade tabs
-    {"MENU_PAUSE", "1", "0|1", LIVE},   // frame_rate.c: hold the game clock at its slowest step while the menu is open
+    {"MENU_PAUSE", "1", "0|1", LIVE},   // gfx_present.c menu_pause_main: the menu holds the game out of focus, a full pause
     // plat_font_path on Linux: 1 asks fontconfig which file draws the language, 0 keeps the fixed distribution
     // paths. A rebuild of the atlas reads it, so a change shows on the next window size or language switch.
     {"MENU_FONT_FONTCONFIG", "1", "0|1", LIVE},

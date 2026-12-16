@@ -188,8 +188,24 @@ static void ov_focus_mode(Cpu *c) {
 // walk of the loaded ini entries, and the Game tab's row then takes effect the next time the window is left, without
 // a restart.
 static volatile int32_t focus_state = 1;
+static volatile int32_t window_focus = 1;
+static volatile int32_t menu_pause;   // TOTK_MENU_PAUSE: the settings menu holds the game out of focus (gfx_present.c)
+static void focus_recompute(void) {
+    int in = plat_cas32(&window_focus, 0, 0);
+    plat_xchg32(&focus_state, plat_cas32(&menu_pause, 0, 0) ? 2
+                              : in || atoi(cfg_value("TOTK_ASSUME_FOCUS")) ? 1 : 2);
+}
 void oe_set_focus(int in_focus) {
-    plat_xchg32(&focus_state, in_focus || atoi(cfg_value("TOTK_ASSUME_FOCUS")) ? 1 : 2);
+    plat_xchg32(&window_focus, in_focus != 0);
+    focus_recompute();
+}
+// The menu pause is a focus loss the window never had: GetCurrentFocusState reports out of focus whatever
+// TOTK_ASSUME_FOCUS says, so the game's main thread waits in PopNotificationMessage exactly as it does when the
+// window really loses the focus with the setting off. The caller pushes OE_MSG_FOCUS_STATE_CHANGED, as for a real
+// focus change, and the host re-presents the last frame with the menu over it meanwhile (gfx_present.c).
+void oe_set_menu_pause(int on) {
+    plat_xchg32(&menu_pause, on != 0);
+    focus_recompute();
 }
 static void ov_focus_state(Cpu *c) { ret_x(c, (uint64_t)focus_state); }
 

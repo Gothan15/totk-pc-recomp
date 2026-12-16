@@ -544,8 +544,8 @@
 # menu_style = herencia
 # Menu animations: fade/slide in and out and cross-fade between tabs. 0 opens instantly.
 # menu_anim = 1
-# Pause the game while the menu is open: the game clock is held at its slowest step and game time stops
-# accumulating behind the menu. 0 keeps the world running.
+# Pause the game while the menu is open, completely, the way losing the window focus does: the world
+# stops behind the menu and resumes where it stopped. 0 keeps the world running.
 # menu_pause = 1
 
 [discord]
