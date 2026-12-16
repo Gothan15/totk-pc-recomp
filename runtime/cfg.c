@@ -407,11 +407,6 @@ static const char *const known[] = {
     "SHADOW",
     "SHADOW_CENSUS",
     "SHADOW_DEFER",
-    "SHADOW_FAR",
-    "SHADOW_FAR_BIAS",
-    "SHADOW_FAR_DEBUG",
-    "SHADOW_FAR_PATCH",
-    "SHADOW_FAR_STRENGTH",
     "SHADOW_RANGE",
     "SHADOW_RES",
     "SHADOW_SCALE",
@@ -591,11 +586,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_RADIUS", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
-    {"SHADOW_FAR", "display"},
-    {"SHADOW_FAR_BIAS", "diagnostics"},
-    {"SHADOW_FAR_DEBUG", "diagnostics"},
-    {"SHADOW_FAR_PATCH", "diagnostics"},
-    {"SHADOW_FAR_STRENGTH", "diagnostics"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
@@ -859,11 +849,6 @@ static const CfgMeta metas[] = {
     {"SHADOW_RES", "game", "game|256|512|768|1024|1536|2048", RESTART},
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
-    {"SHADOW_FAR", "off", "off|own|own_plus", LIVE},   // vk_shadow_own.c: own far shadow map past the game's cascades
-    {"SHADOW_FAR_BIAS", "100", "0..400", LIVE},   // vk_shadow_own.c: normal bias, percent of a map texel
-    {"SHADOW_FAR_DEBUG", "0", "0|1|2|3", LIVE},   // vk_shadow_own.c: 1 factor, 2 the maps, 3 coverage
-    {"SHADOW_FAR_PATCH", "v1:48", NULL, LIVE},   // vk_shadow_own.c: v<slot>:<offset>[:48|64][:t]; census v2: v1 rows 3-6, the light camera's view-projection; empty: the v1:48 default; none: no map recorded
-    {"SHADOW_FAR_STRENGTH", "70", "0..100", LIVE},   // vk_shadow_own.c: composite darkening at full shadow
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
@@ -1383,14 +1368,14 @@ int cfg_screen_size(unsigned out[2]) {
 // the flight recorder, pass crumbs, fx_times, the shadow census, fg_times, core_diag, plugin_trace and
 // addr_report -- whatever totk.ini says for them; a key set in the environment still wins, so one diagnostic can
 // be A/B'd off under the master switch. Deliberately not forced: VK validation and the visual debug views
-// (aa_debug, shadow_far_debug), which change what is measured, and input recording. Read at start like the keys
+// (aa_debug), which changes what is measured, and input recording. Read at start like the keys
 // it forces, so toggling it needs a restart.
 static const char *debug_all_forced(const char *name) {
     static const struct { const char *key, *value; } forced[] = {
         {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
         {PREFIX "FX_TIMES", "1"}, {PREFIX "SHADOW_CENSUS", "1"}, {PREFIX "FG_TIMES", "1"},
         {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
-        {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL}, {PREFIX "SHADOW_FAR_DEBUG", NULL},
+        {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL},
     };
     if (getenv(name)) return NULL;   // the environment wins, key by key
     const char *master = raw_get(PREFIX "DEBUG_ALL");
