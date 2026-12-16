@@ -1,6 +1,7 @@
-// Grabacion F9: MP4 H.264 (540p por defecto, TOTK_VIDEO_RECORD_RES) con Media Foundation (NVENC si Windows lo ofrece), frames reales y
-// generados etiquetados en un txt lateral. Cola acotada en hilo propio: si el codificador se atrasa
-// se descartan frames y se cuentan en el txt; el present nunca espera al codificador.
+// Grabacion F9: MP4 H.264 (540p por defecto, TOTK_VIDEO_RECORD_RES) con Media Foundation (NVENC si Windows lo ofrece), frames reales,
+// generados y repeats de menu etiquetados en un txt lateral. El t_ms de cada frame es su present en el host (flip_one, antes de
+// vkQueuePresentKHR), el mismo sello del log "fg present", no la sumision de su blit. Cola acotada en hilo propio: si el codificador
+// se atrasa se descartan frames y se cuentan en el txt; el present nunca espera al codificador.
 #include "video_record.h"
 #include <atomic>
 #include <condition_variable>
@@ -30,10 +31,10 @@ extern "C" void gfx_video_frame(const uint8_t *, int, int, int, uint64_t) {}
 #pragma comment(lib, "mfreadwrite.lib")
 #pragma comment(lib, "mfuuid.lib")
 namespace {
-struct Frame { std::vector<uint8_t> rgba; int w, h, gen; uint64_t ts; };
+struct Frame { std::vector<uint8_t> rgba; int w, h, kind; uint64_t ts; };   // kind: GFX_VIDEO_* (video_record.h)
 std::mutex mu; std::condition_variable cv; std::deque<Frame> queue;
 std::thread worker; std::atomic<int> recording{0}; std::atomic<int> stop_req{0};
-uint64_t start_ts = 0; long dropped = 0, written = 0;
+uint64_t start_ts = 0, last_ts = 0; long dropped = 0, written = 0, n_real = 0, n_gen = 0, n_menu = 0;
 std::string mp4_path, txt_path;
 bool mf_ok(HRESULT hr, const char *what) { if (FAILED(hr)) rt_log("video: %s failed (0x%08lx)", what, (unsigned long)hr); return SUCCEEDED(hr); }
 void set_attr(IMFMediaType *t, const GUID &k, UINT32 v) { t->SetUINT32(k, v); }
@@ -83,7 +84,8 @@ void run(int w, int h) {
         ok = mf_ok(writer->SetInputMediaType(stream, in_t, nullptr), "input type");
     }
     if (ok) ok = mf_ok(writer->BeginWriting(), "begin writing");
-    if (txt) fprintf(txt, "# totk video %dx%d; frame tipo t_ms (real=frame del juego, gen=generado FG)\n", w, h);
+    if (txt) fprintf(txt, "# totk video %dx%d; frame tipo t_ms (t_ms = present en el host, vkQueuePresentKHR, como el log fg present; "
+                     "real=frame del juego, gen=generado FG, menu=repeat de la pausa de menu)\n", w, h);
     std::vector<uint8_t> nv12;
     while (ok) {
         Frame f; { std::unique_lock<std::mutex> lk(mu);
@@ -101,11 +103,12 @@ void run(int w, int h) {
         LONGLONG t100 = (LONGLONG)((f.ts - start_ts) / 100);   // ns -> unidades de 100 ns
         sample->SetSampleTime(t100); sample->SetSampleDuration(10000000 / 120);
         if (!mf_ok(writer->WriteSample(stream, sample), "write sample")) { sample->Release(); buf->Release(); break; }
-        if (txt) fprintf(txt, "%ld %s %.2f\n", written, f.gen ? "gen" : "real", (double)(f.ts - start_ts) / 1e6);
-        written++; sample->Release(); buf->Release();
+        const char *tipo = f.kind == GFX_VIDEO_GEN ? "gen" : f.kind == GFX_VIDEO_MENU ? "menu" : "real";
+        if (txt) fprintf(txt, "%ld %s %.2f\n", written, tipo, (double)(f.ts - start_ts) / 1e6);
+        written++; n_real += f.kind == GFX_VIDEO_REAL, n_gen += f.kind == GFX_VIDEO_GEN, n_menu += f.kind == GFX_VIDEO_MENU; sample->Release(); buf->Release();
     }
     if (writer && ok) mf_ok(writer->Finalize(), "finalize");
-    if (txt) { fprintf(txt, "# escritos %ld descartados %ld\n", written, dropped); fclose(txt); }
+    if (txt) { fprintf(txt, "# escritos %ld (real %ld gen %ld menu %ld) descartados %ld\n", written, n_real, n_gen, n_menu, dropped); fclose(txt); }
     rt_log("video: %s (%ld frames, %ld dropped) + %s", mp4_path.c_str(), written, dropped, txt_path.c_str());
     if (in_t) in_t->Release(); if (out_t) out_t->Release();
     if (writer) writer->Release(); if (attrs) attrs->Release();
@@ -127,14 +130,18 @@ extern "C" void gfx_video_toggle(void) {
              tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
     mp4_path = std::string(base) + ".mp4"; txt_path = std::string(base) + ".txt";
     { std::lock_guard<std::mutex> lk(mu); queue.clear(); }
-    dropped = written = 0; start_ts = 0; stop_req = 0; recording = 1;
+    dropped = written = n_real = n_gen = n_menu = 0; start_ts = last_ts = 0; stop_req = 0; recording = 1;
     rt_log("video: recording started (F9 stops, max 20 s) -> %s", mp4_path.c_str());
 }
-extern "C" void gfx_video_frame(const uint8_t *rgba, int w, int h, int generated, uint64_t ts_ns) {
+extern "C" void gfx_video_frame(const uint8_t *rgba, int w, int h, int kind, uint64_t ts_ns) {
     if (!recording) return;
+    // Los presents salen en orden de sumision, asi que el sello ya es monotono; el suelo solo cubre el
+    // respaldo de un frame recogido sin flip (apagado/reconstruccion), para que el MP4 no reciba tiempos hacia atras.
+    if (ts_ns < last_ts) ts_ns = last_ts;
+    last_ts = ts_ns;
     if (!start_ts) { start_ts = ts_ns; worker = std::thread(run, w, h); }
     if (ts_ns - start_ts > 20000000000ull) { gfx_video_toggle(); return; }
-    Frame f; f.w = w; f.h = h; f.gen = generated; f.ts = ts_ns;
+    Frame f; f.w = w; f.h = h; f.kind = kind; f.ts = ts_ns;
     f.rgba.assign(rgba, rgba + (size_t)w * h * 4);
     { std::lock_guard<std::mutex> lk(mu);
       if (queue.size() >= 12) { dropped++; return; }

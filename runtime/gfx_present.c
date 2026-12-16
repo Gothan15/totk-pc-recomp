@@ -185,7 +185,15 @@ static int g_capture;
 static VkBuffer g_cap_buf[FRAMES];   // one per fence slot: video copies ride in flight without overwriting
 static VmaAllocation g_cap_alloc[FRAMES];
 static uint8_t *g_cap_ptr[FRAMES];
-static struct { int rec, gen, w, h; VkFormat fmt; uint64_t ts; } g_rec_pending[FRAMES];
+// kind: GFX_VIDEO_* (real/gen/menu); seq: the blit's g_frame, matching its flip stamp below; ts: the blit
+// submission, only a fallback for a frame collected before its flip (shutdown, a dropped flip).
+static struct { int rec, kind, w, h; VkFormat fmt; uint64_t ts, seq; } g_rec_pending[FRAMES];
+// Per fence slot, the host present time of the blit with that seq, stamped by flip_one just before
+// vkQueuePresentKHR (g_pl): the one timestamp the fg present log and the F9 recorder both report. The
+// blit submission cannot serve: a frame-generation pair submits both blits back to back and paces the
+// flips half a drawn interval apart, so submission stamps read as a short gen-to-real gap and a long
+// real-to-gen one however even the presents are.
+static uint64_t g_rec_flip_ts[FRAMES], g_rec_flip_seq[FRAMES];
 static VkDeviceSize g_cap_size;
 static int g_cap_w, g_cap_h, g_cap_valid, g_cap_slot;
 static volatile int32_t g_shot_want;       // F12 pressed, waiting for a game frame (screenshot block below)
@@ -197,6 +205,9 @@ static int g_flip_head, g_flip_n;
 static uint32_t g_flip_idx[MAX_FLIPS];
 static uint64_t g_flip_tag[MAX_FLIPS];
 static int g_flip_gen[MAX_FLIPS];  // that blit shows a generated picture: its present carries no present ID
+static int g_flip_pair[MAX_FLIPS];         // present_image's pair kind: 0 alone, 1 generated, 2 the game's after it, 3 menu repeat
+static unsigned g_flip_slot[MAX_FLIPS];    // its fence slot and blit seq, for the recorder's flip stamp above
+static uint64_t g_flip_seq[MAX_FLIPS];
 static volatile int64_t g_shown;   // presents queued since the start (gfx_presents_shown)
 static int g_overlay_on;           // the pair's generated picture laid the menu out: the game's frame draws it again
 static int g_fg_images = -1;       // the swapchain was built with frame generation's extra image (build_swapchain)
@@ -578,6 +589,9 @@ static void flip_one(void) {
     uint32_t idx = g_flip_idx[h];
     uint64_t frame_pid = g_flip_pid[h];
     int generated = g_flip_gen[h];
+    int pair = g_flip_pair[h];
+    unsigned slot = g_flip_slot[h];
+    uint64_t seq = g_flip_seq[h];
     g_flip_head = (h + 1) % MAX_FLIPS;
     g_flip_n--;
     if (!g_sc) return;
@@ -604,8 +618,11 @@ static void flip_one(void) {
                            .pWaitSemaphores = &g_render_done[idx], .swapchainCount = 1, .pSwapchains = &g_sc,
                            .pImageIndices = &idx};
     vk_queue_lock();
+    uint64_t flip_ts = kern_now_ns();   // the host present, issued next: the pacing truth (see g_rec_flip_ts)
     VkResult r = vkQueuePresentKHR(c->gfx_queue, &pi);
     vk_queue_unlock();
+    g_rec_flip_ts[slot] = flip_ts, g_rec_flip_seq[slot] = seq;
+    vk_fg_present_flip(flip_ts, pair);   // the fg present log measures this same instant (vk_backend.c)
     if (with_id) vk_reflex_marker(5, pid);   // VK_LATENCY_MARKER_PRESENT_END_NV
     if (c && !generated) latency_note(c, pid ? pid : frame_pid);
     vk_device_fault_report(r);
@@ -1163,7 +1180,10 @@ static void shot_collect(unsigned slot) {
 
 // Video F9: la copia de ese slot ya completo; se reduce a la altura de TOTK_VIDEO_RECORD_RES
 // (540 por defecto: a 720p grabar hundia los fps en caida) y se entrega al grabador etiquetada
-// real/generado. Corre en el present pero solo copia pixeles: codificar va en el hilo del grabador.
+// real/gen/menu y sellada con su present (flip_one), no con la sumision del blit. Corre en el
+// present pero solo copia pixeles: codificar va en el hilo del grabador. La recogida va 4 blits
+// despues del suyo, cuando su flip ya salio (el par siguiente no se somete hasta la fase 1 del
+// flip anterior); sin sello de su seq queda el respaldo de la sumision.
 static void rec_collect(unsigned slot) {
     int w = g_rec_pending[slot].w, h = g_rec_pending[slot].h;
     if (w <= 0 || h <= 0) return;
@@ -1187,7 +1207,8 @@ static void rec_collect(unsigned slot) {
             dp[0] = sp[bgra ? 2 : 0]; dp[1] = sp[1]; dp[2] = sp[bgra ? 0 : 2]; dp[3] = 255;
         }
     }
-    gfx_video_frame(px, ow, oh, g_rec_pending[slot].gen, g_rec_pending[slot].ts);
+    uint64_t ts = g_rec_flip_seq[slot] == g_rec_pending[slot].seq ? g_rec_flip_ts[slot] : g_rec_pending[slot].ts;
+    gfx_video_frame(px, ow, oh, g_rec_pending[slot].kind, ts);
     free(px);
 }
 void vk_present_capture(int on) {
@@ -1327,6 +1348,10 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     MenuTarget mt = {c->instance, c->phys, c->device, c->gfx_family, c->gfx_queue,
                      g_sc_hdr ? VK_FORMAT_R8G8B8A8_UNORM : g_sc_fmt, g_sc_ext.width,
                      g_sc_ext.height, cw, ch, g_scaler};
+    // Rendimiento: solo cuentan los frames del juego (pair 0 y el real tras la generada, pair 2); el
+    // repeat de pausa (pair 3) congela la cifra y la imagen generada (pair 1) no cuenta por sí misma.
+    if (pair == 0 || pair == 2) menu_perf_present(&mt, MENU_PERF_GAME);
+    else if (pair == 3) menu_perf_present(&mt, MENU_PERF_PAUSE_REPEAT);
     int overlay;
     if (pair == 2) {
         overlay = g_sc_view[idx] && g_overlay_on && (menu_is_open() || menu_closing());
@@ -1336,7 +1361,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         g_overlay_on = overlay;
     }
     int shot = pair != 1 && pair != 3 && plat_xchg32(&g_shot_want, 0);   // F12: the game frame, never a generated picture
-    int rec = pair != 3 && gfx_video_recording();   // a pause repeat is not a new frame to record
+    int rec = gfx_video_recording();   // menu repeats too, labelled menu: not counted as real or generated
     int cap = (g_capture || menu_shot || shot || rec) && ensure_capture_buffer();
     if (shot && !cap) rt_log("gfx: screenshot dropped: no host buffer for the copy");
     int thumb = pair != 1 && pair != 3 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
@@ -1460,6 +1485,9 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         int tail = (g_flip_head + g_flip_n) % MAX_FLIPS;
         g_flip_pid[tail] = g_blit_pid;   // the frame this blit shows (vk_reflex_present_frame)
         g_flip_gen[tail] = pair == 1;
+        g_flip_pair[tail] = pair;
+        g_flip_slot[tail] = slot;
+        g_flip_seq[tail] = g_frame;
         g_flip_tag[tail] = tag;
         g_flip_idx[tail] = idx;
         g_flip_n++;
@@ -1472,10 +1500,11 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     g_frame++;
     if (rec && cap && r == VK_SUCCESS) {
         g_rec_pending[slot].rec = 1;
-        g_rec_pending[slot].gen = pair == 1;
+        g_rec_pending[slot].kind = pair == 1 ? GFX_VIDEO_GEN : pair == 3 ? GFX_VIDEO_MENU : GFX_VIDEO_REAL;
         g_rec_pending[slot].w = (int)g_sc_ext.width, g_rec_pending[slot].h = (int)g_sc_ext.height;
         g_rec_pending[slot].fmt = g_sc_fmt;
-        g_rec_pending[slot].ts = kern_now_ns();
+        g_rec_pending[slot].ts = kern_now_ns();   // blit submission: fallback only, rec_collect prefers the flip stamp
+        g_rec_pending[slot].seq = g_frame - 1;    // g_frame was just counted past this blit (its flip seq above)
     }
     if (shot && cap && r == VK_SUCCESS) {
         g_shot_pending[slot] = 1;   // collected when this slot's fence is waited for at a later present
@@ -1549,7 +1578,8 @@ int vk_present_blit_pair(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fm
 // The game is told it is out of focus (oe_set_menu_pause, whatever TOTK_ASSUME_FOCUS says) with the usual
 // notification, and its main thread waits in PopNotificationMessage: the world stops, nothing advances behind the
 // menu. The guest then presents nothing, so this thread re-presents the last game frame with a fresh menu layout
-// at about 60 Hz, which keeps the menu's animations and input alive over the frozen picture. Closing the menu (or
+// at the monitor's refresh rate, which keeps the menu's animations and input alive over the frozen picture.
+// Closing the menu (or
 // turning the row off inside it) restores the focus state the window really has and the guest resumes where it
 // stopped. The row is read every pass, so toggling it in the open menu takes effect at once. No pause before the
 // first game frame: there is no picture to repeat and a load interrupted out of focus may never finish
@@ -1557,26 +1587,56 @@ int vk_present_blit_pair(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fm
 static void menu_pause_main(void *arg) {
     (void)arg;
     int applied = 0;
+    uint64_t next = 0;   // deadline del próximo repeat (plat_now_ns); 0 = sin programar
     for (;;) {
-        plat_sleep_ms(8);
-        plat_rmutex_lock(&g_pl);
-        int have = g_last.valid;
-        plat_rmutex_unlock(&g_pl);
-        // closing counts too: the repeats drive the fade-out over the frozen frame, so no menu
-        // pieces are left on the swapchain while the guest takes its time resuming
-        int want = have && (menu_is_open() || menu_closing()) && cfg_bool("TOTK_MENU_PAUSE");
+        // Periodo del monitor (gfx_window_refresh_hz, medido por la ventana); sin dato, 60 Hz, y acotado
+        // para que un dato raro no deje el menú a tirones ni disparado. Se relee cada vuelta: cambiar de
+        // monitor o de modo con el menú abierto ajusta el pacing sin reiniciar el hilo.
+        double hz = gfx_window_refresh_hz();
+        if (!(hz >= 30)) hz = hz > 0 ? 30 : 60;
+        if (hz > 360) hz = 360;
+        uint64_t period = (uint64_t)(1e9 / hz + 0.5);
+        uint64_t now = plat_now_ns();
+        if (applied && next && now < next) {
+            // Única espera del bucle en pausa: hasta el deadline, no dos sleeps fijos que sumaban ~16 ms
+            // más el trabajo del present y dejaban el menú a ~60 Hz en un monitor de 144 Hz.
+            plat_sleep_ns(next - now);
+            continue;
+        }
+        // El cierre también cuenta: los repeats mueven el fundido de salida sobre el frame congelado, para
+        // que no queden trozos del menú en el swapchain mientras el juego tarda en reanudar.
+        int want = 0;
+        if ((menu_is_open() || menu_closing()) && cfg_bool("TOTK_MENU_PAUSE")) {
+            plat_rmutex_lock(&g_pl);
+            want = g_last.valid;
+            plat_rmutex_unlock(&g_pl);
+        }
         if (want != applied) {
             applied = want;
             oe_set_menu_pause(want);
             oe_push_message(OE_MSG_FOCUS_STATE_CHANGED);
             rt_log("menu: game %s", want ? "paused (out of focus)" : "resumed");
+            if (!applied) next = 0;
         }
-        if (!applied) continue;
+        if (!applied) {
+            plat_wait_ns(2000000ull);   // sondeo corto: pausar y reanudar responden en ~2 ms
+            continue;
+        }
+        // Repeat ahora (el primero al entrar en pausa sale sin esperar al deadline). En FIFO el acquire
+        // de present_image bloquea con la cola llena: ese bloqueo es el enganche síncrono con el vblank,
+        // y el deadline solo pone el techo en mailbox/immediate y evita la ráfaga tras un bloqueo.
+        uint64_t start = plat_now_ns();
         plat_rmutex_lock(&g_pl);
         __typeof__(g_last) last = g_last;
         plat_rmutex_unlock(&g_pl);
         if (last.valid) present_image(last.src, last.layout, last.fmt, last.w, last.h, last.crop, 0, 3, 0);
-        plat_sleep_ms(8);   // with the pass above, about 60 repeats a second
+        uint64_t done = plat_now_ns();
+        // El siguiente deadline nace del programado, no del fin: el trabajo del present no alarga el
+        // periodo. Si el present bloqueó o tardó más que el periodo, los deadlines perdidos se saltan
+        // (nada de ráfaga para recuperarlos) dejando medio periodo hasta el próximo repeat.
+        uint64_t due = (next ? next : start) + period;
+        if (due <= done) due = done + period / 2;
+        next = due;
     }
 }
 static void menu_pause_ensure(void) {

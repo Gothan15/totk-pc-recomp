@@ -162,6 +162,10 @@ void vk_present_blit_tag(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
 int vk_present_blit_pair_tag(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fmt, int w, int h, const int crop[4],
                              uint64_t tag0, uint64_t tag1);
 void vk_present_flip_tag(uint64_t tag);
+// The host present flip_one just issued at now, pair as in gfx_present.c present_image (1 generated, 2 the
+// game's frame after it, 0 alone, 3 menu repeat): vk_backend.c's fg present log stamps this same instant
+// the F9 recorder writes, so both report one present time.
+void vk_fg_present_flip(uint64_t now, int pair);
 int vk_present_can_async_flip(void);
 // FSR 1 on the present (vk_fsr.c): records EASU (+ RCAS) of src's crop rectangle {x, y, w, h} into the rectangle out
 // {x, y, w, h} of dst, a swapchain image in TRANSFER_DST; src is in GENERAL and fmt its format. 0 = nothing recorded

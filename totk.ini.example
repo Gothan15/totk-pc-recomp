@@ -300,6 +300,8 @@
 # Recording height: 480, 540 (default, sinks fps least while falling) or 720.
 # video_record_res = 540
 # fg_async_flip = 1  (Screen menu, frame rate group; flip pacing on its own thread, restart to apply)
+# fg_char_mask = 1  (Screen menu, frame rate group; the real picture composited over the generated one on
+# characters, so Link stops ghosting there; characters step at the drawn rate in exchange; applies at once, A/B)
 # screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load

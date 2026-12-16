@@ -54,6 +54,12 @@ typedef struct {
 // path when the test hook wants this frame's swapchain image saved, else NULL. The first open starts ImGui's Vulkan
 // back end and uploads the font. With the menu closed it costs two loads and a compare.
 int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot);
+// Aviso de present para el overlay de rendimiento (gfx_present.c present_image, lock de present tomado):
+// MENU_PERF_GAME en cada frame del juego —con frame generation, el frame real que sigue a la imagen
+// generada, nunca la generada— y MENU_PERF_PAUSE_REPEAT en cada repeat de la pausa del menú, que no cuenta
+// como frame: congela la cifra hasta que el juego reanuda y la ventana de medición se resetea.
+enum { MENU_PERF_GAME = 0, MENU_PERF_PAUSE_REPEAT = 1 };
+void menu_perf_present(const MenuTarget *t, int kind);
 // Records the frame menu_overlay_frame laid out into cb, which is inside dynamic rendering on the image.
 void menu_overlay_draw(VkCommandBuffer cb);
 void menu_vk_release(void);               // before the device goes away (gfx_window_release_vk)

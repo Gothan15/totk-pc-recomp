@@ -49,6 +49,9 @@ void perfmon_frame(uint64_t now_ns, uint64_t interval_ns, const uint64_t *wait_n
                    int64_t tex_uploads);
 // The latest numbers (the overlay, present path).
 void perfmon_snapshot(PerfStats *out);
+// Resetea las ventanas de frames (gráfica, lows y medias por frame) sin tocar las cifras de la máquina:
+// al reanudar tras la pausa del menú, para que el intervalo pausado no entre en ninguna media.
+void perfmon_reset_frames(void);
 
 #ifdef __cplusplus
 }

@@ -383,6 +383,20 @@ void perfmon_mode(int mode) {
     plat_mutex_unlock(&g_lock);
 }
 
+// Como el reset de perfmon_mode(0), pero conservando el modo y las cifras de la máquina: solo caen las
+// ventanas que miden frames del juego.
+void perfmon_reset_frames(void) {
+    plat_mutex_lock(&g_lock);
+    g_ring_n = g_ring_pos = 0;
+    memset(g_low_hist, 0, sizeof g_low_hist);
+    g_low_t0 = 0;
+    memset(&g_win, 0, sizeof g_win);
+    g_stats.fps = g_stats.frame_ms_avg = g_stats.frame_ms_max = 0;
+    g_stats.low1_fps = g_stats.low01_fps = -1;
+    memset(g_stats.frame_ms, 0, sizeof g_stats.frame_ms);
+    plat_mutex_unlock(&g_lock);
+}
+
 void perfmon_snapshot(PerfStats *out) {
     uint64_t now = plat_now_ns();
     plat_mutex_lock(&g_lock);

@@ -77,7 +77,9 @@ static volatile int32_t fg_live;   // the last frame went out with a generated p
 int gfx_frame_gen_live(void) { return __atomic_load_n(&fg_live, __ATOMIC_RELAXED); }
 
 // Present intervals in the world while frame generation is on, logged every FS_EVERY presents and over the run: all of them, from
-// a generated picture to the game's frame after it, and from the game's frame to the next generated picture.
+// a generated picture to the game's frame after it, and from the game's frame to the next generated picture. The stamp is the host
+// present itself (gfx_present.c flip_one, just before vkQueuePresentKHR), the same one the F9 recorder writes as t_ms, so the log
+// and the recording cannot disagree: neither measures the blit submission (a pair submits both blits back to back) nor scanout.
 // Fixed-size histograms of 0.05 ms bins (bounded whatever the session's length).
 #define FS_BINS 2000
 #define FS_BIN_MS 0.05
@@ -92,6 +94,7 @@ typedef struct {
     uint64_t drawn_late, drawn_excess;   // pairs where vk_sync_issued() at the present thread already passed the job's drawn, and by how many submissions in all
 } FgStats;
 static FgStats fs_win, fs_run;
+static PlatMutex fs_lock = PLAT_MUTEX_INIT;   // the stats: flips stamp from whichever thread presents (flip, present, menu pause)
 static uint64_t fs_last, fs_last_gen;   // the last present (0 after a gap) and the last generated one
 static double fs_iv;                    // ns between generated pictures, smoothed (factor 0.1, Savage Wind's)
 static uint64_t fs_last_real;           // fase 3: last real present, for symmetric spacing (present_pair)
@@ -128,12 +131,21 @@ static void fs_log(const FgStats *s, const char *what) {
            s->drawn_late ? (double)s->drawn_excess / (double)s->drawn_late : 0);
 }
 
-// A present at now of kind k (FS_GEN_REAL: the game's frame after a generated picture; FS_REAL_GEN: a generated
-// picture; FS_ALL: a frame alone)
-static void fs_present(uint64_t now, int k) {
+// A host present at now (gfx_present.c flip_one): pair is present_image's kind (1 generated, 2 the game's
+// frame after it, 0 alone, 3 a menu-pause repeat, which is not a frame-generation present and never counts).
+void vk_fg_present_flip(uint64_t now, int pair) {
+    int k = pair == 1 ? FS_REAL_GEN : pair == 2 ? FS_GEN_REAL : pair == 0 ? FS_ALL : -1;
     if (!vk_fg_active()) return;
+    if (k < 0) {   // a menu repeat: the guest is paused, so no interval may span the menu
+        plat_mutex_lock(&fs_lock);
+        fs_last = 0;
+        plat_mutex_unlock(&fs_lock);
+        return;
+    }
+    plat_mutex_lock(&fs_lock);
     if (frame_step_world_us() <= 0) {   // (the title screen and the first load: not counted)
         fs_last = 0;
+        plat_mutex_unlock(&fs_lock);
         return;
     }
     FgStats *both[2] = {&fs_win, &fs_run};
@@ -153,6 +165,7 @@ static void fs_present(uint64_t now, int k) {
         fs_log(&fs_win, "last presents");
         memset(&fs_win, 0, sizeof fs_win);
     }
+    plat_mutex_unlock(&fs_lock);
 }
 
 static void gpu_wait(uint64_t value) {
@@ -184,8 +197,7 @@ static void present_pair(const PresentJob *j, uint64_t gpu, uint64_t f, uint64_t
     uint64_t now = kern_now_ns();
     double dt = fs_last_gen ? (double)(now - fs_last_gen) : 0;
     if (dt > 0 && dt < 1e8) fs_iv = fs_iv > 0 ? fs_iv + (dt - fs_iv) * 0.1 : dt;
-    fs_last_gen = now;
-    fs_present(now, FS_REAL_GEN);
+    fs_last_gen = now;   // pacing state only: the stats stamp is the flip itself (vk_fg_present_flip)
     vk_present_flip_tag(tag0);
     // The GPU work of this frame is done and its first flip is queued; only the pacing sleep remains.
     // Release present_main so the next frame's blits overlap the sleep without stacking >2 frames on a GPU-bound queue.
@@ -196,10 +208,11 @@ static void present_pair(const PresentJob *j, uint64_t gpu, uint64_t f, uint64_t
     if (fs_iv > 0) wait_until(at);
     uint64_t t2 = kern_now_ns();
     fs_last_real = t2;
-    fs_present(t2, FS_GEN_REAL);
     vk_present_flip_tag(tag1);
+    plat_mutex_lock(&fs_lock);
     fs_win.gpu_wait += (t1 - t0) / 1e6, fs_run.gpu_wait += (t1 - t0) / 1e6;
     if (fs_iv > 0 && t2 > at) fs_win.late += (t2 - at) / 1e6, fs_run.late += (t2 - at) / 1e6;
+    plat_mutex_unlock(&fs_lock);
 }
 
 // ---- Present timing (TOTK_TRACE=perf): one line per PT_EVERY presents. Per present: the game's present call (queued),
@@ -326,8 +339,7 @@ static void flip_run(const FlipJob *fj) {
             ready_at = kern_now_ns();
         }
         wait_until(j->at);
-        fs_last_gen = 0;   // (the next generated picture starts the spacing anew)
-        fs_present(kern_now_ns(), FS_ALL);
+        fs_last_gen = 0;   // (the next generated picture starts the spacing anew; the flip stamps the stats)
     }
     uint64_t t1 = kern_now_ns();
     if (!fj->pair) vk_present_flip_tag(fj->tag0);
@@ -818,7 +830,11 @@ void gfx_exit_log(void) {
     rec_check_log();
     vk_fg_exit_log();
     static int32_t fs_done;
-    if (!plat_xchg32(&fs_done, 1)) fs_log(&fs_run, "over the run");
+    if (!plat_xchg32(&fs_done, 1)) {
+        plat_mutex_lock(&fs_lock);
+        fs_log(&fs_run, "over the run");
+        plat_mutex_unlock(&fs_lock);
+    }
     vk_texture_eager_log();
     vk_mem_shadow_read_log();
     vk_mem_verify_log();
