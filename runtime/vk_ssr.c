@@ -38,6 +38,7 @@
 static struct {
     int ok;                      // -1 not built, 0 failed, 1 ready
     int water, surf, debug;      // the settings as of the last present (vk_ssr_frame): 0 off, 1 natural / soft, 2 clear / sharp
+    unsigned cfg_seen;           // cfg_version leída, + 1 (0: nunca): sin cambio de ajustes no se relee la config
     int logged_water, logged_surf;
     int no_gbuf;                 // the G-buffer lacked target 0 or 3: logged once
     VkDescriptorSetLayout dsl;
@@ -59,6 +60,10 @@ static int choice(const char *name, const char *one, const char *two) {
 }
 
 void vk_ssr_frame(void) {
+    // Cacheado por cfg_version (como SMAA y color): cada present releía tres claves aunque nada hubiera cambiado.
+    unsigned v = cfg_version();
+    if (S.cfg_seen == v + 1) return;
+    S.cfg_seen = v + 1;
     S.water = choice("TOTK_WATER_REFLECTIONS", "natural", "clear");
     S.surf = choice("TOTK_SURFACE_REFLECTIONS", "soft", "sharp");
     const char *d = cfg_get("TOTK_SSR_DEBUG");   // 1: what reflects (water magenta, surfaces cyan); 2: the reflections alone

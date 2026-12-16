@@ -105,6 +105,9 @@ static Seen *find(Seen *t, uint64_t addr, int index, int add) {
     return NULL;
 }
 
+// Flag para el caller de cada draw: 1 solo mientras vk_mvprev_frame tiene las tablas en marcha; con 0 ni llama.
+volatile int vk_mvprev_draw_on;
+
 int vk_mvprev_on(void) { return P.on > 0; }
 int vk_mvprev_checking(void) { return P.on > 0 && P.bytes[0]; }
 int vk_mvprev_kept(int index) {
@@ -240,6 +243,7 @@ void vk_mvprev_frame(void) {
     int on = P.knob && (vk_upscaler_on() || vk_fg_objects_on());
     if (on != (P.on > 0)) {
         P.on = on ? 1 : -1;
+        __atomic_store_n(&vk_mvprev_draw_on, on, __ATOMIC_RELAXED);
         if (P.t[0]) memset(P.t[0], 0, TABLE * sizeof(Seen)), memset(P.t[1], 0, TABLE * sizeof(Seen));
         return;
     }

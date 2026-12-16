@@ -75,7 +75,8 @@ static Phase run(State &s, bool initial) {
     args[n++] = pid;
     args[n++] = check ? "check" : s.version;
     args[n++] = path;
-    if (!plat_spawn(args, dir)) return Failed;
+    // La comprobación va en fondo con prioridad baja; la descarga que el jugador pidió, normal.
+    if (!(check ? plat_spawn_background(args, dir) : plat_spawn(args, dir))) return Failed;
 
     // installer.updates replaces the status file atomically. Bound the wait
     // even if the packaged interpreter cannot start.
@@ -129,9 +130,14 @@ static void start(bool initial) {
         view.phase = initial ? Idle : Failed;
 }
 
-const State& poll() {
+const State& poll(bool menu_open) {
     static bool started;
+    static uint64_t first_poll_ns;
     if (!started) {
+        uint64_t now = plat_now_ns();
+        if (!first_poll_ns) first_poll_ns = now;
+        // Diferido: ni Python ni GitHub en el primer frame; a los 10 s o al abrir el menú.
+        if (!menu_open && now - first_poll_ns < 10000000000ull) return view;
         started = true;
         view.phase = Checking;
         start(true);

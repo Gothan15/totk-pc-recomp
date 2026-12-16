@@ -56,6 +56,7 @@
 static struct {
     int ok;                      // -1 not built, 0 failed, 1 ready
     int level;                   // the setting as of the last present (vk_godrays_frame): 0 off, 1 light, 2 strong
+    unsigned cfg_seen;           // cfg_version leída, + 1 (0: nunca): sin cambio de ajustes no se relee la config
     int logged;
     PFN_vkCmdPushDescriptorSetKHR push;
     VkSampler nearest, linear;
@@ -74,8 +75,14 @@ static struct {
 } S = {.ok = -1};
 
 void vk_godrays_frame(void) {
-    const char *v = cfg_value("TOTK_GOD_RAYS");
-    S.level = !strcmp(v, "light") ? 1 : !strcmp(v, "strong") ? 2 : 0;
+    // Cacheado por cfg_version (como SMAA y color): cada present releía la clave aunque nada hubiera cambiado.
+    // El apagado de la cola del fundido sigue corriendo en cada present, fuera de la caché.
+    unsigned ver = cfg_version();
+    if (S.cfg_seen != ver + 1) {
+        S.cfg_seen = ver + 1;
+        const char *v = cfg_value("TOTK_GOD_RAYS");
+        S.level = !strcmp(v, "light") ? 1 : !strcmp(v, "strong") ? 2 : 0;
+    }
     if (!S.level) S.gate_on = 0, S.fade = 0.0f, S.fade_ns = 0;   // off is off at once, no fade-out tail
 }
 
