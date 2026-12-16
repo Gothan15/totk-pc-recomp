@@ -385,9 +385,6 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j);
 // vk_contact_exec, at the composite).
 int vk_reshade_depth_on(void);
 void vk_reshade_record(VkExec *ex, const VkExecTarget *depth, float zfar);
-// vk_color.c: the frame's linear depth copied for the depth-aware sharpening on the present colour pass
-// (from vk_contact_exec, at the composite, when vk_sharpen_depth_wanted).
-void vk_color_depth_record(VkExec *ex, const VkExecJob *j);
 // vk_ssr.c: the reflections, recorded by vk_contact_exec after its march from the same job (scene, depth, aux and the
 // projection in pc[0..2]). Nothing when both settings are off.
 void vk_ssr_exec(VkExec *ex, const VkExecJob *j);

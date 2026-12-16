@@ -348,11 +348,6 @@
 # from 0 (off) to 100. Changes while the game runs take effect at once.
 # upscaler = fsr
 # sharpness = 80
-# Depth-aware sharpening on the present colour pass, 0 (off, the default) to 100: near and middle ground get the
-# full amount, the far distance much less, and the sky, title and game menus none; neighbours across a depth edge
-# do not count, so silhouettes grow no halo. The HUD shares the scene's depth and is only kept in check by that
-# halo limit. Start around 40. Changes while the game runs take effect at once. Not on an HDR10 output.
-# sharpen_depth = 0
 # Picture shape when the window's shape differs from the game resolution's (a 16:9 picture in a 21:9 fullscreen
 # window): fit, the default, keeps the shape, with black bars at the sides or above and below, so a 16:9 game in a wider
 # window is no longer stretched as it used to be; stretch fills the window. Changes while the game runs take effect at
@@ -387,18 +382,6 @@
 # color_contrast = 100
 # color_saturation = 100
 # color_gamma = 1
-# Auto exposure eases the picture's exposure part-way towards a steady average from a GPU histogram (dark
-# places lift up to a stop, bright fields darken at most a third of a stop): speed 1 to 100, compensation
-# -100 to 100 hundredths of a stop. All live, off by default.
-# color_auto_exposure = 0
-# color_auto_exposure_speed = 50
-# color_auto_exposure_comp = 0
-# Chromatic aberration and film grain on the same present colour pass, 0 (off, the default) to 100 each:
-# red/blue fringing that grows from the centre to the corners, and animated monochrome grain over the
-# finished picture. The title and game menus get neither; the HUD fringes with the picture. Start around
-# 25. Changes while the game runs take effect at once. Not on an HDR10 output.
-# chromatic_aberration = 0
-# film_grain = 0
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
