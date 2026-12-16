@@ -618,6 +618,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MODS_REBUILD", "mods"},
     {"MODS_WITHOUT_CODE", "mods"},
     {"MOD_SCAN_FAST", "mods"},
+    {"RESTBL_CACHE", "mods"},
     {"TEX_HEAP_EXTRA_MB", "mods"},
     {"MENU_LANG", "language"},
     {"MENU_THEME", "language"},
@@ -900,6 +901,7 @@ static const CfgMeta metas[] = {
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
     {"MODS_WITHOUT_CODE", "0", "0|1", RESTART},   // 1: a mod is used without the code module it cannot run (mods.c)
     {"MOD_SCAN_FAST", "1", "0|1", RESTART},   // romfs.c mod_walk: 1 indexes mod files from directory metadata, 0 opens each file (the A/B switch)
+    {"RESTBL_CACHE", "0", "0|1", RESTART},   // romfs.c restbl_overlay: 1 serves the merged resource size table kept from the last start when its inputs are unchanged
     {"AI_TURN_FIX", "1", "0|1", RESTART},   // romfs.c: 1.2.1 Colgera turn rate
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"CLIMB_FIX", "1", "0|1", RESTART},
