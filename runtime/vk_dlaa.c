@@ -1298,8 +1298,7 @@ void vk_dlaa_game_present(void) {
     static const char *const ui[] = {"AppMenuBG_00", "LoadingFade_00", "EventFade_00",
                                      "Title_00",     "SystemLoadList_00", "SystemSaveLoad_00"};
     static int last = -1;
-    int m = 0;
-    for (int i = 0; i < 6; i++) m |= menu_ui_open(ui[i]) << i;
+    int m = (int)menu_ui_open_mask(ui, 6);
     if (m != last) rt_log("fg: screens open: %s%s%s%s%s", m & 1 ? "menu background (map, pause menu) " : "",
                           m & 2 ? "loading fade " : "", m & 4 ? "event fade " : "", m & 0x38 ? "title " : "",
                           m ? "" : "none (frame generation may run)");
@@ -1572,9 +1571,17 @@ static int fsr_evaluate(VkExec *ex, struct Size *e, const VkExecTarget *t, const
         dt_ms = dt_mode == 1 ? dt_ema : dt_mode == 2 && step > 0 && step < 100 ? (float)step : (float)dt;
     }
     // FSR's own sharpening (fsr_sharpness, live): the game's sharpening is part of its FXAA, which FSR's frames go
-    // without (vk_dlaa_skip_draw), so without it FSR's picture is softer than the game's own
-    int sharp = cfg_int("TOTK_FSR_SHARPNESS");
-    sharp = sharp < 0 ? 0 : sharp > 100 ? 100 : sharp;
+    // without (vk_dlaa_skip_draw), so without it FSR's picture is softer than the game's own. Cached on
+    // cfg_version() to avoid the per-frame string lookup (upstream #1906).
+    static unsigned sharp_ver;
+    static int sharp_val;
+    unsigned cv = cfg_version() + 1;
+    if (sharp_ver != cv) {
+        int s = cfg_int("TOTK_FSR_SHARPNESS");
+        sharp_val = s < 0 ? 0 : s > 100 ? 100 : s;
+        sharp_ver = cv;
+    }
+    int sharp = sharp_val;
     float far_m = cam->infinite || cam->far_m <= cam->near_m ? 1e5f : cam->far_m;
     uint64_t c0 = timed ? kern_now_ns() : 0;
     int ok;
