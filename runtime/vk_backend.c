@@ -391,7 +391,6 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     vk_godrays_frame();
     vk_fog_frame();
     vk_color_frame();
-    vk_shadow_own_frame();
     vk_shadow_census_frame();
     vk_mvsurvey_frame();
     vk_mvprev_frame();

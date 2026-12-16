@@ -216,11 +216,6 @@ void vk_godrays_release(void);   // before the device goes away
 void vk_fog_frame(void);
 int vk_fog_wanted(void);
 void vk_fog_release(void);       // before the device goes away
-// vk_shadow_own.c: the own far shadow map (shadow_far), recorded from vk_contact_exec. The frame call
-// reads the setting at each present; wanted: it is own or own_plus (vk_shadow_own.h).
-void vk_shadow_own_frame(void);
-int vk_shadow_own_wanted(void);
-void vk_shadow_own_release(void);   // before the device goes away
 // vk_shadow_far.c: the shadow caster census (TOTK_SHADOW_CENSUS), log only; the frame call logs whether it is on.
 void vk_shadow_census_frame(void);
 void vk_present_flip(void);

@@ -89,7 +89,6 @@
 #include "platform/platform.h"
 #include "vk_exec.h"
 #include "vk_fx_times.h"
-#include "vk_shadow_own.h"
 
 static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO", "SSDO"};
 static const char *const ao_qualities[] = {"low", "medium", "high", "ultra"};
@@ -324,8 +323,7 @@ int vk_scene_storage_wanted(void) {
     if (!read) {
         wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_WATER_REFLECTIONS"), "off") ||
                  strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") || strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
-                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla") ||
-                 strcmp(cfg_value("TOTK_SHADOW_FAR"), "off");
+                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla");
         read = vk_ctx() != NULL;
     }
     return wanted;
@@ -792,7 +790,7 @@ static int ao_buf_for(VkExec *ex, uint32_t w, uint32_t h) {
 // no format, on alternate frames of a ping-pong pair. The shape alone (eight targets at half the scene's size, a
 // texture in slot 0) names the pass then too, and the record is kept so the chunk that records the march can resolve
 // the image (vk_exec.c run_job, vk_contact_exec); dropping it there lost the visibility every other frame, and with it
-// the contact shadows, the god rays and the own far shadows that read the same target.
+// the contact shadows and the god rays that read the same target.
 static int is_lighting(const VkExec *ex) {
     const VkExecTarget *t = &ex->color[0];
     return C.scene.image && ex->pass_ncolor == 8 && t->tex && !t->level &&
@@ -822,7 +820,7 @@ static uint64_t frame_now(void) {
 
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int ssr = vk_ssr_wanted();
-    if (!ssr && !vk_godrays_wanted() && !vk_fog_wanted() && !vk_shadow_own_wanted() &&
+    if (!ssr && !vk_godrays_wanted() && !vk_fog_wanted() &&
         !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
@@ -866,7 +864,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = frame_now();
             return 0;
         }
-        if ((C.strength || vk_godrays_wanted() || vk_fog_wanted() || vk_shadow_own_wanted() ||
+        if ((C.strength || vk_godrays_wanted() || vk_fog_wanted() ||
              (ex->ao.mode != AO_SSAO && ex->ao.strength > 0.0f)) && is_lighting(ex)) {   // the AO ambient share and the fog read the visibility too
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
@@ -914,7 +912,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
     if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() && !vk_sharpen_depth_wanted() &&
-        !ssr && !vk_godrays_wanted() && !vk_fog_wanted() && !vk_shadow_own_wanted())
+        !ssr && !vk_godrays_wanted() && !vk_fog_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -930,8 +928,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
                             lx, ly, lz, 0.6f,
                             w, h, 1.0f / w, 1.0f / h,
                             0, 0, ao_strength * fx_fade, ex->ao.radius}, .fx_fade = fx_fade};
-    // The scene camera's view rows 0-2, for the own far shadow map: its casters are patched with a
-    // world-space matrix, composed from this view and the map's view-space one (vk_shadow_own.c).
+    // The scene camera's view rows 0-2: the fog march and the AO ambient share read them.
     memcpy(j->cam_view, u, sizeof j->cam_view);
     return 1;
 }
@@ -1107,7 +1104,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
     // pc.env: the AO environment. x: strength by the hour, from the main light's world elevation -- the view
     // direction (pcv[4..6]) turned back to world by the camera view's transpose (column 1 is world up in view
-    // space), only when the view rows look like a basis, as vk_shadow_own_exec checks them. Low light (dawn,
+    // space), only when the view rows look like a basis. Low light (dawn,
     // dusk, night) takes 0.65 so the AO does not crush an already dark ambient; high light takes 1. The game
     // clock itself is not read anywhere in the host, and at night the main light is the moon, so a high moon
     // reads as a high sun: the factor follows the light, not the clock. y: the sun ramp, so the ambient
@@ -1295,7 +1292,6 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
     if (j->fx_fade >= 0.5f)
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
-    vk_shadow_own_exec(ex, j);   // the own far shadows, under the reflections and the shafts
     if (j->fx_fade >= 0.5f)
         vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed
