@@ -266,10 +266,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "the recommended point: the same blade reach for 36 % of the 400 % map area. "
                                  "Past it you pay area for map detail and the far ring, not for blades. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); 240 % is the sweet spot, 400 % costs CPU, GPU and heap for no more blades.",
-    [UI_MENU_DARK_NIGHTS] = "Darker nights",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Real dark nights for the open world: gives the surface climates the authored palette time tables palette mods use, then darkens and neutralises the night palettes so the night is dark rather than blue. The day, too, takes the authored palettes. Where a region's own palettes are not in the pack as served, a fallback authored table is assigned instead so that climate's night darkens too (the log names each one). Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
-    [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
-    [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
                                    "Higher scales the display and load radii (1.20x, 1.35x, 1.50x, 2.00x) and widens the LOD middle "
@@ -5612,10 +5608,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_CLOUDS_DESC] = "Una banda ligera de nubes volumétricas en el mismo raymarch a media resolución que la niebla volumétrica: una capa sobre la cámara y un mar más fino bajo ella, rotas en cúmulos a la deriva con cielo entre ellos. Funciona con la niebla vanilla (la del juego intacta) o junto a nuestra niebla. Un banco delante del sol corta los haces de luz, como una nube de verdad. Se aplica al momento.\nRendimiento: apagado por defecto; en Ligera espera unas décimas de milisegundo de GPU a 1080p (la fila nubes de fx times con la niebla vanilla; el objetivo es menos de 1 ms). Apagado no cuesta nada.",
     [UI_MENU_VOL_CLOUDS_LIGHT] = "Ligeras",
 
-    [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Donde las paletas propias de una región no están en el pack servido, se asigna una tabla de autor de reserva para que la noche de ese clima también oscurezca (el log nombra cada uno). Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
-    [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
-    [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hasta dónde el juego mantiene el escenario estático (objetos de terreno, árboles, rocas, ruinas, cuevas). "
                                    "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x, 2,00x) y ensancha la "
