@@ -401,6 +401,7 @@ static const char *const known[] = {
     "RUMBLE_CURVE",
     "RUMBLE_STRENGTH",
     "RUMBLE_TRIGGERS",
+    "SCENE_STORAGE_ALWAYS",
     "SCENE_UPSCALER",
     "SCREENSHOT",
     "SCREENSHOT_DIR",
@@ -588,6 +589,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"DISCORD_IMAGE", "discord"},
     {"CONSOLE", "diagnostics"},
     {"AO_MODE", "display"},
+    {"SCENE_STORAGE_ALWAYS", "display"},
     {"AO_QUALITY", "display"},
     {"AO_ADAPTIVE", "display"},
     {"AO_STRENGTH", "display"},
@@ -1024,6 +1026,7 @@ static const CfgMeta metas[] = {
     // vk_memory.c lazy granules: 1 copies only the 64 KiB granules of a mirror the replay uses; count and poison test it
     {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
     {"TEX_ALIAS", "1", "0|1", RESTART},
+    {"SCENE_STORAGE_ALWAYS", "1", "0|1", RESTART},   // vk_contact.c: 1 = storage permanente en la escena (defecto); 0 = solo si AO/contacto lo pide al arrancar (A/B)
     {"TEX_VRAM_PRESSURE", "90", "0..100", RESTART},
     {"TEX_RELEASED_MIB", "256", "0..65536", RESTART},
     {"TEX_RAW", "1", "0|1", RESTART},

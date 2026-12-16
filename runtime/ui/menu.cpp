@@ -62,7 +62,7 @@ void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 uint64_t gfx_presents_shown(void);   // gfx_present.c
 int gfx_frame_gen_live(void);        // vk_backend.c
-int vk_ao_needs_restart(void);       // vk_contact.c: always 0, the AO mode applies live
+int vk_ao_needs_restart(void);       // vk_contact.c: 1 sin storage de escena al arrancar (scene_storage_always apagado)
 extern const int rt_game_version;
 extern const char rt_port_version[];
 void cheats_frame(uint64_t frame);   // cheats.c
@@ -1596,6 +1596,7 @@ static void tab_advanced(float scale) {
                                    UI_MENU_MEMORY_VERIFY};
     opt_choice("TOTK_MEMORY", UI_MENU_MEMORY, mem, 4, UI_MENU_MEMORY_DESC);
     opt_toggle("TOTK_TEX_ALIAS", UI_MENU_TEX_ALIAS, UI_MENU_TEX_ALIAS_DESC);
+    opt_toggle("TOTK_SCENE_STORAGE_ALWAYS", UI_MENU_SCENE_STORAGE_ALWAYS, UI_MENU_SCENE_STORAGE_ALWAYS_DESC);
     opt_slider("TOTK_TEX_VRAM_PRESSURE", UI_MENU_TEX_VRAM_PRESSURE, 0, 100, UI_MENU_TEX_VRAM_PRESSURE_DESC, 1, "%.0f%%");
     static const UiTextId astc_bc[] = {UI_MENU_AUTO, UI_MENU_OFF, UI_MENU_ON};   // unset, 0, 1
     opt_choice("TOTK_ASTC_BC", UI_MENU_ASTC_BC, astc_bc, 3, UI_MENU_ASTC_BC_DESC);

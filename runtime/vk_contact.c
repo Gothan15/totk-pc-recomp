@@ -48,8 +48,11 @@
 // c4[8].y, the far plane c4[14].y, and the first sun cascade's depth row c4[44].xyz, whose negated direction points from
 // a view-space position toward
 // the sun (the G-buffer shaders compare dot(c4[44].xyz, pos) + c4[44].w with the cascade map). The scene colour images
-// get STORAGE usage when contact shadows are on or a Vulkan AO mode is chosen at start (vk_texture.c create_tex): storage
-// usage can turn colour compression off for those targets on some GPUs, so players who keep game SSAO do not pay it.
+// get STORAGE usage when contact shadows are on, a Vulkan AO mode is chosen at start, or scene_storage_always
+// (default on, the A/B switch in Advanced) keeps it from the start wherever a Vulkan AO mode is supported, so
+// switching to XeGTAO/HBAO+ in play is live (vk_texture.c create_tex): storage usage can turn colour compression
+// off for those targets on some GPUs, so with the switch off players who keep game SSAO do not pay it, at the
+// price of that switch waiting for a restart.
 //
 // The compute pipelines are built on a background thread the first time a frame needs one, through the shared pipeline
 // cache (vk_pipeline_compute_cached), not at device creation. Until it is ready the frame keeps game SSAO.
@@ -306,21 +309,26 @@ int vk_contact_enabled(void) {
         int s = cfg_int("TOTK_CONTACT_SHADOWS");
         C.strength = s < 0 ? 0 : s > 100 ? 100 : s;
         C.replacement_supported = ao_replacement_supported();
-        // Whenever a Vulkan AO mode could be picked: the scene images get storage usage from the start, so
-        // switching from game SSAO to XeGTAO/HBAO+ in play is live, as the menu's pill says. The usage flag
-        // alone costs nothing while no pass writes them; gating it on the mode at start made the first switch
-        // wait for a restart the row never announced.
-        C.storage = C.strength || C.replacement_supported;
+        // Interruptor A/B (Avanzado, scene_storage_always, encendido por defecto = comportamiento de
+        // siempre): con él encendido, siempre que un modo AO de Vulkan pueda elegirse las imágenes de
+        // escena nacen con uso storage y pasar de SSAO del juego a XeGTAO/HBAO+ en partida es al
+        // momento. Apagado, el storage solo nace si algo lo necesita al arrancar (sombras de contacto
+        // o un modo AO de reemplazo ya elegido), porque el flag puede desactivar la compresión de
+        // color de esos targets en algunas GPU; a cambio, elegir XeGTAO/HBAO+ en partida espera a un
+        // reinicio (vk_ao_snapshot mantiene SSAO y lo dice en el log, y la fila del menú lo anuncia).
+        C.storage = C.strength ||
+                    (C.replacement_supported && (cfg_bool("TOTK_SCENE_STORAGE_ALWAYS") || ao_mode() != AO_SSAO));
         C.read = vk_ctx() != NULL;
     }
     return C.storage;
 }
 
-// Whether the B10G11R11 scene colour images are made with storage usage, fixed at the first call: the contact
-// march and the Vulkan AO modes write them in place (the AO modes may be picked live, so their storage is
-// always wanted where the device supports them), and so do the reflections and the god rays when one of
-// them is on at the start. Those two switch while the game runs; one switched on in play writes a work
-// image and blits it back until a restart gives the scene images storage usage.
+// Si las imágenes de color de escena B10G11R11 nacen con uso storage, fijado en la primera llamada: la
+// marcha de contacto y los modos AO de Vulkan escriben en ellas en el sitio (con scene_storage_always
+// encendido su storage se quiere siempre donde el dispositivo los soporta, para poder elegirlos en
+// partida; apagado, solo si ya están elegidos al arrancar), y también los reflejos y los god rays
+// cuando uno está encendido al arrancar. Esos dos cambian en partida; uno encendido en juego escribe
+// una imagen de trabajo y la copia de vuelta hasta que un reinicio da storage a las de escena.
 int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
@@ -334,9 +342,12 @@ int vk_scene_storage_wanted(void) {
 }
 
 int vk_ao_needs_restart(void) {
-    // No longer: the scene images carry storage usage from the start wherever a Vulkan AO mode is
-    // supported (vk_contact_enabled), so the mode row applies at once. Kept for the menu's note.
-    return 0;
+    // La nota de la fila AO del menú: con scene_storage_always encendido (defecto) las imágenes de
+    // escena llevan storage desde el arranque donde un modo AO de Vulkan está soportado y la fila se
+    // aplica al momento. Apagado y sin nada que pidiera storage al arrancar (contacto, un modo AO de
+    // reemplazo o un efecto de escena), elegir XeGTAO/HBAO+ espera a un reinicio.
+    vk_contact_enabled();
+    return C.replacement_supported && !vk_scene_storage_wanted();
 }
 
 static void request_pipeline(unsigned variant);

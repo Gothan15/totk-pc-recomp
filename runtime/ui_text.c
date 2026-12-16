@@ -964,6 +964,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_HOLD_DESC] = "How long the amiibo stays on the reader before it is removed by itself. Longer if the game has not read it yet.\nPerformance: no impact.",
     [UI_MENU_SEARCH] = "Search settings", [UI_MENU_APPLIES_NOW] = "applies at once",
     [UI_MENU_SHORTCUTS] = "L / R or Q / E: section   ·   /: search   ·   B or Esc: close",
+    [UI_MENU_SCENE_STORAGE_ALWAYS] = "Scene storage always on",
+    [UI_MENU_SCENE_STORAGE_ALWAYS_DESC] = "On (the default), the scene colour images are made with Vulkan storage usage from the start wherever a Vulkan AO mode is supported, so switching from game SSAO to XeGTAO or HBAO+ in play applies at once. Off, they only get storage when contact shadows, a Vulkan AO mode or a scene effect is already on at start: storage usage can turn colour compression off for those targets on some GPUs, so off may be faster while none of that runs, but switching to XeGTAO or HBAO+ then waits for a restart. Read at start (scene_storage_always), so changing it needs a restart.\nPerformance: the A/B switch for that compression cost; off can only help where the driver drops compression for storage targets, and costs the live AO switch.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -6545,6 +6547,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_HOLD_DESC] = "Cuánto tiempo se queda el amiibo en el lector antes de retirarse solo. Más tiempo si el juego aún no lo ha leído.\nRendimiento: sin impacto.",
     [UI_MENU_SEARCH] = "Buscar ajustes", [UI_MENU_APPLIES_NOW] = "se aplica al momento",
     [UI_MENU_SHORTCUTS] = "L / R o Q / E: sección   ·   /: buscar   ·   B o Esc: cerrar",
+    [UI_MENU_SCENE_STORAGE_ALWAYS] = "Storage de escena siempre",
+    [UI_MENU_SCENE_STORAGE_ALWAYS_DESC] = "Encendido (el defecto), las imágenes de color de la escena nacen con uso storage de Vulkan desde el arranque donde un modo AO de Vulkan está soportado, así pasar del SSAO del juego a XeGTAO o HBAO+ en partida se aplica al momento. Apagado, solo reciben storage si las sombras de contacto, un modo AO de Vulkan o un efecto de escena ya están encendidos al arrancar: el uso storage puede desactivar la compresión de color de esos targets en algunas GPU, así que apagado puede ir más rápido mientras nada de eso corre, pero pasar a XeGTAO o HBAO+ espera entonces a un reinicio. Se lee al arrancar (scene_storage_always), cambiarlo necesita reinicio.\nRendimiento: el interruptor A/B de ese coste de compresión; apagado solo puede ayudar donde el driver quita la compresión a los targets storage, y cuesta el cambio de AO en vivo.",
 };
 
 // Italian
