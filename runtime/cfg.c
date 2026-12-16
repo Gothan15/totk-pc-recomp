@@ -156,6 +156,7 @@ static const char *const known[] = {
     "EXEFS",
     "EXIT_BUTTONS",
     "FEEDBACK",
+    "FG_ASYNC_FLIP",
     "FG_CACHE",
     "FG_DEBUG",
     "FG_DRAWN",
@@ -259,7 +260,6 @@ static const char *const known[] = {
     "MEMX",
     "MEM_MIRROR_FLOOR_MIB",
     "MEM_MIRROR_RETRY",
-    "MEM_READABLE_FAST",
     "MEM_RESERVE_MIB",
     "MENU_CURSOR",
     "MENU_CURSOR_LOG",
@@ -508,6 +508,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FG_DRAWN", "frame rate"},
     {"FG_OBJECTS", "frame rate"},
     {"FG_PACING", "frame rate"},
+    {"FG_ASYNC_FLIP", "frame rate"},
     {"FG_MIN_DRAWN", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
@@ -689,7 +690,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"ASTC", "performance"},
     {"MEMORY", "performance"},
     {"MIRROR_LAZY", "performance"},
-    {"MEM_READABLE_FAST", "performance"},
     {"TEX_ALIAS", "performance"},
     {"VRAM_HEADROOM", "performance"},
     {"TEX_VRAM_PRESSURE", "performance"},
@@ -848,6 +848,7 @@ static const CfgMeta metas[] = {
     {"FG_DRAWN", "job", "job|issued", RESTART},   // vk_backend.c present_main
     {"FG_OBJECTS", "1", "0|1", RESTART},   // vk_dlaa.c: per-object motion vectors for frame generation
     {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
+    {"FG_ASYNC_FLIP", "1", "0|1", RESTART},   // vk_backend.c flip_main / gfx_present.c build_swapchain (upstream #1907)
     {"FG_MIN_DRAWN", "50", "0..60", LIVE},   // vk_fg.cpp vk_fg_wanted: suspend FG below this drawn rate (0: never)
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
@@ -981,7 +982,6 @@ static const CfgMeta metas[] = {
     {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
     // vk_memory.c lazy granules: 1 copies only the 64 KiB granules of a mirror the replay uses; count and poison test it
     {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
-    {"MEM_READABLE_FAST", "1", "0|1", RESTART},
     {"TEX_ALIAS", "1", "0|1", RESTART},
     {"SCENE_STORAGE_ALWAYS", "1", "0|1", RESTART},   // vk_contact.c: 1 = storage permanente en la escena (defecto); 0 = solo si AO/contacto lo pide al arrancar (A/B)
     {"VRAM_HEADROOM", "1", "0|1", RESTART},   // vk_headroom.c: spare half-block per memory type
