@@ -45,6 +45,9 @@ from pathlib import Path
 
 import hostmem
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repository (or release) root
+from installer.ini import ini_value  # noqa: E402  (the one totk.ini parser)
+
 MAGIC = b'TKSPACK1'
 PACK = 'shader-cache.pack'
 KINDS = {'.spv': 1, '.res.json': 2, '.use': 3, '.in': 4}
@@ -374,18 +377,15 @@ def gc_drop(cache, entries):
 
 def ini_setting(cache, name, default):
     """cache_gc / shader_cache_max_mib for the install folder: TOTK_<NAME> in the environment wins, then
-    totk.ini beside the cache (sections only group, '#' and ';' comment, as runtime/cfg.c reads it), then
-    the default. An unreadable or unparseable value is the default, never a guess at dropping more."""
+    totk.ini beside the cache (installer/ini.py ini_value, as runtime/cfg.c reads it), then the default.
+    An unreadable or unparseable value is the default, never a guess at dropping more."""
     raw = os.environ.get('TOTK_' + name.upper())
     if raw is None:
         try:
-            text = (Path(cache).parent / 'totk.ini').read_text(encoding='utf-8', errors='replace')
+            text = (Path(cache).parent / 'totk.ini').read_text(encoding='utf-8-sig', errors='replace')
         except OSError:
             text = ''
-        for line in text.splitlines():
-            m = re.match(r'\s*(?:TOTK_)?' + name + r'\s*=\s*"?([^"#;]*)"?\s*(?:[#;].*)?$', line, re.I)
-            if m:
-                raw = m.group(1).strip()
+        raw = ini_value(text, name)
     if raw is None or raw == '':
         return default
     try:

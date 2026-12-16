@@ -31,8 +31,12 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repository root, for installer.channels
+from installer.channels import CHANNELS  # noqa: E402
 
 # The self-update components: top folder -> component; the rest is 'codigo'.
 PARTE_DE_CARPETA = {'python': 'python', 'llvm': 'compilador'}
@@ -41,8 +45,9 @@ PARTES_ORDEN = ('python', 'compilador', 'codigo')
 PARTE_ZIP = {'python': zipfile.ZIP_DEFLATED, 'compilador': zipfile.ZIP_LZMA, 'codigo': zipfile.ZIP_LZMA}
 # Top folders that belong to no component: the updater's own scratch and staging folders.
 SIN_COMPONENTE = ('temp', 'actualizacion')
-# The release branches a manifiesto may stamp as its channel; anything else is a local build.
-CANALES = ('rerun2', 'rerun', 'dev', 'main')
+# The release branches a manifiesto may stamp as its channel (installer/channels.py, the one
+# definition the updaters read); anything else is a local build.
+CANALES = CHANNELS
 
 
 def sha256_file(path):

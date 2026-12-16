@@ -1,4 +1,11 @@
-"""totk.ini: set the game language and keep everything else (keys and syntax as runtime/cfg.c reads them).
+"""totk.ini: the one parser for it, and setting the game language without touching anything else.
+
+ini_value and ini_values read a totk.ini text the way runtime/cfg.c cfg_load and add do: sections only
+group, '#' or ';' at the start of a line is a comment, a key is case-insensitive with an optional totk_
+prefix, a value is the rest of the line trimmed and optionally double-quoted (a trailing comment is part
+of the value), an empty value counts as unset and the last nonempty line of a key wins. Every Python
+reader of totk.ini goes through these two, so the installer, the prompts generator and the shader-cache
+packer cannot drift from the game or from each other.
 
 A new file starts from totk.ini.example, whose lines are all commented defaults. The language goes into `lang`
 (a Switch language code, runtime/ov_system.c): the last active `lang = ...` line is rewritten in place, else the commented
@@ -23,6 +30,28 @@ NEED_SHARED_FONTS = ('ko', 'zh-Hans', 'zh-Hant')
 ACTIVE = re.compile(r'^(\s*)(?:totk_)?lang(\s*=\s*)(.*?)(\s*)$', re.IGNORECASE)
 COMMENTED = re.compile(r'^\s*[#;]\s*(?:totk_)?lang\s*=.*$', re.IGNORECASE)
 SECTION = re.compile(r'^\s*\[(.*)\]\s*$')
+LINE = re.compile(r'^\s*(?:totk_)?(\w+)\s*=(.*)$', re.IGNORECASE)
+
+
+def ini_values(text):
+    """Every key a totk.ini text sets, as {KEY: value}: upper-case, without the totk_ prefix,
+    the last nonempty line winning (the module docstring)."""
+    values = {}
+    for line in (text or '').lstrip('\ufeff').splitlines():
+        m = LINE.match(line)
+        if not m:
+            continue
+        value = m.group(2).strip()
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        if value:   # cfg.c add ignores empty values, including an empty quoted string
+            values[m.group(1).upper()] = value
+    return values
+
+
+def ini_value(text, name):
+    """The value totk.ini text sets for name (prefix and case ignored), or None when it sets none."""
+    return ini_values(text).get(name.upper().removeprefix('TOTK_'))
 
 
 def canonical_language(lang):
@@ -59,15 +88,7 @@ def set_language(text, lang):
 
 
 def get_language(text):
-    for line in reversed(text.splitlines()):
-        m = ACTIVE.match(line)
-        if m:
-            value = m.group(3)
-            if len(value) >= 2 and value[0] == value[-1] == '"':
-                value = value[1:-1]
-            if value:   # cfg.c add ignores empty values, including an empty quoted string
-                return value
-    return None
+    return ini_value(text, 'lang')
 
 
 def read_language(dest, *, automatic=False):

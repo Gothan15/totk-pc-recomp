@@ -14,10 +14,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-# The game resolutions of another shape than 16:9 that runtime/ui/menu.cpp row_output_res lists, in the order of
-# runtime/cfg.c SHAPED: 21:9 and 32:9 monitors, 16:10 screens (the Steam Deck's 1280x800, handhelds and laptops) and 3:2
-# screens (Surface and Framework laptops and tablets), 4:3 screens (CRT monitors, iPads) and 19.5:9 and 20:9 phone screens
-# (streamed to a phone)
+from .ini import ini_value  # noqa: F401  (re-exported: steps.py and the tests read it here)
+
+# The game resolutions of another shape than 16:9, in the order of runtime/cfg.h CFG_SHAPED_SIZES, the one
+# definition this tuple copies (tests/source_guards_check.py holds the two to each other): 21:9 and 32:9
+# monitors, 16:10, 3:2, 4:3 and 19.5:9 / 20:9 phone screens
 ASPECT_SIZES = ('2560x1080', '3440x1440', '3840x1600', '5120x2160', '3840x1080', '5120x1440', '7680x2160',
                 '1280x800', '1680x1050', '1920x1200', '2560x1600',
                 '1920x1280', '2160x1440', '2256x1504', '2880x1920', '3000x2000',
@@ -165,20 +166,8 @@ def displays():
     return sorted({(max(w, h), min(w, h)) for w, h in found if w and h})
 
 
-# ---- totk.ini (runtime/cfg.c reads the same keys, in any section, with or without the totk_ prefix)
-
-def ini_value(text, name):
-    """The last nonempty value, with matching quotes removed, as runtime/cfg.c cfg_load and add read it."""
-    value = None
-    for line in text.splitlines():
-        m = re.match(rf'^\s*(?:totk_)?{re.escape(name)}\s*=(.*)$', line, re.IGNORECASE)
-        if m:
-            candidate = m.group(1).strip()
-            if len(candidate) >= 2 and candidate[0] == candidate[-1] == '"':
-                candidate = candidate[1:-1]
-            if candidate:
-                value = candidate
-    return value
+# ---- totk.ini: installer/ini.py ini_value, the one parser (runtime/cfg.c reads the same keys, in any
+# section, with or without the totk_ prefix)
 
 
 # The pad prompts' folder suffixes (make_romfs_patches.py --prompts), each written at 16:9 on every install

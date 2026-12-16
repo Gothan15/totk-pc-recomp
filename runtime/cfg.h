@@ -23,6 +23,19 @@ unsigned cfg_version(void);
 int cfg_from_env(const char *name);
 // 1 when the player set name (the environment or totk.ini), 0 when cfg_get gives a device profile's default or NULL.
 int cfg_is_set(const char *name);
+// The game resolutions of another shape than 16:9, in menu order: 21:9 and 32:9 monitors, 16:10 screens
+// (the Steam Deck's 1280x800, handhelds and laptops), 3:2 screens (Surface and Framework laptops and
+// tablets), 4:3 screens (CRT monitors, iPads) and 19.5:9 and 20:9 phone screens (streamed to a phone).
+// This is the one definition: cfg.c SHAPED and ui/menu.cpp row_output_res expand it, and
+// installer/screens.py ASPECT_SIZES is its Python copy, held to it by tests/source_guards_check.py.
+#define CFG_SHAPED_SIZES(X) \
+    X(2560, 1080) X(3440, 1440) X(3840, 1600) X(5120, 2160) \
+    X(3840, 1080) X(5120, 1440) X(7680, 2160) \
+    X(1280, 800) X(1680, 1050) X(1920, 1200) X(2560, 1600) \
+    X(1920, 1280) X(2160, 1440) X(2256, 1504) X(2880, 1920) X(3000, 2000) \
+    X(1440, 1080) X(1600, 1200) X(2048, 1536) X(2732, 2048) \
+    X(2340, 1080) X(3120, 1440) X(2400, 1080) X(3200, 1440)
+
 // The folder size of w x h's shape (cfg.c SHAPED: the closest aspect ratio within 1%, the first of equal ones; an
 // unlisted shape from 4:3 to 32:9 keeps w x h), the one romfs-patches-<w>x<h> the setup writes for it. 0 for 16:9 and
 // for a shape without a UI layout (portrait, narrower than 4:3, wider than 32:9).

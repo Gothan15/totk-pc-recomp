@@ -85,6 +85,31 @@ class Updates(unittest.TestCase):
         self.assertEqual(
             updates.select(releases, '0.5.3-rc3+abcd1234', 'stable', canal='rerun')[0],
             'rerun-2026-12-13-0900')
+        # A rerun2 build (own release listed) sees only newer rerun2 prereleases: never the
+        # newer rerun/dev/main releases, in either menu channel. (rerun2 was missing from
+        # updates.BRANCHES/parse, so its own releases were invisible and canal='rerun2'
+        # from the kit manifiesto fell through to the menu channel.)
+        own2 = release('rerun2-2026-12-15-1700', commit='abcd1234' + '0' * 32)
+        releases = [release('main-2026-12-15-1900'), release('rerun-2026-12-15-1830'),
+                    release('dev-2026-12-15-1820'), release('rerun2-2026-12-15-1800'),
+                    dict(release('rerun2-2026-12-15-1850'), draft=True), own2]
+        for channel in ('stable', 'preview'):
+            self.assertEqual(self.request(releases, channel=channel)[1],
+                             'rerun2-2026-12-15-1800')
+        # Nothing newer on rerun2: current, even with newer rerun/dev/main listed.
+        self.assertEqual(self.request(releases[:3] + [own2])[0], 'current')
+        # Own rerun2 release not listed but the kit manifiesto names rerun2: that branch
+        # only, even in stable; and preview with no own release includes rerun2.
+        self.assertEqual(
+            updates.select(releases, '0.5.3-rc3+abcd1234', 'stable', canal='rerun2')[0],
+            'rerun2-2026-12-15-1800')
+        self.assertEqual(
+            updates.select([release('main-2026-12-15-1900'),
+                            release('rerun2-2026-12-15-1800')],
+                           '0.5.3-rc3+ffff0000', 'preview')[0],
+            'rerun2-2026-12-15-1800')
+        self.assertEqual(updates.parse('rerun2-2026-12-15-1800'),
+                         ('rerun2', (2026, 12, 15, 1800)))
         self.assertIsNone(updates.select([own], '0.5.3-rc3+abcd1234', 'preview'))
         self.launch.assert_not_called()
 
@@ -105,6 +130,10 @@ class Updates(unittest.TestCase):
         self.assertEqual(selfupdate._elegir_release(releases, 'main')['tag_name'],
                          'main-2026-12-13-1200')
         self.assertIsNone(selfupdate._elegir_release(releases, 'local'))
+        self.assertEqual(selfupdate._elegir_release(
+            releases + [rel('rerun2-2026-12-13-1400')], 'rerun2')['tag_name'],
+            'rerun2-2026-12-13-1400')
+        self.assertEqual(selfupdate._canal('{"canal": "rerun2"}'), 'rerun2')
         self.assertEqual(selfupdate._canal('{"canal": "rerun"}'), 'rerun')
         self.assertIsNone(selfupdate._canal('{"formato": 1}'))  # no stamp: inferred below
         self.assertIsNone(selfupdate._canal('not json'))

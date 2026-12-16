@@ -678,15 +678,13 @@ static void folders_retry(const char *id, int need) {
 // 32:9 monitor sizes (7680x2160: the 57-inch dual-4K ones), the 16:10 screens of the Steam Deck, handhelds and laptops, the 3:2 screens of laptops and
 // tablets (Surface, Framework), the 4:3 screens of CRT monitors and iPads and the 19.5:9 and 20:9 screens of phones a
 // game is streamed to (the camera and the HUD follow another shape, resolution.c res_init; the installer lays the HUD
-// out for each, installer/screens.py ASPECT_SIZES), and the current value when it is another size: any shape from 4:3
+// out for each, cfg.h CFG_SHAPED_SIZES), and the current value when it is another size: any shape from 4:3
 // to 32:9 gets a layout of its own (cfg.c cfg_shape_size).
 static void row_output_res(void) {
+#define SHAPED_VAL(w, h) #w "x" #h,
     static const char *const vals[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3200x1800", "3840x2160",
-                                       "2560x1080", "3440x1440", "3840x1600", "5120x2160", "3840x1080", "5120x1440", "7680x2160",
-                                       "1280x800", "1680x1050", "1920x1200", "2560x1600",
-                                       "1920x1280", "2160x1440", "2256x1504", "2880x1920", "3000x2000",
-                                       "1440x1080", "1600x1200", "2048x1536", "2732x2048",
-                                       "2340x1080", "3120x1440", "2400x1080", "3200x1440"};
+                                       CFG_SHAPED_SIZES(SHAPED_VAL)};   // cfg.h: the one shapes table
+#undef SHAPED_VAL
     enum { N = sizeof vals / sizeof *vals };
     char shown[N][32];
     const char *names[N];

@@ -45,8 +45,12 @@ def interp(venv):
 
 # name: (venv, needs, args, why the need is there)
 #   venv: .venv | .venv-py314 | system (the standalone base interpreter)
-#   needs: None | needs joined by '+' (exefs | exe | romfs | embed | gui | cc | ninja)
+#   needs: None | needs joined by '+' (exefs | exe | romfs | embed | gui | cc | cxx | sdl | vma | git | ninja)
+#   args: '<cc>', '<cxx>', '<sdl>' (the SDL3 include folder), '<sdl-prefix>' (its parent), '<vma>' (the
+#         vk_mem_alloc.h folder), '<exefs>', '<exe>', '<romfs>' and '<out>' (a new folder under build/,
+#         for the harnesses that refuse an existing --out) are filled from the needs
 #   name: the script below tests/, without .py (diff/simd is tests/diff/simd.py)
+# Every script below tests/ is either here or in MANUAL below; tests/source_guards_check.py holds that.
 TESTS = {
     # ---- no game files, no build ----
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
@@ -61,6 +65,9 @@ TESTS = {
     'perf_summary_test':        ('.venv', None, [], ''),
     'perf_bench_test':          ('.venv', None, [], ''),
     'fase4_visual_check':       ('.venv', None, [], 'source guards for the phase 4 visual items'),
+    'fase3_guard_check':        ('.venv', None, [], 'source guards for the phase 3 switches and defaults'),
+    'ao_adaptive_natural_check': ('.venv', None, [], 'source guards for the natural AO composite and adaptive quality'),
+    'source_guards_check':      ('.venv-py314', None, [], 'the single definitions: channels, ini parser, shapes, ImGui'),
     'pack_shader_cache_test':   ('.venv', None, [], ''),
     'spin_waits_test':          ('.venv', None, [], ''),
     'prof_report_test':         ('.venv', None, [], ''),
@@ -95,6 +102,30 @@ TESTS = {
     'patches_v110_lightning_check': ('.venv', 'cc', [], 'compiles synthetic lightning contracts for comparison with Unicorn'),
     'diff/atomic':              ('.venv', 'cc', [], 'compiles generated atomic checks for comparison with Unicorn'),
     'diff/simd':                ('.venv', 'cc', [], 'compiles generated SIMD checks for comparison with Unicorn'),
+    'amiibo_directory_check':   ('.venv', 'cxx', ['--cc', '<cxx>'], 'compiles the Amiibo directory code; Linux only, skips elsewhere'),
+    'discord_frames_check':     ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the Discord frame parser with in-memory IPC'),
+    'removed_plugin_rebuild_check': ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the manual-rebuild predicate'),
+    'fcmp_cond_check':          ('.venv', 'cc', [], 'compiles the FCMP condition forms with clang'),
+    'tbl_check':                ('.venv', 'cc', [], 'compiles the TBL/TBX forms with clang'),
+    'fpslim_check':             ('.venv', 'cc+git', [], 'the base headers come from git history'),
+    'input_key_move_test':      ('.venv', 'cc', [], 'compiles the real input map'),
+    'input_binding_refresh_test': ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles the binding refresh'),
+    'input_binding_roundtrip_test': ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles the binding parser and writer'),
+    'menu_reset_bindings_test': ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles the menu reset with cfg/input'),
+    'numeric_settings_test':    ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles the typed settings readers'),
+    'settings_exit_test':       ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles the shutdown/config path'),
+    'input_capture_backend_test': ('.venv', 'cc+sdl', ['--cc', '<cc>', '--deps', '<sdl>'], 'compiles the capture transitions'),
+    'linux_spawn_reap_check':   ('.venv', 'cc+sdl', ['--cc', '<cc>', '--deps', '<sdl-prefix>'],
+                                 'compiles the Linux child reaping; Linux only, skips elsewhere'),
+    'pipeline_keys_test':       ('.venv', 'cc+vma', ['--cc', '<cc>', '--vma', '<vma>'], 'compiles the pipeline key recorder'),
+    'shader_records_test':      ('.venv', 'cc+vma', ['--cc', '<cc>', '--vma', '<vma>'], 'compiles the shader record I/O'),
+    'playtime_read_check':      ('.venv', 'cc+sdl', ['--cc', '<cc>', '--deps', '<sdl-prefix>'], 'compiles the playtime preservation check'),
+    'probe_child_timeout_check': ('.venv', 'cc+sdl', ['--cc', '<cc>', '--deps', '<sdl-prefix>'], 'compiles the probe-child deadline check'),
+    'installer_linux_shortcuts_test': ('.venv-py314', None, [], ''),
+    'installer_shortcuts_test': ('.venv-py314', None, [], 'Windows shortcuts; skips elsewhere'),
+    'installer_updates_test':   ('.venv-py314', None, [], 'the Setup download and self-update, offline'),
+    'recomplauncher_test':      ('.venv-py314', None, [], ''),
+    'release_linux_apprun_tool_test': ('system', None, [], ''),
     # ---- read the game or a build ----
     'diff/lift':                ('.venv', 'exefs+cc', ['--exefs', '<exefs>'],
                                  'samples instructions from the game modules; needs an unpacked exefs'),
@@ -108,6 +139,15 @@ TESTS = {
                                  'the release launcher runs installer on the embeddable Python'),
     'installer_gui_test':       ('.venv-py314', 'gui', [],
                                  'drives the installer window; needs an interactive desktop'),
+}
+
+
+# Scripts below tests/ that run_all cannot run for you, and why. They are listed by --list and reported
+# as SKIP under --all or --only, never silently absent.
+MANUAL = {
+    'build_swapchain_fail_layer': 'a builder for the swapchain retirement test, not a test (--cc/--include/--out)',
+    'swapchain_retirement_test': 'needs a prepared game folder, the failure layer and an interactive session',
+    'swkbd_sdl_check': 'needs a graphical desktop session and SDL3 deps (--cc/--deps)',
 }
 
 
@@ -180,6 +220,41 @@ def find_cc():
     return Path(w) if w else None
 
 
+def find_cxx():
+    """The C++ compiler: CXX, MSYS2 UCRT64, or clang++ on PATH."""
+    cxx = os.environ.get('CXX')
+    if cxx:
+        found = shutil.which(cxx)
+        return Path(found) if found else None
+    c = MSYS_BIN / 'clang++.exe'
+    if WIN and c.exists():
+        return c
+    w = shutil.which('clang++')
+    return Path(w) if w else None
+
+
+def find_header(relative, folders):
+    """The first folder holding relative, of the places a checkout or a system keeps it."""
+    for folder in folders:
+        if (folder / relative).is_file():
+            return folder
+    return None
+
+
+def find_sdl():
+    """The include folder holding SDL3/SDL.h: the toolchain deps, MSYS2, or the system's."""
+    return find_header(Path('SDL3/SDL.h'),
+                       [ROOT / 'toolchain' / 'deps-mingw' / 'include', MSYS_BIN.parent / 'include',
+                        Path('/usr/include'), Path('/usr/local/include')])
+
+
+def find_vma():
+    """The folder holding vk_mem_alloc.h: toolchain/vma (build_game.py fetches it there), MSYS2, or the system's."""
+    return find_header(Path('vk_mem_alloc.h'),
+                       [ROOT / 'toolchain' / 'vma', MSYS_BIN.parent / 'include' / 'vma',
+                        Path('/usr/include'), Path('/usr/local/include')])
+
+
 def resolve(needs):
     """({placeholder: what the arg takes}, or the reasons the needs cannot be met here)."""
     if needs is None:
@@ -206,6 +281,20 @@ def resolve(needs):
             p = find_cc()
             if p is None: missing.append('no clang (MSYS2 UCRT64 on Windows)')
             else: vals['<cc>'] = str(p)
+        elif need == 'cxx':
+            p = find_cxx()
+            if p is None: missing.append('no clang++ (MSYS2 UCRT64 on Windows)')
+            else: vals['<cxx>'] = str(p)
+        elif need == 'sdl':
+            p = find_sdl()
+            if p is None: missing.append('no SDL3 headers (toolchain/deps-mingw, MSYS2 or the system)')
+            else: vals['<sdl>'], vals['<sdl-prefix>'] = str(p), str(p.parent)
+        elif need == 'vma':
+            p = find_vma()
+            if p is None: missing.append('no vk_mem_alloc.h (toolchain/vma, MSYS2 or the system)')
+            else: vals['<vma>'] = str(p)
+        elif need == 'git':
+            if not (ROOT / '.git').exists(): missing.append('no git history (a tarball has none)')
         elif need == 'vkheaders':
             if '<cc>' not in vals: continue
             probe = subprocess.run([vals['<cc>'], '-E', '-x', 'c', '-'], capture_output=True,
@@ -225,6 +314,8 @@ def resolve(needs):
 
 
 def run_one(name, all_ok, timeout, verbose):
+    if name in MANUAL:
+        return 'SKIP', 0.0, MANUAL[name] + '; run it by hand', ''
     venv, needs, args, why = TESTS[name]
     if not (ROOT / 'tests' / f'{name}.py').exists():
         return 'SKIP', 0.0, 'not on this branch', ''
@@ -234,6 +325,8 @@ def run_one(name, all_ok, timeout, verbose):
     if reason:
         return 'SKIP', 0.0, reason, ''
     argv = [str(interp(venv)), str(ROOT / 'tests' / f'{name}.py')]
+    if '<out>' in args:                         # a folder that does not exist yet, as those harnesses require
+        value['<out>'] = str(ROOT / 'build' / 'run-all' / f'{name.replace("/", "-")}-{os.getpid()}-{time.time_ns()}')
     for a in args:                              # fill each placeholder with its need's value
         s = a
         for k, v in value.items():
@@ -268,13 +361,15 @@ def main():
     if a.list:
         for n in TESTS:
             venv, needs, _, why = TESTS[n]
-            print(f'{n:26} {venv:12} {needs or "-":9} {why}')
+            print(f'{n:38} {venv:12} {needs or "-":12} {why}')
+        for n, why in MANUAL.items():
+            print(f'{n:38} {"manual":12} {"-":12} {why}')
         return 0
 
-    names = list(TESTS)
+    names = list(TESTS) + (list(MANUAL) if a.all else [])
     if a.only:
         want = [s.strip() for s in a.only.split(',') if s.strip()]
-        missing = [w for w in want if w not in TESTS]
+        missing = [w for w in want if w not in TESTS and w not in MANUAL]
         if missing:
             print(f'unknown test(s): {", ".join(missing)}', file=sys.stderr)
             return 2
@@ -286,7 +381,7 @@ def main():
         status, dt, note, out = run_one(n, a.all, a.timeout, a.verbose)
         failed += status == 'FAIL'
         rows.append((n, status, dt, note))
-        line = f'  {status:4} {n:26} {dt:6.1f}s'
+        line = f'  {status:4} {n:38} {dt:6.1f}s'
         print(line + (f'  {note}' if note else ''))
         if out:
             print('\n'.join('       ' + s for s in out.splitlines()))
