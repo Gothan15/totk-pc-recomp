@@ -25,6 +25,8 @@ extern "C" {
 // ---- state, any thread
 int menu_is_open(void);
 int menu_closing(void);   // closed but the fade-out still runs: presents must keep laying the menu out
+int menu_overlay_sticky(void);   // the last layout carried non-menu content (perf overlay, toast, update notice):
+                                 // frame generation's game frame must redraw it too, or it flickers at the drawn rate
 void menu_toggle(void);                   // F1 / Esc on the keyboard, Minus+Plus on the pad
 void menu_perf_cycle(void);               // F10: the performance overlay off, fps, full
 void menu_toast(int text, int ms);         // a short line (a UiTextId) at the top of the picture for ms, any thread
