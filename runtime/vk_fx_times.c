@@ -5,7 +5,7 @@
 // timestamps on the graphics queue, the knob logs once and nothing is measured.
 //
 // Each summary is followed by one "fx context:" line with the settings the window ran under (colour profile and
-// its four values, auto exposure, god rays, volumetric fog, AO, AA, far shadows, water, dark nights), read at
+// its four values, god rays, volumetric fog, AO, AA), read at
 // the summary, so a window can be compared with another without guessing what was on. There is no host-side
 // weather/rain source to log: the game's weather state lives in guest memory (the thunderstorm patch reads it
 // in recomp/patches-v143.txt) and nothing in the runtime tracks it, so the line says weather=unknown and the
@@ -32,8 +32,7 @@
 #define LOG_EVERY_NS 10000000000ull    // a summary line about every ten seconds of play
 #define HARVEST_MAX 64                 // pairs read back per begin, at most
 
-static const char *const fx_names[VK_FX_N] = {"contacto", "ao", "sombras lejanas", "ssr", "godrays", "niebla", "nubes",
-                                              "smaa", "aa", "nitidez profundidad", "color real", "color generado"};
+static const char *const fx_names[VK_FX_N] = {"contacto", "ao", "ssr", "godrays", "niebla", "smaa", "aa", "color real", "color generado"};
 
 enum { ST_UNKNOWN, ST_OFF, ST_ON, ST_UNAVAILABLE };
 enum { SLOT_FREE, SLOT_RECORDING, SLOT_PENDING };
@@ -108,9 +107,8 @@ static int fx_init_locked(VkCtx *c) {
     fx_ms_per_tick = (double)period / 1e6;
     fx_mask = bits >= 64 ? ~0ull : (1ull << bits) - 1;
     __atomic_store_n(&fx_state, ST_ON, __ATOMIC_RELEASE);
-    rt_log("fx times: GPU timestamps on for contacto, ao, sombras lejanas, ssr, godrays, niebla, nubes, smaa, aa, nitidez "
-           "profundidad and the present "
-           "colour pass (TOTK_FX_TIMES=1); a summary every ~10 s");
+    rt_log("fx times: GPU timestamps on for contacto, ao, ssr, godrays, niebla, smaa, aa "
+           "and the present colour pass (TOTK_FX_TIMES=1); a summary every ~10 s");
     return 1;
 }
 
@@ -157,15 +155,13 @@ static void fx_summary_locked(char *line, size_t size) {
 // in cfg.c metas[], so cfg_value/cfg_double/cfg_bool cannot stop the game on an unset key.
 static void fx_context_log(void) {
     rt_log("fx context: color_preset=%s brightness=%.0f contrast=%.0f saturation=%.0f gamma=%.2f "
-           "auto_exposure=%s speed=%.0f comp=%+.0f god_rays=%s vol_fog=%s ao=%s/%s strength=%.0f radius=%.0f "
-           "aa=%s shadow_far=%s water=%s dark_nights=%s weather=unknown (no host source; label the route)",
+           "god_rays=%s vol_fog=%s ao=%s/%s strength=%.0f radius=%.0f "
+           "aa=%s weather=unknown (no host source; label the route)",
            cfg_value("TOTK_COLOR_PRESET"), cfg_double("TOTK_COLOR_BRIGHTNESS"), cfg_double("TOTK_COLOR_CONTRAST"),
            cfg_double("TOTK_COLOR_SATURATION"), cfg_double("TOTK_COLOR_GAMMA"),
-           cfg_bool("TOTK_COLOR_AUTO_EXPOSURE") ? "on" : "off", cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED"),
-           cfg_double("TOTK_COLOR_AUTO_EXPOSURE_COMP"), cfg_value("TOTK_GOD_RAYS"), cfg_value("TOTK_VOL_FOG"),
+           cfg_value("TOTK_GOD_RAYS"), cfg_value("TOTK_VOL_FOG"),
            cfg_value("TOTK_AO_MODE"), cfg_value("TOTK_AO_QUALITY"), cfg_double("TOTK_AO_STRENGTH"),
-           cfg_double("TOTK_AO_RADIUS"), cfg_value("TOTK_FXAA"), cfg_value("TOTK_SHADOW_FAR"),
-           cfg_value("TOTK_WATER_REFLECTIONS"), cfg_value("TOTK_DARK_NIGHTS"));
+           cfg_double("TOTK_AO_RADIUS"), cfg_value("TOTK_FXAA"));
 }
 
 VkFxTime vk_fx_times_begin(VkCommandBuffer cb, int effect) {
