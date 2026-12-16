@@ -1041,6 +1041,7 @@ static void tab_graphics(float scale) {
     const char *aniso_names[] = {menu_text(UI_MENU_ANISO_GAME), "2x", "4x", "8x", "16x"};
     opt_choice_list("TOTK_ANISO", UI_MENU_ANISO, aniso, aniso_names, 5, UI_MENU_ANISO_DESC);
     row_grass_range();
+    opt_toggle("TOTK_GRASS_CLAMP_PROBE", UI_MENU_GRASS_CLAMP_PROBE, UI_MENU_GRASS_CLAMP_PROBE_DESC);
     row_draw_distance();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     row_shadow_res();
