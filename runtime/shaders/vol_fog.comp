@@ -1,7 +1,7 @@
 #version 450
 // Volumetric fog of our own (runtime/vk_fog.c), the half-resolution pass: a real raymarch along each
 // pixel's view ray, replacing the game's fog (the palette patch turns the native distance fog, Y-fog
-// and volume mask off in the open world; see dark_nights.c vol_fog_pack_build). Density is a height
+// and volume mask off in the open world; see vol_fog_pack.c vol_fog_pack_build). Density is a height
 // layer pooling below the camera, broken into drifting banks by world-space value noise; the march
 // integrates transmittance front to back, so banks occlude what is behind them and geometry ends the
 // ray through the linear depth. In-scatter is ambient light taken from the lit scene itself (soft

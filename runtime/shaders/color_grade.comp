@@ -60,8 +60,7 @@ layout(constant_id = 1) const int STAGE = 0;     // pc.stage
 layout(constant_id = 2) const int SHARPEN = 0;   // pc.sharpen > 0
 layout(constant_id = 3) const int CA = 0;        // pc.ca > 0
 layout(constant_id = 4) const int GRAIN = 0;     // pc.grain > 0
-layout(constant_id = 5) const int DITHER = 0;    // pc.dither > 0
-layout(constant_id = 6) const int EXPOSURE = 0;  // pc.exposure != 0
+layout(constant_id = 5) const int EXPOSURE = 0;  // pc.exposure != 0
 layout(binding = 0) uniform sampler2D src;
 layout(binding = 1, rgba16f) uniform writeonly image2D dst;
 layout(binding = 2) uniform sampler2D blursrc;   // grade mode 1, stage 2: the blurred luma (r16f, quarter size)
@@ -82,7 +81,6 @@ layout(push_constant) uniform P {
     float ca;       // chromatic aberration 0..1 (0 when off; the final stage only)
     float grain;    // film grain 0..1 (0 when off; the final stage only)
     uint frame;     // present counter seeding the grain, advancing on every recorded present
-    float dither;   // shadow dither amount in 8-bit steps (1 while dark nights are on, else 0)
 } pc;
 
 // SweetFX Technicolor2 (Strength and Brightness are the same in both presets that use it here).
@@ -326,21 +324,6 @@ vec3 film_grain(vec3 c, ivec2 p) {
     return c + vec3((n1 + n2 - 1.0) * pc.grain * 0.10 * (1.0 - 0.55 * luma));
 }
 
-// Shadow dither for dark nights (vk_color.c): the darkened sky's gradients live in the first few 8-bit
-// codes, so without this the moon's halo and the clouds band in visible steps. A static triangular hash
-// of +-1 code, fading out by quarter tone, breaks the steps without shimmering between frames or lifting
-// the black sky on average.
-vec3 shadow_dither(vec3 c, ivec2 p) {
-    float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    float fade = 1.0 - smoothstep(0.10, 0.30, luma);
-    if (fade <= 0.0) return c;
-    uint seed = grain_hash(uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca6bu ^ 0x27d4eb2fu);
-    float n1 = float(seed >> 8) * (1.0 / 16777216.0);
-    float n2 = float(grain_hash(seed ^ 0xc2b2ae35u) >> 8) * (1.0 / 16777216.0);
-    return c + vec3((n1 + n2 - 1.0) * pc.dither * (1.0 / 255.0) * fade);
-}
-
-
 // AmbientLight (by Ganossa, MIT; the BotW Awakened 0.9 preset's values: alInt 2.052001, alThreshold
 // 16.384001, alAdapt 0.768, adaptation on, warm dirt overlay, lens off, dither on), the last colour effect
 // of the preset before its vignette. The blurred highlight field comes finished from
@@ -415,6 +398,5 @@ void main() {
     if (pc.adj.w != 1.0) c = pow(c, vec3(pc.adj.w));   // the presets' gamma adjustment is the identity
     if (GRADE != 0) c = vignette(c, p);
     if (GRAIN != 0) c = film_grain(c, p);   // last, over the finished picture
-    if (DITHER != 0) c = shadow_dither(c, p);   // then the dark-night shadow dither, before quantising
     imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
 }

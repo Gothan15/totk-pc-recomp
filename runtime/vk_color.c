@@ -36,10 +36,7 @@
 // menus get neither and the HUD takes both with the picture; on an HDR10 swapchain they do not run, as the
 // sharpening does not. The grain's seed is a present counter advanced on every recorded present, generated
 // ones included, so the pattern is new on every displayed frame. Their GPU time rides this pass's fx_times
-// entry (color real / color generado). At 0 and 0, with nothing else asking, no pass is recorded. Dark
-// nights (dark_nights.c) also ask for the pass: their crushed sky gradients band around the moon and the
-// clouds, so the final stage adds a static triangular shadow dither of one 8-bit step (shaders/
-// color_grade.comp shadow_dither), fading out by quarter tone.
+// entry (color real / color generado). At 0 and 0, with nothing else asking, no pass is recorded.
 //
 // One compute pass (shaders/color_grade.comp) reads the crop rectangle of the game's image and writes an RGBA16F image
 // of its size, which present_image then hands to FSR or the blit in place of the game's image. The HUD is part of that
@@ -78,10 +75,10 @@ static struct {
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
     // The grade shader's pipelines by specialization (color_grade.comp GRADE/STAGE/SHARPEN/CA/GRAIN/
-    // DITHER/EXPOSURE), made on first use: only the combinations a player's settings actually ask for
+    // EXPOSURE), made on first use: only the combinations a player's settings actually ask for
     // are ever built, each carrying only its own effects' code.
-    VkPipeline pipe[4][4][2][2][2][2][2];   // grade 0..3 (3 awakened), stage 0..3 (3 AmbientLight)
-    int pipe_failed[4][4][2][2][2][2][2];
+    VkPipeline pipe[4][4][2][2][2][2];      // grade 0..3 (3 awakened), stage 0..3 (3 AmbientLight)
+    int pipe_failed[4][4][2][2][2][2];
     VkSampler sampler;
     VkSampler sampler_lin;         // the blur cascade samples with this one
     VkDescriptorSetLayout bdsl;    // the blur cascade (the grade chain)
@@ -129,7 +126,6 @@ static struct {
     int plain;                     // grade, four values, auto exposure, aberration or grain ask for the pass
     float sharpen;                 // depth-aware sharpening amount 0..0.85 (TOTK_SHARPEN_DEPTH), present-read
     float ca, grain;               // chromatic aberration and film grain 0..1 (their settings / 100)
-    float dither;                  // 1 while dark nights are on: shadow dither against sky banding
     unsigned frame;                // present counter seeding the grain, advanced per recorded present
     int sharpen_wanted;            // its intensity above 0 as of the last present (vk_color_frame): the planner's gate
     PlatMutex depth_lock;          // the depth image below: written by the replay, read by the present
@@ -175,14 +171,14 @@ static int init_pipeline(VkCtx *c, const uint32_t *spv, size_t spv_size, VkPipel
 static VkPipeline grade_pipe(int stage, float sharpen) {
     int g = C.grade, s = stage;
     int sh = sharpen > 0.0f, ca = C.ca > 0.0f && (g == 0 || s == 2);
-    int last = s != 1 && !(g == 3 && s == 2);   // grain, dither and exposure land in the final stage only
-    int gr = last && C.grain > 0.0f, di = last && C.dither > 0.0f;
+    int last = s != 1 && !(g == 3 && s == 2);   // grain and exposure land in the final stage only
+    int gr = last && C.grain > 0.0f;
     int ex = last && C.auto_exp && C.auto_stops != 0.0f;
-    VkPipeline *slot = &C.pipe[g][s][sh][ca][gr][di][ex];
-    if (*slot || C.pipe_failed[g][s][sh][ca][gr][di][ex]) return *slot;
-    int32_t spec[7] = {g, s, sh, ca, gr, di, ex};
-    if (!init_pipeline_spec(vk_ctx(), color_grade_spv, sizeof color_grade_spv, C.layout, spec, 7, slot)) {
-        C.pipe_failed[g][s][sh][ca][gr][di][ex] = 1;
+    VkPipeline *slot = &C.pipe[g][s][sh][ca][gr][ex];
+    if (*slot || C.pipe_failed[g][s][sh][ca][gr][ex]) return *slot;
+    int32_t spec[6] = {g, s, sh, ca, gr, ex};
+    if (!init_pipeline_spec(vk_ctx(), color_grade_spv, sizeof color_grade_spv, C.layout, spec, 6, slot)) {
+        C.pipe_failed[g][s][sh][ca][gr][ex] = 1;
         rt_log("color: a grade pipeline variant could not be created; the picture is left unadjusted");
         return VK_NULL_HANDLE;
     }
@@ -391,9 +387,8 @@ static int adjusting(void) {
         if ((C.grain > 0.0f) != (was_grain > 0.0f))
             rt_log("color: film grain %s (intensity %.0f)", C.grain > 0.0f ? "on" : "off", C.grain * 100.0f);
     }
-    C.dither = dark_nights_level() ? 1.0f : 0.0f;
     C.plain = C.grade || C.adj[0] != 0.0f || C.adj[1] != 1.0f || C.adj[2] != 1.0f || C.adj[3] != 1.0f || C.auto_exp ||
-              C.ca > 0.0f || C.grain > 0.0f || C.dither > 0.0f;
+              C.ca > 0.0f || C.grain > 0.0f;
     return C.plain || C.sharpen > 0.0f;
 }
 
@@ -453,7 +448,6 @@ static int record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView ds
         int32_t grade, stage;
         float exposure, sharpen, znear, zfar, ca, grain;
         uint32_t frame;
-        float dither;
     } pc = {{crop[0], crop[1]},
             {crop[2], crop[3]},
             {C.adj[0], C.adj[1], C.adj[2], C.adj[3]},
@@ -465,8 +459,7 @@ static int record_grade(VkCommandBuffer cb, VkImageView src_view, VkImageView ds
             zfar,
             stage == 0 || stage == 2 ? C.ca : 0.0f,   // the fetch split, on the stage that reads the picture
             stage == 1 || (C.grade == 3 && stage == 2) ? 0.0f : C.grain,
-            C.frame,
-            stage == 1 || (C.grade == 3 && stage == 2) ? 0.0f : C.dither};
+            C.frame};
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vkCmdDispatch(cb, ((uint32_t)crop[2] + 15) / 16, ((uint32_t)crop[3] + 7) / 8, 1);
     return 1;

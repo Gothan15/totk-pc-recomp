@@ -482,15 +482,6 @@
 # from one shadow cascade to the next, so it does not step up where a farther cascade begins. Done in the translated
 # shaders (translator patches 0010 and 0017), so the shader cache is rebuilt once after an update. Read at start.
 # pcss = 0
-# Darker nights: off, light or strong. The shipped surface climates name no palette time table, so the authored
-# night palettes never rule there; like palette mods (Hyrule Rebeautified), this gives those climates their
-# region's time table and then darkens and neutralises the night palettes (light 0.7x, strong 0.45x, desaturated
-# with blue cut further, so the night is dark rather than blue). The day, too, takes the authored palettes.
-# Where a region's own palettes are not in the pack as served, a fallback authored table is assigned so
-# that climate's night darkens too (the log names each fallback). Scripted palettes keep their look.
-# Read at start.
-# dark_nights = off
-
 # The temporal upscaler for the 3D scene: off (the game's own scaling and FXAA), dlss (NVIDIA DLSS, on NVIDIA RTX GPUs
 # with the DLSS model from NVIDIA's DLSS SDK next to the executable: Windows nvngx_dlss.dll next to totk.exe; Linux
 # libnvidia-ngx-dlss.so.<version> next to totk, with the NVIDIA driver's libnvidia-ngx.so.1 installed), fsr3 (AMD FSR

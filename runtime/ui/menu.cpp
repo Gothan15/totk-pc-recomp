@@ -824,13 +824,6 @@ static void row_grass_range(void) {
     opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 7, UI_MENU_GRASS_RANGE_DESC);
 }
 
-static void row_dark_nights(void) {
-    static const char *const vals[] = {"off", "light", "strong"};
-    const char *const names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DARK_NIGHTS_LIGHT),
-                                 menu_text(UI_MENU_DARK_NIGHTS_STRONG)};
-    opt_choice_list("TOTK_DARK_NIGHTS", UI_MENU_DARK_NIGHTS, vals, names, 3, UI_MENU_DARK_NIGHTS_DESC);
-}
-
 static void row_draw_distance(void) {
     static const char *const vals[] = {"off", "subtle", "balanced", "extended", "double"};
     const char *names[5] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DRAW_DISTANCE_SUBTLE),

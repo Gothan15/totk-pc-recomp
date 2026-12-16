@@ -5,7 +5,7 @@
 // timestamps on the graphics queue, the knob logs once and nothing is measured.
 //
 // Each summary is followed by one "fx context:" line with the settings the window ran under (colour profile and
-// its four values, auto exposure, god rays, volumetric fog, AO, AA, far shadows, water, dark nights), read at
+// its four values, auto exposure, god rays, volumetric fog, AO, AA, far shadows, water), read at
 // the summary, so a window can be compared with another without guessing what was on. There is no host-side
 // weather/rain source to log: the game's weather state lives in guest memory (the thunderstorm patch reads it
 // in recomp/patches-v143.txt) and nothing in the runtime tracks it, so the line says weather=unknown and the
@@ -158,14 +158,14 @@ static void fx_summary_locked(char *line, size_t size) {
 static void fx_context_log(void) {
     rt_log("fx context: color_preset=%s brightness=%.0f contrast=%.0f saturation=%.0f gamma=%.2f "
            "auto_exposure=%s speed=%.0f comp=%+.0f god_rays=%s vol_fog=%s ao=%s/%s strength=%.0f radius=%.0f "
-           "aa=%s shadow_far=%s water=%s dark_nights=%s weather=unknown (no host source; label the route)",
+           "aa=%s shadow_far=%s water=%s weather=unknown (no host source; label the route)",
            cfg_value("TOTK_COLOR_PRESET"), cfg_double("TOTK_COLOR_BRIGHTNESS"), cfg_double("TOTK_COLOR_CONTRAST"),
            cfg_double("TOTK_COLOR_SATURATION"), cfg_double("TOTK_COLOR_GAMMA"),
            cfg_bool("TOTK_COLOR_AUTO_EXPOSURE") ? "on" : "off", cfg_double("TOTK_COLOR_AUTO_EXPOSURE_SPEED"),
            cfg_double("TOTK_COLOR_AUTO_EXPOSURE_COMP"), cfg_value("TOTK_GOD_RAYS"), cfg_value("TOTK_VOL_FOG"),
            cfg_value("TOTK_AO_MODE"), cfg_value("TOTK_AO_QUALITY"), cfg_double("TOTK_AO_STRENGTH"),
            cfg_double("TOTK_AO_RADIUS"), cfg_value("TOTK_FXAA"), cfg_value("TOTK_SHADOW_FAR"),
-           cfg_value("TOTK_WATER_REFLECTIONS"), cfg_value("TOTK_DARK_NIGHTS"));
+           cfg_value("TOTK_WATER_REFLECTIONS"));
 }
 
 VkFxTime vk_fx_times_begin(VkCommandBuffer cb, int effect) {

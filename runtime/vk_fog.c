@@ -4,13 +4,12 @@
 //
 //   1. The native fog off. The open world's fog lives in the EnvPalette tables (FogStart/FogEnd distance
 //      fog, the Y-fog alpha and the volume-mask intensity), served once at start by romfs.c. With the
-//      setting at light or strong, vol_fog_overlay (romfs.c) serves the pack patched by dark_nights.c's
-//      fog-off walk (vol_fog_pack_build): the distances pushed a thousandfold out, the Y-fog and the
-//      volume mask zeroed, in the BYML v2 and v7 tables alike. That is why the setting is read at
-//      start, like dark nights: the palette pack is the game's to load once. The cave palettes are
+//      setting at light or strong, vol_fog_overlay (romfs.c) serves the pack patched by
+//      vol_fog_pack.c's fog-off walk (vol_fog_pack_build): the distances pushed a thousandfold out,
+//      the Y-fog and the volume mask zeroed, in the BYML v2 and v7 tables alike. That is why the
+//      setting is read at start: the palette pack is the game's to load once. The cave palettes are
 //      left alone, and this pass fades out under rock (the enclosure cube), so caves keep their
-//      authored fog and only the open world changes hands. Dark nights composes under it: its night
-//      colours stay, the fog fields are overridden by the fog-off patch served after it.
+//      authored fog and only the open world changes hands.
 //   2. Our fog in its place, at the point of the contact shadows (vk_contact.c): after the lighting
 //      composite, the march, the water and the reflections, before the light shafts, the sky, the
 //      transparents and the bloom. vol_fog.comp at half the scene's size writes the in-scatter and factor
