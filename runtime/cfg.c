@@ -989,10 +989,10 @@ static const CfgMeta metas[] = {
     // Upstream #1904 (oHatless): occlusion readbacks in batches and deferred completion frees; on, 0 restores.
     {"OQ_BATCH", "1", "0|1", RESTART},   // vk_exec_xfer.c oq_batch: one vkGetQueryPoolResults per run
     {"DEFER_COMPLETION_FREE", "1", "0|1", RESTART},   // vk_sync.c: publish completion before free callbacks
-    // Upstream #1905 (oHatless), switches only in this fork: off until measured on the player's heap/GPU.
-    {"FREEZE_ASYNC", "0", "0|1", RESTART},   // vk_memory.c freezer_main: paced background VirtualProtect
+    // Upstream #1911 (oHatless), opt-in switch in this fork: off until measured on the player's heap/GPU.
+    {"FREEZE_ASYNC", "0", "0|1|ab", RESTART},   // vk_memory.c freezer_main: paced background VirtualProtect
     {"FREEZE_PACE_MS", "16", "0..250", RESTART},   // vk_memory.c: ms between background freezes
-    {"TEX_PRESNAP", "0", "0|1|ab", RESTART},   // vk_memory.c: pre-snap texture regions outside tex_lock
+    {"TEX_PRESNAP", "0", "0|1", RESTART},   // vk_memory.c: pre-snap texture regions outside tex_lock
     {"POOL_FINI_IMPORT_LAST", "0", "0|1", RESTART},   // vk_memory.c: pool teardown waits for its own last use
     {"VMA_BLOCK_MIB", "64", "0..1024", RESTART},
     {"ASTC_BC", "", "0|1", RESTART},

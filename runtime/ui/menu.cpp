@@ -303,7 +303,7 @@ static int vk_up(const MenuTarget *t) {
     ii.Queue = t->queue;
     ii.DescriptorPoolSize = 16;
     ii.MinImageCount = 2;
-    ii.ImageCount = 6;   // vertex buffers rotate per recorded frame: more than gfx_present.c's 4 frames in flight
+    ii.ImageCount = 4;   // vertex buffers rotate per recorded frame: more than gfx_present.c's 2 frames in flight
     ii.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     ii.UseDynamicRendering = true;
     g_vk_fmt = t->format;
@@ -1537,7 +1537,6 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_HOST_CHECKPOINT", UI_MENU_HOST_CHECKPOINT, UI_MENU_HOST_CHECKPOINT_DESC);
     opt_toggle("TOTK_SYNC_AHEAD", UI_MENU_SYNC_AHEAD, UI_MENU_SYNC_AHEAD_DESC);
     opt_toggle("TOTK_REPLAY_ASYNC", UI_MENU_REPLAY_ASYNC, UI_MENU_REPLAY_ASYNC_DESC);
-    opt_toggle("TOTK_FG_ASYNC_FLIP", UI_MENU_FG_ASYNC_FLIP, UI_MENU_FG_ASYNC_FLIP_DESC);
     row_replay_workers();
     static const char *const chunk_vals[] = {"0", "4", "6", "8", "12", "16", "24", "32"};
     const char *chunk_names[] = {menu_text(UI_MENU_AUTO), "4", "6", "8", "12", "16", "24", "32"};
@@ -1598,6 +1597,8 @@ static void tab_advanced(float scale) {
                                   menu_text(UI_MENU_MIRROR_LAZY_COUNT)};
     opt_choice_list("TOTK_MIRROR_LAZY", UI_MENU_MIRROR_LAZY, mirror_vals, mirror_names, 3,
                     UI_MENU_MIRROR_LAZY_DESC);
+    opt_choice("TOTK_FREEZE_ASYNC", UI_MENU_FREEZE_ASYNC, ab, 3, UI_MENU_FREEZE_ASYNC_DESC);
+    opt_slider("TOTK_FREEZE_PACE_MS", UI_MENU_FREEZE_PACE_MS, 0, 250, UI_MENU_FREEZE_PACE_MS_DESC, 1, "%.0f ms");
 
     opt_group(UI_MENU_GROUP_FIXES);
     opt_toggle("TOTK_LOD_GUARD", UI_MENU_LOD_GUARD, UI_MENU_LOD_GUARD_DESC);

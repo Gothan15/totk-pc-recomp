@@ -1180,12 +1180,14 @@ static uint32_t reg_tried[RT_ADDRESS_LIMIT >> REG_SHIFT];   // gen_lock: ww_ep o
 static uint32_t *fcand;                       // gen_lock: regions to try at the next freeze pass
 static int nfcand, cfcand;
 static uint64_t n_frz_refused;                // gen_lock: candidates mem_freeze refused
-// Per-region post-freeze clean bit and background freezer state (TOTK_FREEZE_ASYNC, default 0 in this fork).
+// Per-region post-freeze clean bit and background freezer state (upstream #1911 TOTK_FREEZE_ASYNC, default 0
+// opt-in in this fork; "ab" freezes in the background only in the B blocks of TOTK_AB).
 // Moving VirtualProtect (mem_freeze) off gen_lock/pool_lock onto a paced background thread eliminates replay and
 // completion-thread stalls during streaming; write-watch queries skip a region only once both mem_frozen(a) and
 // reg_frz_clean[r] (set after the post-freeze query_stamp under gen_lock) are 1.
 static uint8_t reg_frz_clean[RT_ADDRESS_LIMIT >> REG_SHIFT];
-static int freeze_async = -1;
+static int freeze_async_mode = -1;   // rt_knob: -1 unread/stopped, 0 off, 1 on, 2 "ab"
+static inline int freeze_async_on(void) { return freeze_async_mode > 0 && RT_KNOB_ON(freeze_async_mode); }
 static int freeze_pace_ms = 16;   // TOTK_FREEZE_PACE_MS: ms between background VirtualProtect freezes
 static PlatMutex frz_bg_lock = PLAT_MUTEX_INIT;
 static PlatCond frz_bg_cv = PLAT_COND_INIT;
@@ -1193,11 +1195,11 @@ static PlatThread *frz_bg_thread;
 static int frz_bg_stop, frz_bg_pending;
 
 // Active unfrozen texture regions snapped by vk_mem_changed_snap (gen_lock held), pre-snapped in coalesced runs
-// during vk_mem_mirror_begin outside tex_lock and pool_lock (TOTK_TEX_PRESNAP, default 0 in this fork; "ab" supported).
+// during vk_mem_mirror_begin outside tex_lock (TOTK_TEX_PRESNAP, default 0 in this fork).
 #define TEX_REG_WORDS ((RT_ADDRESS_LIMIT >> 21) / 64)
 static uint64_t tex_reg_bits[TEX_REG_WORDS];
 static uint32_t tex_reg_wlo = TEX_REG_WORDS, tex_reg_whi = 0;
-static int tex_presnap_mode;   // 0 off, 1 on, 2 "ab" (mirror_mode)
+static int tex_presnap = -1;
 
 static inline void tex_reg_mark(uint64_t r) {
     uint32_t w = (uint32_t)(r >> 6);
@@ -1347,7 +1349,7 @@ int vk_mem_changed_snap(uint64_t addr, uint64_t size, uint32_t since, uint32_t e
         plat_mutex_lock(&gen_lock);
         n_snap_calls += snap_regions(r0, r1, epoch);
         // Remember active unfrozen texture regions so vk_mem_mirror_begin pre-snaps them outside tex_lock.
-        if (RT_KNOB_ON(tex_presnap_mode))
+        if (tex_presnap > 0)
             for (uint64_t r = r0; r <= r1; r++)
                 if (!region_frozen_clean(r << SNAP_SHIFT)) tex_reg_mark(r);
     }
@@ -2557,7 +2559,9 @@ static void mirror_mode(int discrete, int host_import) {
     // player sets freeze_idle = 0, because an unfrozen multi-GiB heap raises per-frame write-watch CPU.
     freeze_idle = fi && *fi ? atoi(fi) : 60;
     if (freeze_idle < 0) freeze_idle = 0;
-    tex_presnap_mode = rt_knob("TEX_PRESNAP", "0");
+    freeze_async_mode = rt_knob("FREEZE_ASYNC", "0");
+    int pm = cfg_int("TOTK_FREEZE_PACE_MS");
+    freeze_pace_ms = pm < 0 ? 0 : pm > 250 ? 250 : pm;
     const char *sh = cfg_get("TOTK_SHADOW");
 #ifdef _WIN32
     shadow_on = sh && *sh ? strcmp(sh, "0") != 0 : plat_is_wine();
@@ -3504,7 +3508,7 @@ static void gpu_writes(const PoolRec *r, uint64_t off, uint64_t size) {
     int frozen = 0;
     for (uint64_t j = a >> REG_SHIFT; j <= (b - 1) >> REG_SHIFT; j++) {
         if (__atomic_load_n(&reg_gpu[j], __ATOMIC_RELAXED) < f) __atomic_store_n(&reg_gpu[j], f, __ATOMIC_RELEASE);
-        __atomic_thread_fence(__ATOMIC_SEQ_CST);   // Dekker pair with freezer_main so a GPU write never hits read-only
+        if (freeze_async_mode > 0) __atomic_thread_fence(__ATOMIC_SEQ_CST);   // Dekker pair with freezer_main
         frozen |= mem_frozen(j << REG_SHIFT);
     }
     if (frozen) mem_thaw(a, b - a), plat_inc64(&n_thaw_gpu);
@@ -3660,7 +3664,7 @@ static void rs_take(void) {
     plat_mutex_unlock(&aw_lock);
 }
 
-// Paced background freezer thread (TOTK_FREEZE_ASYNC=1; off by default in this fork). Pops one idle candidate region at a time, freezes it without
+// Paced background freezer thread (upstream #1911 TOTK_FREEZE_ASYNC=1|ab; off by default in this fork). Pops one idle candidate region at a time, freezes it without
 // holding gen_lock or pool_lock, verifies no concurrent GPU write raced the freeze, and briefly takes gen_lock only to
 // collect post-freeze write-watch bits before marking reg_frz_clean[j] = 1. Runs at normal priority with trylock and
 // TOTK_FREEZE_PACE_MS pacing to avoid priority inversion behind render/completion threads.
@@ -3678,6 +3682,7 @@ static void freezer_main(void *arg) {
 
         for (;;) {
             if (__atomic_load_n(&frz_bg_stop, __ATOMIC_ACQUIRE)) return;
+            if (!freeze_async_on()) break;   // "ab": A blocks freeze synchronously in freeze_pass
             uint64_t j = UINT64_MAX;
             if (!plat_mutex_trylock(&gen_lock)) {
                 plat_sleep_ms((uint32_t)freeze_pace_ms);
@@ -3721,22 +3726,20 @@ static void freezer_main(void *arg) {
 }
 
 static void freezer_wake(void) {
-    if (freeze_async < 0) {
-        freeze_async = rt_knob("FREEZE_ASYNC", "0") != 0;
-        const char *pm = cfg_get("TOTK_FREEZE_PACE_MS");
-        if (pm && *pm) {
-            int v = atoi(pm);
-            freeze_pace_ms = v < 0 ? 0 : v > 250 ? 250 : v;
-        }
-        if (freeze_async) {
-            plat_mutex_lock(&frz_bg_lock);
-            frz_bg_stop = 0;
-            if (!frz_bg_thread) frz_bg_thread = plat_thread_new(freezer_main, NULL, "mem freezer");
-            if (!frz_bg_thread) freeze_async = 0;
-            plat_mutex_unlock(&frz_bg_lock);
-        }
+    if (freeze_async_mode < 0) {   // mirror_mode reads it; this covers a wake after freezer_stop reset it
+        freeze_async_mode = rt_knob("FREEZE_ASYNC", "0");
+        int pm = cfg_int("TOTK_FREEZE_PACE_MS");
+        freeze_pace_ms = pm < 0 ? 0 : pm > 250 ? 250 : pm;
     }
-    if (!freeze_async) return;
+    if (!freeze_async_mode) return;
+    plat_mutex_lock(&frz_bg_lock);
+    if (!frz_bg_thread) {
+        frz_bg_stop = 0;
+        frz_bg_thread = plat_thread_new(freezer_main, NULL, "mem freezer");
+        if (!frz_bg_thread) freeze_async_mode = 0;
+    }
+    plat_mutex_unlock(&frz_bg_lock);
+    if (!freeze_async_mode) return;
     plat_mutex_lock(&frz_bg_lock);
     frz_bg_pending = 1;
     plat_cond_signal(&frz_bg_cv);
@@ -3751,7 +3754,7 @@ static void freezer_stop(void) {
     t = frz_bg_thread, frz_bg_thread = NULL;
     plat_mutex_unlock(&frz_bg_lock);
     if (t) plat_thread_join(t);
-    freeze_async = -1;
+    freeze_async_mode = -1;
 }
 
 // gen_lock exclusive: freezes up to FREEZE_PER_SUB candidate regions still idle. The query after the
@@ -3868,7 +3871,7 @@ void vk_mem_mirror_begin(void) {
         // makes it resolve them again in each, as mirror mode does.
         if (vk_ahead_on) __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE), vk_bind_epoch_bump();
         if (!freeze_idle) return;
-        int async_on = freeze_async < 0 ? rt_knob("FREEZE_ASYNC", "0") != 0 : freeze_async;
+        int async_on = freeze_async_on();
         int have_cand = 0;
         plat_mutex_lock(&gen_lock);
         ww_ep++;
@@ -3892,11 +3895,10 @@ void vk_mem_mirror_begin(void) {
     vk_bind_epoch_bump();
     mepoch = vk_texture_epoch();
     uint64_t q = 0, run0 = 0, run1 = 0, snap_b = 0;
-    int have = 0, presnap_on = RT_KNOB_ON(tex_presnap_mode), have_cand = 0;
+    int have = 0;
     plat_mutex_lock_shared(&pool_lock);
     plat_mutex_lock(&gen_lock);
     ww_ep++;
-    uint64_t b0 = ww_bytes;
     for (int i = 0; i < nm; i++) {
         const PoolRec *r = mlist[i];
         if (r->acc_sub != prev) continue;
@@ -3905,65 +3907,55 @@ void vk_mem_mirror_begin(void) {
             if (b > run1) run1 = b;
             continue;
         }
-        if (have) q += presnap_on ? snap_regions_yield(run0, run1, mepoch, &snap_b) : snap_regions(run0, run1, mepoch);
+        if (have) q += snap_regions_yield(run0, run1, mepoch, &snap_b);
         run0 = a, run1 = b, have = 1;
     }
-    if (have) q += presnap_on ? snap_regions_yield(run0, run1, mepoch, &snap_b) : snap_regions(run0, run1, mepoch);
-    if (!presnap_on) {
-        // Default off (and the A blocks of "ab"): the original path, no yield and no texture pre-snap.
-        mrep.presnap_bytes += ww_bytes - b0;
-        int async_on = freeze_idle && (freeze_async < 0 ? rt_knob("FREEZE_ASYNC", "0") != 0 : freeze_async);
-        if (freeze_idle) {
-            if (async_on) have_cand = nfcand > 0;
-            else freeze_pass();
-        }
-        plat_mutex_unlock(&gen_lock);
-        plat_mutex_unlock_shared(&pool_lock);
-    } else {
-        plat_mutex_unlock(&gen_lock);
-        plat_mutex_unlock_shared(&pool_lock);
-        // Pre-snap active unfrozen texture regions in coalesced runs outside tex_lock and pool_lock (TOTK_TEX_PRESNAP).
-        plat_mutex_lock(&gen_lock);
-        if (tex_reg_wlo < tex_reg_whi) {
-            int decay = (msub % 120u) == 0;
-            uint64_t tr0 = 0, tr1 = 0;
-            int thave = 0;
-            uint32_t nlo = TEX_REG_WORDS, nhi = 0;
-            for (uint32_t w = tex_reg_wlo; w < tex_reg_whi; w++) {
-                uint64_t bits = tex_reg_bits[w];
-                if (!bits) continue;
-                uint64_t keep = 0;
-                while (bits) {
-                    uint32_t b = (uint32_t)__builtin_ctzll(bits);
-                    bits &= bits - 1;
-                    uint64_t r = ((uint64_t)w << 6) | b;
-                    if (region_frozen_clean(r << SNAP_SHIFT)) continue;   // now frozen: vk_mem_snap_clean answers lock-free
-                    if (!decay) keep |= 1ull << b;
-                    if (snap_at[r] == mepoch) continue;
-                    if (thave && r <= tr1 + 1 + (uint64_t)mirror_gap) {
-                        if (r > tr1) tr1 = r;
-                        continue;
-                    }
-                    if (thave) q += snap_regions_yield(tr0, tr1, mepoch, &snap_b);
-                    tr0 = tr1 = r, thave = 1;
+    if (have) q += snap_regions_yield(run0, run1, mepoch, &snap_b);
+    plat_mutex_unlock(&gen_lock);
+    plat_mutex_unlock_shared(&pool_lock);
+    // Pre-snap active unfrozen texture regions in coalesced runs outside tex_lock and pool_lock (TOTK_TEX_PRESNAP).
+    if (tex_presnap < 0) tex_presnap = rt_knob("TEX_PRESNAP", "0") != 0;
+    plat_mutex_lock(&gen_lock);
+    if (tex_presnap && tex_reg_wlo < tex_reg_whi) {
+        int decay = (msub % 120u) == 0;
+        uint64_t tr0 = 0, tr1 = 0;
+        int thave = 0;
+        uint32_t nlo = TEX_REG_WORDS, nhi = 0;
+        for (uint32_t w = tex_reg_wlo; w < tex_reg_whi; w++) {
+            uint64_t bits = tex_reg_bits[w];
+            if (!bits) continue;
+            uint64_t keep = 0;
+            while (bits) {
+                uint32_t b = (uint32_t)__builtin_ctzll(bits);
+                bits &= bits - 1;
+                uint64_t r = ((uint64_t)w << 6) | b;
+                if (region_frozen_clean(r << SNAP_SHIFT)) continue;   // now frozen: vk_mem_snap_clean answers lock-free
+                if (!decay) keep |= 1ull << b;
+                if (snap_at[r] == mepoch) continue;
+                if (thave && r <= tr1 + 1 + (uint64_t)mirror_gap) {
+                    if (r > tr1) tr1 = r;
+                    continue;
                 }
-                tex_reg_bits[w] = keep;
-                if (keep) {
-                    if (w < nlo) nlo = w;
-                    nhi = w + 1;
-                }
+                if (thave) q += snap_regions_yield(tr0, tr1, mepoch, &snap_b);
+                tr0 = tr1 = r, thave = 1;
             }
-            if (thave) q += snap_regions_yield(tr0, tr1, mepoch, &snap_b);
-            tex_reg_wlo = nlo, tex_reg_whi = nhi;
+            tex_reg_bits[w] = keep;
+            if (keep) {
+                if (w < nlo) nlo = w;
+                nhi = w + 1;
+            }
         }
-        mrep.presnap_bytes += snap_b;
-        int async_on = freeze_idle && (freeze_async < 0 ? rt_knob("FREEZE_ASYNC", "0") != 0 : freeze_async);
-        if (freeze_idle) {
-            if (async_on) have_cand = nfcand > 0;
-            else freeze_pass();
-        }
-        plat_mutex_unlock(&gen_lock);
+        if (thave) q += snap_regions_yield(tr0, tr1, mepoch, &snap_b);
+        tex_reg_wlo = nlo, tex_reg_whi = nhi;
     }
+    mrep.presnap_bytes += snap_b;
+    int async_on = freeze_idle && freeze_async_on();
+    int have_cand = 0;
+    if (freeze_idle) {
+        if (async_on) have_cand = nfcand > 0;
+        else freeze_pass();
+    }
+    plat_mutex_unlock(&gen_lock);
     if (have_cand) freezer_wake();
     if (mirror_retry) mirror_retry_pass();
     mrep.subs++;
