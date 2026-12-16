@@ -477,13 +477,13 @@ static const char *const known[] = {
     "VK_SUBGROUP_PIN",
     "VK_VALIDATION",
     "VMA_BLOCK_MIB",
-    "VOL_CLOUDS",
-    "VOL_FOG",
     "VOLUME",
     "VOLUME_MASK_BIAS",
     "VOLUME_MUSIC",
     "VOLUME_SFX",
     "VOLUME_VOICE",
+    "VOL_CLOUDS",
+    "VOL_FOG",
     "VRAM_HEADROOM",
     "VRAM_LIMIT_FRAMES",
     "VRAM_LIMIT_MIB",
@@ -1026,7 +1026,7 @@ static const CfgMeta metas[] = {
     {"TEX_RAW", "1", "0|1", RESTART},
     {"TEX_BLOCK_MIB", "64", "0..1024", RESTART},
     // Upstream #1904 (oHatless): occlusion readbacks in batches and deferred completion frees; on, 0 restores.
-    {"OQ_BATCH", "0", "0|1", RESTART},   // vk_exec_xfer.c oq_batch: one vkGetQueryPoolResults per run
+    {"OQ_BATCH", "1", "0|1", RESTART},   // vk_exec_xfer.c oq_batch: one vkGetQueryPoolResults per run
     {"DEFER_COMPLETION_FREE", "1", "0|1", RESTART},   // vk_sync.c: publish completion before free callbacks
     // Upstream #1905 (oHatless), switches only in this fork: off until measured on the player's heap/GPU.
     {"FREEZE_ASYNC", "0", "0|1", RESTART},   // vk_memory.c freezer_main: paced background VirtualProtect
@@ -1293,14 +1293,9 @@ static const char *raw_get(const char *name) {
 // keep 1920x1080 when it is missing, as in a source build without make_romfs_patches.py --prompts <style> --aspect or
 // after a switch of prompts in the menu, where a default of another shape would trade the prompts the player chose for
 // the Switch ones.
-static const unsigned SHAPED[][2] = {
-    {2560, 1080}, {3440, 1440}, {3840, 1600}, {5120, 2160},             // 21:9
-    {3840, 1080}, {5120, 1440}, {7680, 2160},                           // 32:9
-    {1280, 800}, {1680, 1050}, {1920, 1200}, {2560, 1600},              // 16:10
-    {1920, 1280}, {2160, 1440}, {2256, 1504}, {2880, 1920}, {3000, 2000}, // 3:2
-    {1440, 1080}, {1600, 1200}, {2048, 1536}, {2732, 2048},             // 4:3 (CRT monitors, iPads)
-    {2340, 1080}, {3120, 1440}, {2400, 1080}, {3200, 1440},             // 19.5:9 and 20:9 (phones, streamed)
-};
+#define SHAPED_ROW(w, h) {w, h},
+static const unsigned SHAPED[][2] = {CFG_SHAPED_SIZES(SHAPED_ROW)};   // cfg.h: the one shapes table
+#undef SHAPED_ROW
 
 // The shapes a UI layout can be made for (tools/ultrawide_layout.py works on any aspect ratio between these): from 4:3
 // to 32:9, 1% either side. A shape between them that SHAPED does not list takes a folder of its own exact size.

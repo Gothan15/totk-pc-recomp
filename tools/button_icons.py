@@ -28,7 +28,12 @@ Needs fontTools (tools/requirements-installer.txt, tools/requirements-py314.txt)
 import io
 import re
 import struct
+import sys
 import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repository (or release) root
+from installer.ini import ini_values  # noqa: E402  (the one totk.ini parser)
 
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
@@ -307,16 +312,8 @@ def pc_binds(ini_text=None, text=False):
     or with key:default, keeps the default). text: the binds the button font is drawn with, where a button of
     PC_TEXT_KEYS shows its first key that is not a mouse button (PC_TEXT_KEYS's without a line)."""
     binds = dict(PC_BINDS, **(PC_TEXT_KEYS if text else {}))
-    values = {}
-    for line in (ini_text or '').lstrip('\ufeff').splitlines():
-        m = re.match(r'^\s*(?:totk_)?bind_(\w+)\s*=(.*)$', line, re.IGNORECASE)
-        if not m:
-            continue
-        value = m.group(2).strip()
-        if len(value) >= 2 and value[0] == value[-1] == '"':
-            value = value[1:-1]
-        if value:   # cfg.c ignores empty values; the last nonempty value wins, including key:default.
-            values[m.group(1).upper()] = value
+    # cfg.c ignores empty values; the last nonempty value wins, including key:default (installer/ini.py).
+    values = {key[5:]: value for key, value in ini_values(ini_text).items() if key.startswith('BIND_')}
     for button, value in values.items():
         keys = [e.strip()[4:].strip().lower() for e in value.split(',') if e.strip().lower().startswith('key:')]
         keys = [k for k in keys if k != 'default']

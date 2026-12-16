@@ -12,23 +12,25 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .channels import CHANNELS, PRERELEASE_CHANNELS, STABLE, parse_tag
+
 # Fork: the in-game checker must only ever offer this fork's own releases, never upstream's,
 # which would install the official build over the fork. Fork releases are dated branch tags
-# (rerun-/dev-/main-YYYY-MM-DD-HHMM) carrying TotK-Setup-main-windows.zip. rerun and dev
-# publish as GitHub prereleases and main as the stable Latest; the tag prefix is the channel,
+# (<channel>-YYYY-MM-DD-HHMM, installer/channels.py) carrying TotK-Setup-main-windows.zip.
+# Every channel but main publishes as a GitHub prerelease and main as the stable Latest;
+# the tag prefix is the channel,
 # and a build only ever sees newer releases of its own branch (identified by the commit
 # suffix of its version matching a release's target_commitish, or by the canal stamped in the
 # build kit's manifiesto.json), so channels never cross. Every check leaves one line in
 # build-cache/update-check.log saying what it decided and why.
 REPO = 'Gothan15/totk-pc-recomp'
-BRANCHES = ('rerun', 'dev', 'main')
+BRANCHES = CHANNELS   # installer/channels.py: every release branch, rerun2 included
 WIN = os.name == 'nt'
 
 
 def parse(tag):
-    """A fork release tag as (branch, comparable date tuple), else None."""
-    m = re.fullmatch(r'(rerun|dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})', tag)
-    return (m.group(1), tuple(int(g) for g in m.groups()[1:])) if m else None
+    """A fork release tag as (branch, comparable date tuple), else None (installer/channels.py)."""
+    return parse_tag(tag)
 
 
 def version(text):
@@ -65,7 +67,7 @@ def select(releases, current, channel, canal=None):
         # main is the stable channel: a main tag marked prerelease is not a stable release.
         # rerun/dev tags are prereleases by policy; ones published before that policy carry
         # the full-release flag, and the tag prefix still proves their branch, so they count.
-        if branch == 'main' and release.get('prerelease'):
+        if branch == STABLE and release.get('prerelease'):
             continue
         target = release.get('target_commitish') or ''
         if commit and target.startswith(commit) and (own is None or number > own[1]):
@@ -83,10 +85,10 @@ def select(releases, current, channel, canal=None):
         wanted, floor = {canal}, None
     elif channel == 'stable':
         # Own release not listed (local or very old build): stable means main only.
-        wanted, floor = {'main'}, None
+        wanted, floor = {STABLE}, None
     else:
         # Preview with no own release listed: the prerelease branches, never main.
-        wanted, floor = {'rerun', 'dev'}, None
+        wanted, floor = set(PRERELEASE_CHANNELS), None
     found = None
     best = floor
     for branch, number, release in candidates:
@@ -195,7 +197,7 @@ def run(folder, current, channel, pid, action, result):
     canal = canal_kit()
     try:
         # 100, not 20: the build's own release has to be in the list for its branch to be
-        # known, and feature-branch releases share the list with the three channels.
+        # known, and feature-branch releases share the list with the channels.
         url = f'https://api.github.com/repos/{REPO}/releases?per_page=100'
         peticion = urllib.request.Request(
             url, headers={'User-Agent': 'TotK-Setup',

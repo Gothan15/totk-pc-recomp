@@ -39,10 +39,11 @@ import zipfile
 from pathlib import Path
 
 from . import recent
+from .channels import CHANNELS, PRERELEASE_CHANNELS, STABLE, parse_tag
 from .guilogic import Catalog, amount
 
 API = 'https://api.github.com/repos/Gothan15/totk-pc-recomp/releases?per_page=100'
-CANALES = ('rerun2', 'rerun', 'dev', 'main')   # the release branches; main is stable, the rest prerelease
+CANALES = CHANNELS   # installer/channels.py: the release branches; main is stable, the rest prerelease
 COMPONENTES = ('python', 'compilador', 'codigo')
 STAGING = 'actualizacion'      # the staging folder inside the setup folder
 OK, RESTART = 'ok', 'restart'   # check_and_update's answers: open the window, or relaunch the setup
@@ -72,7 +73,7 @@ def _canal(texto):
 def pre_release_default(canal):
     """The switch's default by channel: rerun/dev publish as prereleases, so on; main is the
     stable Latest, so off."""
-    return canal in ('rerun2', 'rerun', 'dev')
+    return canal in PRERELEASE_CHANNELS
 
 
 def _log(root, mensaje):
@@ -98,11 +99,10 @@ def _canal_inferido(releases, root):
         return None
     ramas = set()
     for release in releases:
-        m = re.fullmatch(r'(rerun2|rerun|dev|main)-\d{4}-\d{2}-\d{2}-\d{4}',
-                         release.get('tag_name') or '')
-        if m and not release.get('draft') \
+        parsed = parse_tag(release.get('tag_name'))
+        if parsed and not release.get('draft') \
                 and (release.get('target_commitish') or '').startswith(commit):
-            ramas.add(m.group(1))
+            ramas.add(parsed[0])
     return ramas.pop() if len(ramas) == 1 else None
 
 
@@ -127,20 +127,18 @@ def _elegir_release(releases, canal, pre_release=None):
         pre_release = pre_release_default(canal)
     mejor = None
     for release in releases:
-        m = re.fullmatch(r'(rerun2|rerun|dev|main)-(\d{4})-(\d{2})-(\d{2})-(\d{4})',
-                         release.get('tag_name') or '')
-        if not m or release.get('draft'):
+        parsed = parse_tag(release.get('tag_name'))
+        if not parsed or release.get('draft'):
             continue
-        rama = m.group(1)
-        if rama != canal and not (pre_release and canal == 'main' and rama in ('rerun2', 'rerun', 'dev')):
+        rama, fecha = parsed
+        if rama != canal and not (pre_release and canal == STABLE and rama in PRERELEASE_CHANNELS):
             continue
         if release.get('prerelease') and not pre_release:
             continue
-        if rama == 'main' and release.get('prerelease'):
+        if rama == STABLE and release.get('prerelease'):
             continue
         if not any(a.get('name') == 'manifiesto.json' for a in release.get('assets', [])):
             continue
-        fecha = tuple(int(g) for g in m.groups()[1:])
         if mejor is None or fecha > mejor[0]:
             mejor = fecha, release
     return mejor[1] if mejor else None
@@ -326,7 +324,7 @@ def check_and_update(layout, lang='en', ventana=True, pre_release=None):
         return OK
     canal_remoto = _canal(texto_remoto)
     if remoto is None or not (canal_remoto == canal
-                              or (pre_release and canal == 'main' and canal_remoto in ('rerun2', 'rerun', 'dev'))):
+                              or (pre_release and canal == STABLE and canal_remoto in PRERELEASE_CHANNELS)):
         _log(root, f'candidata {release.get("tag_name")}: su manifiesto dice canal '
                    f'{canal_remoto}, no {canal}; rechazada')
         return OK   # the candidate's manifiesto must agree, or be the opted-in prerelease branch

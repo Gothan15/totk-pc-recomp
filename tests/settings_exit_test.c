@@ -54,6 +54,7 @@ int plat_file_write_atomic(const char *path, const void *data, size_t n) {
     int ok = fwrite(data, 1, n, f) == n;
     return fclose(f) == 0 && ok;
 }
+void plat_file_delete(const char *path) { remove(path); }   // cfg.c Legion preset backup cleanup
 int plat_exe_path(char *out, size_t cap) { return snprintf(out, cap, "./fixture.exe") < (int)cap; }
 int plat_screen_size(int *w, int *h) { (void)w; (void)h; return 0; }
 int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h) {
