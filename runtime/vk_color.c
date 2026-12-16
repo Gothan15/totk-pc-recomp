@@ -528,8 +528,7 @@ void vk_color_release(void) {
     free_image(c);
     for (int g = 0; g < 4; g++)
         for (int s = 0; s < 4; s++)
-            for (int d = 0; d < 2; d++)
-                if (C.pipe[g][s][d]) vkDestroyPipeline(c->device, C.pipe[g][s][d], NULL);
+            if (C.pipe[g][s]) vkDestroyPipeline(c->device, C.pipe[g][s], NULL);
     memset(C.pipe, 0, sizeof C.pipe);
     memset(C.pipe_failed, 0, sizeof C.pipe_failed);
     for (int i = 0; i < 2; i++)
