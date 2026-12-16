@@ -902,13 +902,24 @@ class MainTest(unittest.TestCase):
         # NameError before App() and totk-setup.exe never opened; --selftest returns earlier.
         layout = object()
         root = unittest.mock.Mock()
+        order = []
+        checking = unittest.mock.Mock()
         with unittest.mock.patch.object(gui.layouts, 'find', return_value=layout), \
              unittest.mock.patch.object(gui.recent, 'read_text_option', return_value='es'), \
-             unittest.mock.patch.object(gui.selfupdate, 'check_and_update', return_value=None), \
+             unittest.mock.patch.object(gui.selfupdate, 'check_and_update', return_value=None,
+                                        side_effect=lambda *a, **k: order.append('check')) as check, \
              unittest.mock.patch.object(gui, 'fix_tcl_paths'), \
-             unittest.mock.patch.object(gui.tk, 'Tk', return_value=root), \
-             unittest.mock.patch.object(gui, 'App') as app:
+             unittest.mock.patch.object(gui.tk, 'Tk', return_value=root,
+                                        side_effect=lambda: order.append('window') or root), \
+             unittest.mock.patch.object(gui, 'show_checking', return_value=checking,
+                                        side_effect=lambda *a: order.append('checking') or checking), \
+             unittest.mock.patch.object(gui, 'App',
+                                        side_effect=lambda *a, **k: order.append('app')) as app:
             self.assertEqual(gui.main([]), 0)
+        # The window first, saying it is checking; the update check after it; the form last.
+        self.assertEqual(order, ['window', 'checking', 'check', 'app'])
+        check.assert_called_once_with(layout, 'es', parent=root)
+        checking.destroy.assert_called_once_with()
         app.assert_called_once_with(root, 'es', layout, rebuild=None, self_update=None)
         root.mainloop.assert_called_once_with()
 

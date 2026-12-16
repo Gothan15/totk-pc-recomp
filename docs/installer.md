@@ -54,6 +54,10 @@ updating that folder. It asks for missing inputs if needed and relaunches the ga
 in `build-cache/update-setup`. Linux alternates two AppImage paths in `build-cache` to keep the current rebuild
 command usable while the new image downloads.
 
+A release setup also updates itself from its own channel's newest release (`installer/selfupdate.py`): the window
+opens first saying it is checking, then the check runs and only the changed components download, so a slow network
+never leaves the player looking at nothing; the form appears when the check is over.
+
 The player can also run a newer installer on the same folder manually. It reads `totk-install.json`, keeps `romfs/`, `exefs/`,
 `shared-fonts/`, `profile/` and `totk.ini` after checking their hashes, replaces `build-kit/` with its own files,
 rebuilds `totk.exe` and re-prepares the shaders. The setup is an installer and updater: nothing after the install needs
