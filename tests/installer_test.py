@@ -850,6 +850,7 @@ class PrepareTest(unittest.TestCase):
                                    record=lambda step_id: self.record)
         self.addCleanup(self.ctx.reporter.close)
         self.ran = []
+        self.patch_outs = []
         saved = steps.run_tool
         self.addCleanup(lambda: setattr(steps, 'run_tool', saved))
         steps.run_tool = self.run_tool
@@ -858,6 +859,7 @@ class PrepareTest(unittest.TestCase):
         self.ran.append(Path(script).name)
         if Path(script).name == 'make_romfs_patches.py':
             out = Path(args[args.index('--out') + 1])
+            self.patch_outs.append(out.name)
             out.mkdir(parents=True, exist_ok=True)
             # A manifest the full check accepts (steps.manifest_complete): one file, size and hash right.
             (out / 'archive.bin').write_bytes(b'patched')
@@ -880,6 +882,7 @@ class PrepareTest(unittest.TestCase):
     def prepare(self):
         self.record = steps.Prepare().run(self.ctx)
         self.ran = []
+        self.patch_outs = []
         if hasattr(self.ctx, 'prepare_subkeys'):
             del self.ctx.prepare_subkeys
 
@@ -919,6 +922,39 @@ class PrepareTest(unittest.TestCase):
         self.assertIn('pack_shader_cache.py', self.ran)
         # The patches did not change with the translator, so they are not redrawn either.
         self.assertNotIn('make_romfs_patches.py', self.ran)
+
+    def test_only_the_selected_prompts_folder_is_drawn(self):
+        # No totk.ini: the game's own prompts, so no prompts folder at all.
+        self.prepare()
+        self.assertEqual(sorted(p.name for p in self.dest.iterdir() if p.name.startswith('romfs-patches')),
+                         ['romfs-patches'])
+        # Selecting Xbox prompts and running the setup again draws only that folder, not the plain
+        # patches or the shaders again; the key follows the selection so the step runs at all.
+        key_before = steps.Prepare().key(self.ctx)
+        (self.dest / 'totk.ini').write_text('pad_layout = nintendo\nprompts = xbox\n')
+        self.assertNotEqual(steps.Prepare().key(self.ctx), key_before)
+        self.record = steps.Prepare().run(self.ctx)
+        self.assertEqual(self.patch_outs, ['romfs-patches-xbox'])
+        self.assertEqual(self.record['patches_style'], 'xbox')
+        # Another style: only its folder is drawn; the Xbox one stays, it is current with these tools.
+        (self.dest / 'totk.ini').write_text('pad_layout = auto\nprompts = playstation\n')
+        self.patch_outs = []
+        self.record = steps.Prepare().run(self.ctx)
+        self.assertEqual(self.patch_outs, ['romfs-patches-playstation-xbox'])
+        self.assertTrue((self.dest / 'romfs-patches-xbox').is_dir())
+        self.assertTrue(steps.Prepare().verify(self.ctx, self.record))
+
+    def test_stale_unselected_prompts_folders_go_when_the_tools_change(self):
+        (self.dest / 'totk.ini').write_text('prompts = xbox\n')
+        self.prepare()
+        self.assertTrue((self.dest / 'romfs-patches-xbox-label').is_dir())
+        # Back to the game's prompts and a tools change: the Xbox folder is stale and goes, so a later
+        # menu switch draws it in the background instead of loading it as it is.
+        (self.dest / 'totk.ini').write_text('')
+        (self.ctx.layout.tools / 'make_romfs_patches.py').write_text('newer tools')
+        self.record = steps.Prepare().run(self.ctx)
+        self.assertEqual(self.patch_outs, ['romfs-patches'])
+        self.assertFalse((self.dest / 'romfs-patches-xbox-label').exists())
 
     def test_missing_pack_is_not_current(self):
         self.prepare()
@@ -1885,8 +1921,8 @@ class ShapesTest(unittest.TestCase):
         self.assertIn('romfs-patches-pc-3840x1080-hud16x9', record['folders'])
 
     def test_pc_prompts_writes_only_the_16_9_folder(self):
-        (self.dest / 'totk.ini').write_text('[input]\nbind_attack = key:f\n')
-        self.assertEqual(steps.PcPrompts().run(self.ctx), {})
+        (self.dest / 'totk.ini').write_text('[input]\nprompts = pc\nbind_attack = key:f\n')
+        self.assertEqual(steps.PcPrompts().run(self.ctx), {'style': 'pc'})
         self.assertEqual([p.name for p in self.dest.iterdir() if p.is_dir()], ['romfs-patches-pc'])
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.calls[0][-2:], ['--binds', str(self.dest / 'totk.ini')])
@@ -1895,13 +1931,29 @@ class ShapesTest(unittest.TestCase):
         self.ctx.keys['extract'] = 'e'
         path = self.dest / 'totk.ini'
         step = steps.PcPrompts()
-        path.write_text('\ufeffTOTK_BIND_A = "key:f"\n', encoding='utf-8')
+        path.write_text('\ufeffprompts = pc\nTOTK_BIND_A = "key:f"\n', encoding='utf-8')
         before = step.key(self.ctx)
         self.assertEqual(steps.pc_binds(self.dest), ['--binds', path])
-        path.write_text('\ufeffTOTK_BIND_A = "key:g"\n', encoding='utf-8')
+        path.write_text('\ufeffprompts = pc\nTOTK_BIND_A = "key:g"\n', encoding='utf-8')
         self.assertNotEqual(step.key(self.ctx), before)
-        self.assertEqual(step.run(self.ctx), {})
+        self.assertEqual(step.run(self.ctx), {'style': 'pc'})
         self.assertEqual(self.calls[-1][-2:], ['--binds', str(path)])
+
+    def test_pc_prompts_not_selected_draws_nothing_and_removes_the_stale_folder(self):
+        self.ctx.keys['extract'] = 'e'
+        (self.dest / 'romfs-patches-pc').mkdir()
+        (self.dest / 'romfs-patches-pc' / 'manifest.tsv').write_text('#\n')
+        (self.dest / 'totk.ini').write_text('prompts = xbox\nbind_attack = key:f\n')
+        step = steps.PcPrompts()
+        self.assertEqual(step.run(self.ctx), {'style': ''})
+        self.assertEqual(self.calls, [])
+        self.assertFalse((self.dest / 'romfs-patches-pc').exists())
+        self.assertTrue(step.current(self.ctx, {}))
+        self.assertTrue(step.verify(self.ctx, {}))
+        # Selecting pc changes the key, so the next setup run draws it.
+        key_off = step.key(self.ctx)
+        (self.dest / 'totk.ini').write_text('prompts = pc\nbind_attack = key:f\n')
+        self.assertNotEqual(step.key(self.ctx), key_off)
 
 
 class FontsTest(unittest.TestCase):
