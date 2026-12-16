@@ -63,6 +63,7 @@ double frame_step_limit_hz(void);
 uint64_t gfx_presents_shown(void);   // gfx_present.c
 int gfx_frame_gen_live(void);        // vk_backend.c
 int gfx_video_elapsed_ms(void);      // video_record.cpp: -1 si no graba o ya se pidió parar
+int gfx_video_limit_ms(void);        // límite capturado de la grabación en curso
 int vk_ao_needs_restart(void);       // vk_contact.c: 1 sin storage de escena al arrancar (scene_storage_always apagado)
 extern const int rt_game_version;
 extern const char rt_port_version[];
@@ -989,10 +990,15 @@ static void tab_screen(float scale) {
     static const char *const rec_res_names[] = {"480p", "540p", "720p"};
     opt_choice_list("TOTK_VIDEO_RECORD_RES", UI_MENU_VIDEO_RECORD_RES, rec_res, rec_res_names, 3,
                     UI_MENU_VIDEO_RECORD_RES_DESC);
+    static const char *const rec_seconds[] = {"5", "10", "20", "30", "60", "120"};
+    static const char *const rec_seconds_names[] = {"5 s", "10 s", "20 s", "30 s", "60 s", "120 s"};
+    opt_choice_list("TOTK_VIDEO_RECORD_SECONDS", UI_MENU_VIDEO_RECORD_SECONDS, rec_seconds, rec_seconds_names, 6,
+                    UI_MENU_VIDEO_RECORD_SECONDS_DESC);
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
-    static const UiTextId hud[] = {UI_MENU_HUD_STYLE_CONTROL, UI_MENU_HUD_STYLE_CAMERA};
-    opt_choice("TOTK_HUD_STYLE", UI_MENU_HUD_STYLE, hud, 2, UI_MENU_HUD_STYLE_DESC);
+    static const UiTextId hud[] = {UI_MENU_HUD_STYLE_CONTROL, UI_MENU_HUD_STYLE_CAMERA,
+                                   UI_MENU_HUD_STYLE_COMBINED};
+    opt_choice("TOTK_HUD_STYLE", UI_MENU_HUD_STYLE, hud, 3, UI_MENU_HUD_STYLE_DESC);
     opt_group(UI_MENU_GROUP_FRAME);
     row_fps_limit();
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
@@ -2696,12 +2702,17 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
     ImGui::End();
 }
 
-// ---- HUD de FPS/captura/grabación (TOTK_HUD_STYLE): dos presentaciones aprobadas en mock.
+// ---- HUD de FPS/captura/grabación (TOTK_HUD_STYLE): tres presentaciones aprobadas en mock.
 // «control»: texto con sombra y línea dorada, sin cajas. «camera»: esquinas de encuadre, REC con
-// tiempo /20 s y tarjeta de captura inferior. El panel completo (modo 2) conserva su aspecto; la
+// tiempo/límite y tarjeta de captura inferior. «combined»: base Control, esquinas y progreso solo
+// mientras graba, y la tarjeta de captura. El panel completo (modo 2) conserva su aspecto; la
 // grabación y la captura se dibujan aunque el indicador de rendimiento esté apagado. Con el menú
 // abierto todo va en la lista de fondo para no taparlo.
 static bool hud_camera(void) { return !strcmp(cfg_value("TOTK_HUD_STYLE"), "camera"); }
+static bool hud_combined(void) { return !strcmp(cfg_value("TOTK_HUD_STYLE"), "combined"); }
+static bool hud_framed(void) {
+    return hud_camera() || (hud_combined() && gfx_video_elapsed_ms() >= 0);
+}
 static ImDrawList *hud_dl(void) {
     return g_open.load(std::memory_order_relaxed) ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
 }
@@ -2729,19 +2740,22 @@ static void hud_fps_draw(const MenuTarget *t, float scale) {
     char line[128];
     hud_fps_text(line, sizeof line);
     float main_size = 19 * scale, label_size = 11 * scale;
-    float right = t->width - (hud_camera() ? 52 : 22) * scale;
-    float top = (hud_camera() ? 30 : 18) * scale;
+    float right = t->width - (hud_framed() ? 52 : 22) * scale;
+    float top = (hud_framed() ? 30 : 18) * scale;
     hud_text(dl, ImVec2(right, top), label_size, IM_COL32(232, 228, 220, 205), menu_text(UI_HUD_FPS_LABEL), true);
     hud_text(dl, ImVec2(right, top + 15 * scale), main_size, IM_COL32(245, 243, 239, 245), line, true);
-    if (!hud_camera()) {   // línea dorada bajo la cifra, como el mock Control
+    if (!hud_camera()) {   // línea dorada bajo la cifra, como el mock Control (también en Combinado)
         float w = hud_text_size(main_size, line).x;
         float y = top + 15 * scale + main_size + 5 * scale;
         dl->AddLine(ImVec2(right - w, y), ImVec2(right, y), IM_COL32(201, 164, 74, 235), fmaxf(1.5f, 2 * scale));
     }
 }
 static void hud_corners_draw(const MenuTarget *t, float scale) {
-    if (!hud_camera()) return;
-    if (g_perf_mode != 1 && gfx_video_elapsed_ms() < 0) return;
+    if (hud_camera()) {
+        if (g_perf_mode != 1 && gfx_video_elapsed_ms() < 0) return;
+    } else if (!hud_combined() || gfx_video_elapsed_ms() < 0) {
+        return;   // Combinado: el encuadre solo existe mientras graba
+    }
     ImDrawList *dl = hud_dl();
     float m = 18 * scale, len = 34 * scale, th = fmaxf(2.0f, 3 * scale);
     ImU32 col = IM_COL32(245, 243, 239, 205), shadow = IM_COL32(0, 0, 0, 130);
@@ -2763,20 +2777,31 @@ static void hud_rec_draw(const MenuTarget *t, float scale) {
     ImDrawList *dl = hud_dl();
     uint64_t now = plat_now_ns();
     float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf((float)(now % 1200000000ull) / 1200000000.0f * 6.2831853f));
-    float x = (hud_camera() ? 64 : 22) * scale, y = (hud_camera() ? 30 : 18) * scale;
+    float x = (hud_framed() ? 64 : 22) * scale, y = (hud_framed() ? 30 : 18) * scale;
     float r = 6 * scale;
     dl->AddCircleFilled(ImVec2(x + r, y + 10 * scale), r + 4 * scale,
                         IM_COL32(229, 72, 63, (int)(52 * pulse)));
     dl->AddCircleFilled(ImVec2(x + r, y + 10 * scale), r, IM_COL32(229, 72, 63, (int)(255 * pulse)));
     char line[64];
-    if (hud_camera())
-        snprintf(line, sizeof line, "REC %02d:%02d / 00:20", elapsed / 60000, elapsed / 1000 % 60);
+    int limit = gfx_video_limit_ms();
+    if (hud_camera() || hud_combined())
+        snprintf(line, sizeof line, "REC %02d:%02d / %02d:%02d", elapsed / 60000, elapsed / 1000 % 60,
+                 limit / 60000, limit / 1000 % 60);
     else
         snprintf(line, sizeof line, "REC %02d:%02d", elapsed / 60000, elapsed / 1000 % 60);
     hud_text(dl, ImVec2(x + 22 * scale, y), 19 * scale, IM_COL32(245, 243, 239, 245), line);
     if (!hud_camera())
         hud_text(dl, ImVec2(x + 22 * scale, y + 24 * scale), 11 * scale, IM_COL32(232, 228, 220, 205),
                  menu_text(UI_HUD_REC_STOP));
+    if (hud_combined()) {   // progreso hacia el límite capturado, bajo el REC de base Control
+        float w = 132 * scale, h = fmaxf(2.0f, 3 * scale);
+        float px = x + 22 * scale, py = y + 44 * scale;
+        float frac = limit > 0 ? fminf(1.0f, (float)elapsed / (float)limit) : 0;
+        dl->AddRectFilled(ImVec2(px, py), ImVec2(px + w, py + h), IM_COL32(255, 255, 255, 70), h * 0.5f);
+        if (frac > 0)
+            dl->AddRectFilled(ImVec2(px, py), ImVec2(px + w * frac, py + h),
+                              IM_COL32(229, 72, 63, 235), h * 0.5f);
+    }
     (void)t;
 }
 
@@ -2814,7 +2839,7 @@ static void toast_draw(const MenuTarget *t, float scale) {
                  menu_text(UI_HUD_SCREENSHOT_SUB), true);
         return;
     }
-    // Cámara: tarjeta inferior centrada con miniatura decorativa dibujada (cielo/terreno), sin leer píxeles.
+    // Cámara/Combinado: tarjeta inferior centrada con miniatura decorativa dibujada, sin leer píxeles.
     float title_size = 17 * scale, sub_size = 12 * scale, pad = 12 * scale;
     ImVec2 title_sz = hud_text_size(title_size, text);
     ImVec2 sub_sz = hud_text_size(sub_size, menu_text(UI_HUD_SCREENSHOT_SUB));
