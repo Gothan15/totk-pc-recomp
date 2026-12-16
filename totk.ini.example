@@ -297,7 +297,7 @@
 # F9 records up to 20 s of presented frames (real and generated) as 720p MP4 in capturas,
 # with a .txt sidecar labelling each frame real/gen. video_record = 0 turns the key off.
 # video_record = 1
-# fg_async_flip = 1  (Advanced menu; flip pacing on its own thread, restart to apply)
+# fg_async_flip = 1  (Screen menu, frame rate group; flip pacing on its own thread, restart to apply)
 # screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
@@ -539,6 +539,14 @@
 # menu_lang = en
 # Menu theme: the usb_monitor panel light theme (the default) or its dark Herencia theme.
 # menu_theme = light
+# Menu style: herencia (centred window, the default), sidebar (full-height side panel with the sections on
+# top, like ReShade) or nvidia (centred overlay, narrow navigation, green accent, like the NVIDIA overlay).
+# menu_style = herencia
+# Menu animations: fade/slide in and out and cross-fade between tabs. 0 opens instantly.
+# menu_anim = 1
+# Pause the game while the menu is open: the game clock is held at its slowest step and game time stops
+# accumulating behind the menu. 0 keeps the world running.
+# menu_pause = 1
 
 [discord]
 # Rich Presence: "Playing TotK Recomp" with the play time in your Discord status while the game runs, through the

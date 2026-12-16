@@ -55,6 +55,8 @@
 #include "layout.h"
 #include "platform/platform.h"
 
+int menu_is_open(void);   // ui/menu.h: the settings menu is open (TOTK_MENU_PAUSE below)
+
 #define STEP_SAMPLES 5
 #define STEP_MAX_S (1.0 / 15.0)    // longest step; a longer frame slows the game down
 #define STEP_RESET_S 0.25          // a gap this long (loading, a debugger) restarts the average
@@ -303,8 +305,21 @@ static void world_clock(double dt, double step) {
     atomic_store_explicit(&world_us, w + (int64_t)(step * 1e6 + 0.5), memory_order_relaxed);
 }
 
+// TOTK_MENU_PAUSE (default on): while the settings menu is open the game clock is held at its slowest step
+// and game/world time stops accumulating, so the world barely advances behind the menu (input already stays
+// with the menu, input_menu). It is not a thread freeze: the guest keeps presenting, which is what draws the
+// menu, and a step of zero is outside the range the game's physics survives (STEP_MIN_S above), so the floor
+// step is the closest safe hold. Samples are not taken while paused, so closing resumes from the last step
+// instead of a menu-length gap.
+static int menu_paused(void) { return cfg_bool("TOTK_MENU_PAUSE") && menu_is_open(); }
+
 void frame_step_present(uint64_t display_ns, int interval) {
     frame_limit_live();
+    if (menu_paused()) {
+        if (step_word) step_store((float)STEP_MIN_S);
+        last_ns = display_ns;   // no menu-length sample on the first frame after closing
+        return;
+    }
     // Account for the step the presented frame ran with, before publishing the next one. A reset keeps
     // the previous step on the patch page, so timed and untimed input must both count it.
     double game = step_word ? step_now : (interval > 0 ? interval : 1) / 60.0;
