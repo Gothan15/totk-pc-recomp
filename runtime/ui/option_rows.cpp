@@ -1,6 +1,7 @@
 // Settings pages (option_rows.h): rows filling the page, the selected or hovered row's description in the menu's
-// bottom bar. The look is the Herencia system of the usb_monitor panel (dark tokens, steel accent, status pills,
-// a switch for toggles, mono values), as approved from the mock; the row behaviour is unchanged.
+// bottom bar. The look is the Control layout in the Herencia skin of the usb_monitor panel (broken white,
+// carbon black, brass gold, steel details, rounded rows, mono values), as approved from the mock; the row
+// behaviour is unchanged. Phase 1 compacts rows in the Herencia presentation only.
 //
 // Adapted from SavageWindRecomp's runtime/ui/option_rows.mm (https://github.com/Revivedx/SavageWindRecomp @
 // 575ad88e02f9a89a9a885d90039d48af33c982f4, MIT, Copyright (c) 2026 Revivedx and the Savage Wind Recomp contributors,
@@ -197,7 +198,8 @@ void opt_begin(const char *id, float scale) {
     // the list is a different one and keeps its own place. The row itself is scrolled into view when drawn
     // (row_text), which also covers a window that changed size since.
     if (g_restore && !g_filter[0]) ImGui::SetScrollY(g_page_mem ? g_page_mem->scroll : 0);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 10 * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                        ImVec2(ImGui::GetStyle().ItemSpacing.x, (menu_style_herencia() ? 7 : 10) * scale));
 }
 
 void opt_end(void) {
@@ -291,7 +293,8 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     // a slider row is taller: label, the note line (the status pill or the "default" mark) and the track each
     // get their own line. At the plain row's height the track crossed the "default" mark and its descenders
     // sat on the row's bottom border.
-    float h = floorf(fs * (v.frac >= 0 ? 3.1f : 2.5f));
+    bool compact = menu_style_herencia();
+    float h = floorf(fs * (compact ? (v.frac >= 0 ? 2.78f : 2.22f) : (v.frac >= 0 ? 3.1f : 2.5f)));
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));   // the row's own border shows the selection
     bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
@@ -346,7 +349,7 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImFont *font = ImGui::GetFont();
     ImFont *mono = menu_font_mono() ? menu_font_mono() : font;
-    float r = 5 * g_scale, pad = 18 * g_scale, small = fs * 0.72f;   // the panel's 0.3rem radius, at menu scale
+    float r = (compact ? 12 : 5) * g_scale, pad = 18 * g_scale, small = fs * 0.72f;
     float sink = an.press * 1.5f * g_scale;   // a press sinks the card a hair, then it eases back
     ImVec2 rp(p.x, p.y + sink), rq(p.x + w, p.y + h + sink);
     dl->AddRectFilled(rp, rq, mix_col(kCard, kSurface2, an.focus), r);
@@ -355,7 +358,8 @@ static int row_text(const char *key, const char *label, const char *desc, const 
         dl->AddRectFilled(ImVec2(p.x, p.y + 6 * g_scale + sink),
                           ImVec2(p.x + 3 * g_scale, p.y + h - 6 * g_scale + sink),
                           mix_col(kCard, kSteel, an.focus), 1.5f * g_scale);
-    float ty = p.y + fs * 0.34f, ny = p.y + fs * 1.48f;   // the label line and the note line under it
+    float ty = p.y + fs * (compact ? 0.28f : 0.34f),
+          ny = p.y + fs * (compact ? 1.24f : 1.48f);   // the label line and the note line under it
     // the value's right edge; a slider row keeps a wider margin, so its value and track do not hug the edge
     float right = p.x + w - pad - (v.frac >= 0 ? 22 * g_scale : 0);
     float value_left = right;
@@ -416,7 +420,7 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                      : disabled          ? disabled
                      : off               ? menu_text(UI_MENU_SET_BY_ENV)
                      : m && !m->live     ? menu_text(UI_MENU_AFTER_RESTART)
-                     : m                 ? menu_text(UI_MENU_APPLIES_NOW)
+                     : m && !compact     ? menu_text(UI_MENU_APPLIES_NOW)
                                          : NULL;
     if (pill) {
         ImU32 pc = v.note || disabled || off ? kWarning : m && !m->live ? kWarning : kSuccess;
@@ -436,7 +440,8 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? kGrey : kFg, label, NULL, 0, &clip);
     if (v.frac >= 0) {   // a slider's track on its own line under the note, filled to its share; it ends at a
                          // fixed value column, so every slider's track has the same width whatever its value reads
-        float tx0 = p.x + pad, tx1 = fminf(right - fs * 4.2f, value_left - fs * 0.8f), tyy = ny + small + 8 * g_scale;
+        float tx0 = p.x + pad, tx1 = fminf(right - fs * 4.2f, value_left - fs * 0.8f),
+              tyy = ny + small + (compact ? 5 : 8) * g_scale;
         if (tx1 > tx0 + 20 * g_scale) {
             dl->AddRectFilled(ImVec2(tx0, tyy), ImVec2(tx1, tyy + 4 * g_scale), kSwitchOff, 2 * g_scale);
             float fx = tx0 + (tx1 - tx0) * an.frac;   // the fill eases to the stepped value
