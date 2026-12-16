@@ -981,16 +981,6 @@ static void tab_screen(float scale) {
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
     opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 2, UI_MENU_FRAME_GEN_DESC);
     opt_toggle("TOTK_FRAME_QUEUE", UI_MENU_FRAME_QUEUE, UI_MENU_FRAME_QUEUE_DESC);
-    static const UiTextId fg_dt[] = {UI_MENU_FG_DT_RAW, UI_MENU_FG_DT_EMA, UI_MENU_FG_DT_STEP};
-    opt_choice("TOTK_FG_DT", UI_MENU_FG_DT, fg_dt, 3, UI_MENU_FG_DT_DESC);
-    static const UiTextId fg_drawn[] = {UI_MENU_FG_DRAWN_JOB, UI_MENU_FG_DRAWN_ISSUED};
-    opt_choice("TOTK_FG_DRAWN", UI_MENU_FG_DRAWN, fg_drawn, 2, UI_MENU_FG_DRAWN_DESC);
-    opt_toggle("TOTK_FG_OBJECTS", UI_MENU_FG_OBJECTS, UI_MENU_FG_OBJECTS_DESC);
-    static const UiTextId fg_pacing[] = {UI_MENU_FG_PACING_SYMMETRIC, UI_MENU_FG_PACING_LEGACY};
-    opt_choice("TOTK_FG_PACING", UI_MENU_FG_PACING, fg_pacing, 2, UI_MENU_FG_PACING_DESC);
-    opt_slider("TOTK_FG_MIN_DRAWN", UI_MENU_FG_MIN_DRAWN, 0, 60, UI_MENU_FG_MIN_DRAWN_DESC, 5, "%.0f fps");
-    opt_toggle("TOTK_FG_ASYNC_FLIP", UI_MENU_FG_ASYNC_FLIP, UI_MENU_FG_ASYNC_FLIP_DESC);
-    opt_toggle("TOTK_FG_CHAR_MASK", UI_MENU_FG_CHAR_MASK, UI_MENU_FG_CHAR_MASK_DESC);
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     opt_group(UI_MENU_HDR_GROUP);
@@ -1652,8 +1642,6 @@ static void tab_advanced(float scale) {
     opt_slider("TOTK_FLIGHT_SPIKE_MS", UI_MENU_FLIGHT_SPIKE_MS, 20, 1000, UI_MENU_FLIGHT_SPIKE_MS_DESC, 10, "%.0f");
     opt_choice("TOTK_PASS_CRUMBS", UI_MENU_PASS_CRUMBS, dyn, 3, UI_MENU_PASS_CRUMBS_DESC);   // vk_crumbs.c pass marks
     opt_toggle("TOTK_FX_TIMES", UI_MENU_FX_TIMES, UI_MENU_FX_TIMES_DESC);
-    opt_toggle("TOTK_FG_TIMES", UI_MENU_FG_TIMES, UI_MENU_FG_TIMES_DESC);
-    opt_toggle("TOTK_FG_CACHE", UI_MENU_FG_CACHE, UI_MENU_FG_CACHE_DESC);
     opt_toggle("TOTK_MOD_SCAN_FAST", UI_MENU_MOD_SCAN_FAST, UI_MENU_MOD_SCAN_FAST_DESC);
     opt_toggle("TOTK_RESTBL_CACHE", UI_MENU_RESTBL_CACHE, UI_MENU_RESTBL_CACHE_DESC);
     opt_toggle("TOTK_CORE_DIAG", UI_MENU_CORE_DIAG, UI_MENU_CORE_DIAG_DESC);

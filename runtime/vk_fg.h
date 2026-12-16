@@ -48,11 +48,6 @@ typedef struct {
     int inverted, infinite;     // device depth 1 is the near plane; the far plane is at infinity
     float pos[3], up[3], right[3], fwd[3];   // the camera in world space
     int reset;                  // no history: no camera motion this frame, or a cut (vk_fg_camera)
-    VkImageView char_mask;      // TOTK_FG_CHAR_MASK: R8 at w x h, 1 where a character is or just was (vk_dlaa.c
-                                // mv_pass writes it from the G-buffer's object classes), VK_NULL_HANDLE for none.
-                                // vk_fg_generate composites this frame's real picture over the generated one
-                                // there. The view is the caller's and is read in that same frame's generate,
-                                // before the next frame's mv_pass writes the image again.
 } VkFgScene;
 // The camera from the scene's uniform block rows 0-10 (view 3x4, view-projection, projection, row-major, as in
 // vk_dlaa.c note_camera's block), the NVN depth mode (minus_w: clip z -w..w) and the viewport depth range dr: fills s's

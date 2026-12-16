@@ -39,7 +39,7 @@
 #include "vk_fg.h"
 #include "vk_fx_times.h"
 
-#define FRAMES 4   // two frame-generation pairs in flight when async flip pacing overlaps blit N with pair N-1
+#define FRAMES 4   // fence slots: video/screenshot copies ride in flight without overwriting
 #define MAX_IMAGES 16
 #define MAX_FLIPS 8
 #define VSYNC_NS 1000000000ull
@@ -200,10 +200,9 @@ static volatile int32_t g_shot_want;       // F12 pressed, waiting for a game fr
 static int g_shot_pending[FRAMES];         // per fence slot: its submission holds a screenshot copy
 static int g_shot_w, g_shot_h;             // size of the pending copy (g_pl)
 static VkFormat g_shot_fmt;
-// Ring buffer of blitted swapchain images awaiting flip_one() / vk_present_flip_tag(), oldest at g_flip_head.
+// Ring buffer of blitted swapchain images awaiting flip_one(), oldest at g_flip_head.
 static int g_flip_head, g_flip_n;
 static uint32_t g_flip_idx[MAX_FLIPS];
-static uint64_t g_flip_tag[MAX_FLIPS];
 static int g_flip_gen[MAX_FLIPS];  // that blit shows a generated picture: its present carries no present ID
 static int g_flip_pair[MAX_FLIPS];         // present_image's pair kind: 0 alone, 1 generated, 2 the game's after it, 3 menu repeat
 static unsigned g_flip_slot[MAX_FLIPS];    // its fence slot and blit seq, for the recorder's flip stamp above
@@ -622,7 +621,6 @@ static void flip_one(void) {
     VkResult r = vkQueuePresentKHR(c->gfx_queue, &pi);
     vk_queue_unlock();
     g_rec_flip_ts[slot] = flip_ts, g_rec_flip_seq[slot] = seq;
-    vk_fg_present_flip(flip_ts, pair);   // the fg present log measures this same instant (vk_backend.c)
     if (with_id) vk_reflex_marker(5, pid);   // VK_LATENCY_MARKER_PRESENT_END_NV
     if (c && !generated) latency_note(c, pid ? pid : frame_pid);
     vk_device_fault_report(r);
@@ -758,11 +756,10 @@ static int build_swapchain(void) {
         if (fmts[i].format == VK_FORMAT_B8G8R8A8_UNORM && fmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { sf = fmts[i]; found = 1; }
     for (uint32_t i = 0; i < nf && !found; i++)
         if (fmts[i].format == VK_FORMAT_R8G8B8A8_UNORM && fmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { sf = fmts[i]; found = 1; }
-    // Frame generation's pair holds two images acquired at once; with async flip pacing (TOTK_FG_ASYNC_FLIP=1) up
-    // to two pairs (4 images) may be acquired while flip_main paces the earlier pair, so request minImageCount + 3
-    // images so vkAcquireNextImageKHR never blocks on g_pl waiting for flip_main.
+    // Frame generation's pair holds two images acquired at once (the generated picture's blit waits while the game's
+    // frame is blitted): one image more, while frame_gen names a generator
     int fg_images = vk_fg_engine() != VK_FG_OFF;
-    uint32_t extra = fg_images ? (cfg_bool("TOTK_FG_ASYNC_FLIP") ? 3u : 2u) : 1u;
+    uint32_t extra = fg_images ? 2u : 1u;
     uint32_t count = caps.minImageCount + extra;
     if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
     if (count > 8) count = 8;
@@ -881,8 +878,7 @@ static int build_swapchain(void) {
         static uint32_t said;
         if (said != g_sc_n)
             said = g_sc_n, rt_log("gfx: swapchain of %u images (minimum %u; %s)", g_sc_n, caps.minImageCount,
-                                  extra == 3u ? "two more for frame generation's async flip"
-                                              : "one more for frame generation's pair");
+                                  "one more for frame generation's pair");
     }
     // The Reflex sleep mode belongs to the swapchain: a new one (resize, fullscreen, out of date) starts with low
     // latency off, so the mode is set on it again even though the setting did not change.
@@ -1287,7 +1283,7 @@ static struct {
 // 3 the menu pause's repeat of the last game frame (menu_pause_main below), laid out fresh each time so the menu
 // animates and answers input while the guest is stopped. Returns 1 when the blit was submitted.
 static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4], int defer,
-                         int pair, uint64_t tag) {
+                         int pair) {
     int general = layout == VK_IMAGE_LAYOUT_GENERAL, done = 0;
     gfx_window_start();
     VkCtx *c = vk_ctx();
@@ -1296,7 +1292,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         g_last.src = src, g_last.layout = layout, g_last.fmt = fmt, g_last.w = w, g_last.h = h, g_last.valid = 1;
         for (int i = 0; i < 4; i++) g_last.crop[i] = crop ? crop[i] : 0;
     }
-    if (!defer && pair != 2) flip_locked();
+    if (pair != 2) flip_locked();
     if (plat_cas32(&g_hold, 0, 0)) goto out;
     if (!g_sc || plat_cas32(&g_dirty, 0, 0)) {
         if (!wsys_minimized() && !create_swapchain() && !g_sc) goto out;
@@ -1488,7 +1484,6 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         g_flip_pair[tail] = pair;
         g_flip_slot[tail] = slot;
         g_flip_seq[tail] = g_frame;
-        g_flip_tag[tail] = tag;
         g_flip_idx[tail] = idx;
         g_flip_n++;
         done = 1;
@@ -1548,30 +1543,21 @@ void vk_present_fault_log(void) {
 }
 
 void vk_present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4]) {
-    present_image(src, layout, fmt, w, h, crop, 0, 0, 0);
-}
-
-void vk_present_blit_tag(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4], uint64_t tag) {
-    present_image(src, layout, fmt, w, h, crop, 1, 0, tag);
+    present_image(src, layout, fmt, w, h, crop, 0, 0);
 }
 
 void vk_present_blit(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4]) {
     present_image(src, layout, fmt, w, h, crop, 1, 0, 0);
 }
 
-int vk_present_blit_pair_tag(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fmt, int w, int h, const int crop[4],
-                             uint64_t tag0, uint64_t tag1) {
+int vk_present_blit_pair(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     // without the first blit (no swapchain, minimised, held) the game's frame goes alone, as any present
-    if (!present_image(gen, VK_IMAGE_LAYOUT_GENERAL, gen_fmt, w, h, crop, 1, 1, tag0)) {
-        present_image(src, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, crop, 1, 0, tag0);
+    if (!present_image(gen, VK_IMAGE_LAYOUT_GENERAL, gen_fmt, w, h, crop, 1, 1)) {
+        present_image(src, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, crop, 1, 0);
         return 0;
     }
-    present_image(src, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, crop, 1, 2, tag1);
+    present_image(src, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, crop, 1, 2);
     return 1;
-}
-
-int vk_present_blit_pair(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
-    return vk_present_blit_pair_tag(gen, gen_fmt, src, fmt, w, h, crop, 0, 0);
 }
 
 // TOTK_MENU_PAUSE (default on): opening the settings menu pauses the game the way losing the window focus does.
@@ -1629,7 +1615,7 @@ static void menu_pause_main(void *arg) {
         plat_rmutex_lock(&g_pl);
         __typeof__(g_last) last = g_last;
         plat_rmutex_unlock(&g_pl);
-        if (last.valid) present_image(last.src, last.layout, last.fmt, last.w, last.h, last.crop, 0, 3, 0);
+        if (last.valid) present_image(last.src, last.layout, last.fmt, last.w, last.h, last.crop, 0, 3);
         uint64_t done = plat_now_ns();
         // El siguiente deadline nace del programado, no del fin: el trabajo del present no alarga el
         // periodo. Si el present bloqueó o tardó más que el periodo, los deadlines perdidos se saltan
@@ -1653,23 +1639,6 @@ void vk_present_flip(void) {
     plat_rmutex_lock(&g_pl);
     flip_one();
     plat_rmutex_unlock(&g_pl);
-}
-
-// Pop and present only when the oldest pending flip carries this job's tag (if build_swapchain already flushed it
-// during a resize, do nothing rather than popping a newer frame's swapchain image).
-void vk_present_flip_tag(uint64_t tag) {
-    plat_rmutex_lock(&g_pl);
-    if (g_flip_n && (!tag || g_flip_tag[g_flip_head] == tag)) flip_one();
-    plat_rmutex_unlock(&g_pl);
-}
-
-// Vulkan guarantees (imageCount - minImageCount + 1) simultaneously acquirable swapchain images without blocking.
-// Async flip pacing overlaps two frame-generation pairs (4 acquired images at once).
-int vk_present_can_async_flip(void) {
-    plat_rmutex_lock(&g_pl);
-    uint32_t acquirable = g_sc && g_sc_n >= g_sc_min ? g_sc_n - g_sc_min + 1 : 0;
-    plat_rmutex_unlock(&g_pl);
-    return acquirable >= 4u;
 }
 
 void gfx_window_resize(int cw, int chh) {

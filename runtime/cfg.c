@@ -156,15 +156,8 @@ static const char *const known[] = {
     "EXEFS",
     "EXIT_BUTTONS",
     "FEEDBACK",
-    "FG_ASYNC_FLIP",
-    "FG_CACHE",
-    "FG_CHAR_MASK",
     "FG_DEBUG",
-    "FG_DRAWN",
-    "FG_DT",
-    "FG_MIN_DRAWN",
     "FG_OBJECTS",
-    "FG_PACING",
     "FG_SHOT",
     "FG_SHOT_DIR",
     "FG_TEST",
@@ -510,13 +503,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FPS60", "frame rate"},
     {"FRAME_QUEUE", "frame rate"},
     {"FRAME_GEN", "frame rate"},
-    {"FG_DT", "frame rate"},
-    {"FG_DRAWN", "frame rate"},
     {"FG_OBJECTS", "frame rate"},
-    {"FG_PACING", "frame rate"},
-    {"FG_MIN_DRAWN", "frame rate"},
-    {"FG_ASYNC_FLIP", "frame rate"},
-    {"FG_CHAR_MASK", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
     {"AI_TURN_FIX", "frame rate"},
@@ -754,7 +741,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"TRACE", "diagnostics"},
     {"FX_TIMES", "diagnostics"},
     {"FG_TIMES", "diagnostics"},
-    {"FG_CACHE", "diagnostics"},
     {"CORE_DIAG", "diagnostics"},
     {"FLIGHT", "diagnostics"},
     {"PASS_CRUMBS", "diagnostics"},
@@ -856,13 +842,6 @@ static const CfgMeta metas[] = {
     {"FPS60", "1", "0|1", LIVE},
     {"FRAME_QUEUE", "0", "0|1", LIVE},
     {"FRAME_GEN", "off", "off|fsr3", LIVE},   // the generator; vk_fg.cpp vk_fg_engine maps it
-    {"FG_DT", "raw", "raw|ema|step", RESTART},   // vk_fg.cpp dt_pick, vk_dlaa.c fsr_evaluate
-    {"FG_DRAWN", "job", "job|issued", RESTART},   // vk_backend.c present_main
-    {"FG_OBJECTS", "1", "0|1", RESTART},   // vk_dlaa.c: per-object motion vectors for frame generation
-    {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
-    {"FG_MIN_DRAWN", "50", "0..60", LIVE},
-    {"FG_ASYNC_FLIP", "1", "0|1", RESTART},   // vk_backend.c present_main: flip pacing on its own thread (read at start)
-    {"FG_CHAR_MASK", "1", "0|1", LIVE},   // vk_dlaa.c fg_char_mask, vk_fg.cpp char_mask_composite: real picture over the generated one on characters
     {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records MP4 (video_record.cpp)
     {"VIDEO_RECORD_RES", "540", "480|540|720", LIVE},   // gfx_present.c rec_collect: recording height cap; 540 default so recording sinks fps less
     {"REALTIME", "1", "0|1", RESTART},
@@ -1071,8 +1050,6 @@ static const CfgMeta metas[] = {
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
     {"FX_TIMES", "0", "0|1", RESTART},   // vk_fx_times.c: GPU timestamps of the host effects
-    {"FG_TIMES", "1", "0|1", RESTART},   // vk_fg.cpp: frame generation's GPU timestamps and log line
-    {"FG_CACHE", "1", "0|1", RESTART},   // vk_fg.cpp: cached image views and descriptor writes (0: A/B)
     {"CORE_DIAG", "0", "0|1", RESTART},   // kernel.c: why ready guest threads wait for a virtual core
     {"INPUT_RECORD", "", NULL, RESTART},
 };
@@ -1356,7 +1333,7 @@ int cfg_screen_size(unsigned out[2]) {
 
 // debug_all = 1 (Advanced: every performance diagnostic): one switch for a session that has to show where the
 // frame time goes, instead of hunting each key. It forces the log diagnostics on -- trace perf,gfx,sched,present,
-// the flight recorder, pass crumbs, fx_times, fg_times, core_diag, plugin_trace and
+// the flight recorder, pass crumbs, fx_times, core_diag, plugin_trace and
 // addr_report -- whatever totk.ini says for them; a key set in the environment still wins, so one diagnostic can
 // be A/B'd off under the master switch. Deliberately not forced: VK validation and the visual debug views
 // (aa_debug), which changes what is measured, and input recording. Read at start like the keys
@@ -1380,7 +1357,7 @@ static int debug_all_resolve(void) {
 static const char *debug_all_forced(const char *name) {
     static const struct { const char *key, *value; } forced[] = {
         {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
-        {PREFIX "FX_TIMES", "1"}, {PREFIX "FG_TIMES", "1"},
+        {PREFIX "FX_TIMES", "1"},
         {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
         {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL},
     };
@@ -1786,7 +1763,7 @@ void cfg_init(void) {
     load_ini();
     { const char *dbg = cfg_get("TOTK_DEBUG_ALL"); if (dbg && (!strcmp(dbg, "1") || !strcasecmp(dbg, "on")))
         rt_log("cfg: WARNING debug_all = 1: every performance diagnostic on (trace perf,gfx,sched,present, flight, "
-               "pass_crumbs, fx_times, fg_times, core_diag, plugin_trace, addr_report); a key set "
+               "pass_crumbs, fx_times, core_diag, plugin_trace, addr_report); a key set "
                "in the environment still wins. This costs frame time and fills the log: it is for one diagnostic "
                "session, not for normal play or for measuring how fast the game runs. Set debug_all = 0 in "
                "totk.ini [diagnostics] (Advanced tab) and restart for a normal session"); }

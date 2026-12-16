@@ -463,16 +463,6 @@ static int fg_objects(void) {
 
 int vk_fg_objects_on(void) { return D.fg && fg_objects(); }
 
-// TOTK_FG_CHAR_MASK (default 1, live): frame generation composites this frame's real picture over the generated
-// one where a character is or just was (vk_fg.cpp char_mask_composite), which kills Link's ghost in the generated
-// pictures at the price of characters stepping at the drawn rate there. The mask is mv_pass's bias mask at bias 1
-// (the G-buffer's object classes, dlaa_mv.comp), so while it is on mv_pass writes that mask for frame generation
-// too -- without an upscaler (fg_motion) and beside FSR (evaluate), where it wrote none before; beside DLSS frame
-// generation is off and the mask stays DLSS's own (char_bias). Live, so the A/B is a menu toggle: turning it off
-// stops the mask at the next frame, turning it on starts with this frame's characters alone and gains the
-// just-vacated area from the next (mv_pass's chars_ok).
-static int fg_char_mask(void) { return cfg_bool("TOTK_FG_CHAR_MASK"); }
-
 // The per-object motion's gates (vk_mvprev.c's tables, vk_usnap.c's host copy, vk_exec_draw.c's motion draws and
 // lock): the upscaler that reads the motion image (objmv: DLSS once NGX came up, FSR 3.1 picked at start, or FSR 4
 // once it came up), or frame
@@ -857,8 +847,6 @@ static int mv_pass(VkExec *ex, struct Size *e, VkImageView zv, float jx, float j
     times_mark(cb, T_MV1);
     if (!objects) {
         D.mv_frames++;
-        // the mask was still written above: keep its history as the object path below does, so fg_char_mask
-        // beside fg_objects = 0 still gets the just-vacated area, not only this frame's characters
         if (use) e->chars_cur ^= 1, e->chars_ok = 1, D.masked++;
         else e->chars_ok = 0;
         *masked = use;
@@ -1567,23 +1555,6 @@ static int fsr_evaluate(VkExec *ex, struct Size *e, const VkExecTarget *t, const
     uint64_t now = plat_now_ns();
     double dt = D.last_eval_ns ? (now - D.last_eval_ns) / 1e6 : 0;
     D.last_eval_ns = now;
-    // The delta FSR weighs its history by, under the same TOTK_FG_DT knob as frame generation's (vk_fg.cpp dt_pick,
-    // read once here): raw, the measured interval between evaluations on the replay thread (the default); ema, an
-    // exponential average of it (alpha 0.2, its own, reseeded after a gap); step, the simulation step the motion
-    // vectors belong to. At 100 ms and over, and on the first evaluation, every mode falls back to 16.67 ms.
-    static int dt_mode = -1;
-    static float dt_ema;
-    if (dt_mode < 0) {
-        const char *m = cfg_get("TOTK_FG_DT");
-        dt_mode = m && !strcmp(m, "ema") ? 1 : m && !strcmp(m, "step") ? 2 : 0;
-    }
-    float dt_ms;
-    if (!(dt > 0 && dt < 100)) dt_ema = 0, dt_ms = 16.67f;
-    else {
-        dt_ema = dt_ema ? dt_ema + 0.2f * ((float)dt - dt_ema) : (float)dt;
-        double step = frame_step_now_s() * 1000.0;
-        dt_ms = dt_mode == 1 ? dt_ema : dt_mode == 2 && step > 0 && step < 100 ? (float)step : (float)dt;
-    }
     // FSR's own sharpening (fsr_sharpness, live): the game's sharpening is part of its FXAA, which FSR's frames go
     // without (vk_dlaa_skip_draw), so without it FSR's picture is softer than the game's own. Cached on
     // cfg_version() to avoid the per-frame string lookup (upstream #1906).
@@ -1596,6 +1567,7 @@ static int fsr_evaluate(VkExec *ex, struct Size *e, const VkExecTarget *t, const
         sharp_ver = cv;
     }
     int sharp = sharp_val;
+    float dt_ms = dt > 0 && dt < 100 ? (float)dt : 16.67f;
     float far_m = cam->infinite || cam->far_m <= cam->near_m ? 1e5f : cam->far_m;
     uint64_t c0 = timed ? kern_now_ns() : 0;
     int ok;
@@ -1638,7 +1610,7 @@ static int fg_depth_ok(const VkExecTarget *z, uint32_t w, uint32_t h) {
 // the jitter. The depth is the jittered one; the SDK's blobs read depth and motion at the same render pixel and never
 // use the jitter (FFX_FRAMEINTERPOLATION_OPTION_LOW_RES_MOTION_VECTORS, tools/ffx_shaders.py).
 static void fg_prepare(VkExec *ex, const struct Size *e, const VkExecTarget *z, const VkFgScene *cam, float jx,
-                       float jy, int reset, int masked) {
+                       float jy, int reset) {
     if (!fg_depth_ok(z, e->w, e->h)) return;
     uint64_t c0 = kern_now_ns();
     unsigned o[2], sc[2];
@@ -1646,7 +1618,6 @@ static void fg_prepare(VkExec *ex, const struct Size *e, const VkExecTarget *z, 
     VkFgScene s = *cam;
     s.depth = z->image, s.mv = e->mv, s.w = e->w, s.h = e->h, s.ow = o[0], s.oh = o[1];
     s.jx = jx, s.jy = jy, s.reset = reset;
-    s.char_mask = masked ? e->mask_view : VK_NULL_HANDLE;   // fg_char_mask (mv_pass wrote it at bias 1)
     D.fg_mv_ok = vk_fg_prepare(ex->cb, &s);
     ex->recorded += 2;
     vk_fg_cpu(kern_now_ns() - c0);
@@ -1677,9 +1648,7 @@ static void evaluate(VkExec *ex, const VkExecTarget *dst) {
     if (no_mv < 0) no_mv = !rt_knob("DLAA_MV", "1");   // TOTK_DLAA_MV=0: zero motion (test)
     int masked = 0;
     if (D.fg) vk_fg_mark(cb, FG_T_MV0);
-    // FSR reads no bias mask: beside it the mask is written only for fg_char_mask, at bias 1 (DLSS: char_bias)
-    float bias = D.fsr ? (D.fg && fg_char_mask() ? 1.0f : 0.0f) : char_bias();
-    if (no_mv || !mv_pass(ex, e, zv, jx, jy, bias, &masked, 1)) {
+    if (no_mv || !mv_pass(ex, e, zv, jx, jy, D.fsr ? 0.0f : char_bias(), &masked, 1)) {
         VkClearColorValue zero = {{0, 0, 0, 0}};
         VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdClearColorImage(cb, e->mv, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
@@ -1699,7 +1668,7 @@ static void evaluate(VkExec *ex, const VkExecTarget *dst) {
     VkImageView cv = vk_exec_target_view(t->img, t->format, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, t->level,
                                          t->base_layer, 1, 0);
     struct Snap *mk = !D.fsr && D.mv_samp ? mask_pass(cb, cv, w, h) : NULL;   // a bias mask is DLSS's only
-    if (D.fg) fg_prepare(ex, e, z, &cam, jx, jy, D.reset || cut || !rows, masked);
+    if (D.fg) fg_prepare(ex, e, z, &cam, jx, jy, D.reset || cut || !rows);
     int timed = T.on > 0 && T.used[T.slot];   // mv_pass began this frame's slot
     if (timed) times_mark(cb, T_DL0);
     uint64_t c0 = timed ? kern_now_ns() : 0;
@@ -2045,8 +2014,7 @@ int vk_dlaa_scene_ended(const VkExecTarget **lit, int *up, int *fsr) {
 // 1. The scene's end (fg_motion, the VK_JOB_DLSS point): the motion vectors at the scene's size (mv_pass: the camera's
 //    reprojection, as Savage Wind's fg_mv.frag does, then the per-object pass over it unless TOTK_FG_OBJECTS=0) and
 //    the SDK's prepare, which reads them with the scene depth while that still holds the scene. With an upscaler
-//    this point is the upscaler's (evaluate, fg_prepare). mv_pass also writes the character mask there while
-//    TOTK_FG_CHAR_MASK is on (fg_char_mask), handed to the prepare for point 3's composite.
+//    this point is the upscaler's (evaluate, fg_prepare).
 // 2. The picture before the HUD (vk_dlaa_hud, before a draw): measured in a frame dump of 1.4.3 (PR #1089, a 1920x1080
 //    scene and output), after the bloom chain the game draws its bloom composite and FXAA into the light target with
 //    the scene depth attached; then the HUD, in passes on the light target alone without depth, with the HUD's own
@@ -2099,8 +2067,7 @@ static void fg_motion(VkExec *ex) {
     const float *cam = D.cam_addr ? (const float *)vk_usnap_bytes(D.cam_addr, 11 * 16) : NULL;
     int cut = cam ? vk_fg_camera(cam, nvn_depth_minus_w(), D.cam_dr, &s) : 1;
     vk_fg_mark(cb, FG_T_MV0);
-    // fg_char_mask: mv_pass also writes the character mask (bias 1), composited over the generated picture
-    int masked = 0, have = cam && mv_pass(ex, e, zv, 0.0f, 0.0f, fg_char_mask() ? 1.0f : 0.0f, &masked, fg_objects());
+    int masked = 0, have = cam && mv_pass(ex, e, zv, 0.0f, 0.0f, 0.0f, &masked, fg_objects());
     if (!have) {   // no camera or no last frame: zero motion, and the SDK starts over
         VkClearColorValue zero = {{0, 0, 0, 0}};
         VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -2109,7 +2076,6 @@ static void fg_motion(VkExec *ex) {
     }
     vk_fg_mark(cb, FG_T_MV1);
     s.reset = !have || cut;
-    s.char_mask = masked ? e->mask_view : VK_NULL_HANDLE;
     D.fg_mv_ok = vk_fg_prepare(cb, &s);
     ex->recorded += 6;
     vk_exec_draw_new_cb(ex);   // the passes bound pipelines and descriptors of their own: the next draw binds everything again

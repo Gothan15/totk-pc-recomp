@@ -28,10 +28,6 @@
 // 3. vk_fg_generate at the end of the submission that drew the window texture: the optical flow over the HUD-less
 //    picture, then the interpolation between the last frame and this one, with this frame's window texture as the
 //    picture with the HUD, into an RGBA8 image holding bytes as the window texture does (sRGB transfer function).
-//    With TOTK_FG_CHAR_MASK (default on) the character mask vk_dlaa.c mv_pass wrote at step 1 from the G-buffer's
-//    object classes (where a character is now or just was) is then composited over that generated picture with
-//    this frame's real one (char_mask_composite, shaders/fg_char_mask.comp): the interpolation's ghost of Link,
-//    whom the camera follows, is replaced by the real pixels, and characters step at the drawn rate in exchange.
 // The present (vk_backend.c present_pair) shows it before the frame, through vk_fg_present_gen (TOTK_FG_TEST shows it, or
 // the picture before the HUD, in place of the frame instead, for checks only).
 //
@@ -61,7 +57,6 @@ extern "C" {
 #include "vk.h"
 }
 
-#include "fg_char_mask_spv.h"
 #include "fg_hudless_spv.h"
 #include "hdr_fullscreen_spv.h"
 
@@ -132,13 +127,6 @@ static struct {
     uint64_t frame_id, last_prep_ns, made;
     // settings read at start (vk_fg_init)
     int hdr, test, debug, times;
-    int dt_mode;                    // TOTK_FG_DT: 0 raw (default), 1 ema, 2 step (dt_pick)
-    float dt_ema;                   // the ema mode's running value, 0 before its first sample
-    // TOTK_FG_TIMES: the measured prepare interval against the game's simulation step, window and run (dt_log)
-    struct {
-        uint64_t n, gaps, bucket[6];   // |measured - step| under 1, 2, 3, 5, 10 ms, and the rest
-        double sum, sq, step_sum, step_sq, diff_sum, diff_sq;
-    } dt_win, dt_run;
     uint64_t shot_at;               // TOTK_FG_SHOT: the first present shot, or (shot_w) the first after that world time
     int64_t shot_w;
     char shot_dir[260];
@@ -153,7 +141,6 @@ static struct {
     uint32_t rw, rh;                // this frame's scene size (the SDK's renderSize), at most cfg.render_w x render_h
     VkFormat win_fmt;               // the window texture's format as last seen (UNORM twin)
     int k;                          // the pair of hudless/out images this frame writes
-    VkImageView char_mask;          // this frame's character mask (VkFgScene), cleared by vk_fg_frame
     VkImage gen_win;                // the window texture this frame's picture was generated against (vk_fg_generate)
     VkImage show_out, show_hl, show_win;   // the frame just ended (vk_fg_frame), for vk_fg_present_swap / _gen
     VkFormat show_out_fmt, show_hl_fmt;
@@ -174,348 +161,20 @@ static struct {
     uint32_t *cpu_us;               // per frame with frame generation work, microseconds
     uint64_t ncpu;
     uint64_t gens, resets, skipped, gens_logged, resized;   // resized: prepares at another scene size than the last
-    uint64_t char_masked;           // generated frames the character mask was composited over (char_mask_composite)
     uint64_t drain_ns, sdk_ns, split_frames;   // since the last summary: recorder drains, the SDK's own recording
     uint64_t drain_run, sdk_run, prep_ns, prep_run;   // prep: the prepare's share of sdk
 } g;
 
 #define TRY(x) do { FfxErrorCode e_ = (x); if (e_ != FFX_OK) { rt_log("fg: %s failed: %#x", #x, (unsigned)e_); return false; } } while (0)
 
-// The backend registers its resources again every dispatch: each registration makes image views and destroys
-// them FFX_MAX_QUEUED_FRAMES dispatches later, and each compute job rewrites its descriptor sets with mostly
-// the same bindings. The wrappers device_proc hands the backend keep the views of images this file or the
-// backend owns (the HUD-less and output pictures, the HDR copy, the SDK's own images; never the game's depth,
-// motion vectors or window texture, whose handles another image may reuse) and skip a descriptor write that
-// repeats the last one to the same set and binding. A cached view the backend destroys is kept and handed
-// back at the next registration with the same parameters; the caches are emptied when the contexts are destroyed
-// (sdk_destroy: the device is idle there), the pictures' views alone when those are remade (images_for), and a
-// descriptor entry goes when its set is freed or reallocated, its pool destroyed or reset, or the view or buffer
-// it names is destroyed.
-// TOTK_FG_CACHE=0 turns both caches off (the counters still count, under TOTK_FG_TIMES).
-static struct {
-    VkDevice device;
-    PFN_vkCreateImageView create_view;
-    PFN_vkDestroyImageView destroy_view;
-    PFN_vkUpdateDescriptorSets update_desc;
-    PFN_vkCreateImage create_image;
-    PFN_vkDestroyImage destroy_image;
-    PFN_vkDestroyBuffer destroy_buffer;
-    PFN_vkAllocateDescriptorSets alloc_sets;
-    PFN_vkFreeDescriptorSets free_sets;
-    PFN_vkDestroyDescriptorPool destroy_pool;
-    PFN_vkResetDescriptorPool reset_pool;
-    int on;   // -1 not read
-    VkImage owned[256];   // images the backend made through the wrapper (its own resources)
-    int nowned;
-    struct {
-        VkImage image;
-        VkImageViewType type;
-        VkFormat format;
-        VkComponentMapping comp;
-        VkImageSubresourceRange range;
-        VkImageUsageFlags usage;   // VkImageViewUsageCreateInfo's, 0 without one
-        VkImageView view;
-    } views[256];
-    int nviews;
-    struct {
-        uint8_t state;   // 0 empty, 1 held, 2 emptied (probes pass it)
-        VkDescriptorSet set;
-        uint32_t binding, elem;
-        VkDescriptorType type;
-        VkDescriptorImageInfo img;
-        VkDescriptorBufferInfo buf;
-    } desc[8192];
-    uint64_t view_create, view_cached, view_destroy, view_kept, desc_writes, desc_skipped, update_calls;
-    uint64_t logged[7];
-} FC = {.on = -1};
-
-static bool fc_on(void) {
-    if (FC.on < 0) {
-        const char *e = cfg_get("TOTK_FG_CACHE");
-        FC.on = !e || atoi(e) != 0;
-    }
-    return FC.on != 0;
-}
-
-static bool fc_owned(VkImage img) {
-    if (!img) return false;
-    if (img == g.hl[0].img || img == g.hl[1].img || img == g.out[0].img || img == g.out[1].img || img == g.cur.img ||
-        img == g.hl_srgb.img)
-        return true;
-    for (int i = 0; i < FC.nowned; i++)
-        if (FC.owned[i] == img) return true;
-    return false;
-}
-
-// Descriptor entries naming a view or buffer that is being destroyed, or a set being freed: emptied, so a
-// reused handle is never taken for the old object.
-static void fc_desc_purge(VkDescriptorSet set, VkImageView view, VkBuffer buf) {
-    for (auto &e : FC.desc) {
-        if (e.state != 1) continue;
-        bool image_type = e.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
-                          e.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || e.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
-                          e.type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-        if ((set && e.set == set) || (view && image_type && e.img.imageView == view) ||
-            (buf && !image_type && e.type != VK_DESCRIPTOR_TYPE_SAMPLER && e.buf.buffer == buf))
-            e.state = 2;
-    }
-}
-
-static void fc_desc_clear(void) {
-    for (auto &e : FC.desc) e.state = 0;
-}
-
-// Every cached view destroyed and both caches emptied: the contexts are being destroyed and the device is idle
-// (sdk_destroy).
-static void fc_flush(void) {
-    if (FC.device && FC.destroy_view)
-        for (int i = 0; i < FC.nviews; i++) FC.destroy_view(FC.device, FC.views[i].view, nullptr);
-    FC.nviews = 0, FC.nowned = 0;
-    fc_desc_clear();
-}
-
-// Only the cached views of this file's pictures (the HUD-less and output pairs, the HDR copy) destroyed, and the
-// descriptor entries naming them emptied: images_for is remaking those pictures, but the backend's own images and
-// views live on in its contexts, and the prepare recorded just before still names them. Emptying everything here
-// destroyed views the backend held (its first registration's, on the frame frame generation is turned on in the
-// menu), and the next submission died in the driver on the dead objects.
-static void fc_flush_pictures(void) {
-    for (int i = 0; i < FC.nviews;) {
-        VkImage img = FC.views[i].image;
-        if (img == g.hl[0].img || img == g.hl[1].img || img == g.out[0].img || img == g.out[1].img ||
-            img == g.cur.img || img == g.hl_srgb.img) {
-            fc_desc_purge(VK_NULL_HANDLE, FC.views[i].view, VK_NULL_HANDLE);
-            if (FC.device && FC.destroy_view) FC.destroy_view(FC.device, FC.views[i].view, nullptr);
-            FC.views[i] = FC.views[--FC.nviews];
-        } else
-            i++;
-    }
-}
-
-static VKAPI_ATTR VkResult VKAPI_CALL fc_create_view(VkDevice d, const VkImageViewCreateInfo *ci,
-                                                     const VkAllocationCallbacks *ac, VkImageView *out) {
-    VkImageUsageFlags usage = 0;
-    bool cacheable = fc_on() && !ac && fc_owned(ci->image);
-    for (const VkBaseInStructure *p = (const VkBaseInStructure *)ci->pNext; p; p = p->pNext) {
-        if (p->sType == VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO)
-            usage = ((const VkImageViewUsageCreateInfo *)p)->usage;
-        else
-            cacheable = false;
-    }
-    if (cacheable)
-        for (int i = 0; i < FC.nviews; i++) {
-            auto &v = FC.views[i];
-            if (v.image == ci->image && v.type == ci->viewType && v.format == ci->format &&
-                !memcmp(&v.comp, &ci->components, sizeof v.comp) &&
-                !memcmp(&v.range, &ci->subresourceRange, sizeof v.range) && v.usage == usage) {
-                *out = v.view;
-                FC.view_cached++;
-                return VK_SUCCESS;
-            }
-        }
-    VkResult r = FC.create_view(d, ci, ac, out);
-    FC.view_create++;
-    if (r == VK_SUCCESS && cacheable && FC.nviews < 256) {
-        auto &v = FC.views[FC.nviews++];
-        v.image = ci->image, v.type = ci->viewType, v.format = ci->format, v.comp = ci->components;
-        v.range = ci->subresourceRange, v.usage = usage, v.view = *out;
-    }
-    return r;
-}
-
-static VKAPI_ATTR void VKAPI_CALL fc_destroy_view(VkDevice d, VkImageView view, const VkAllocationCallbacks *ac) {
-    if (fc_on() && !ac)
-        for (int i = 0; i < FC.nviews; i++)
-            if (FC.views[i].view == view) {
-                FC.view_kept++;   // kept for the next registration of the same image
-                return;
-            }
-    FC.view_destroy++;
-    fc_desc_purge(VK_NULL_HANDLE, view, VK_NULL_HANDLE);
-    FC.destroy_view(d, view, ac);
-}
-
-static VKAPI_ATTR VkResult VKAPI_CALL fc_create_image(VkDevice d, const VkImageCreateInfo *ci,
-                                                      const VkAllocationCallbacks *ac, VkImage *out) {
-    VkResult r = FC.create_image(d, ci, ac, out);
-    if (r == VK_SUCCESS && FC.nowned < 256) FC.owned[FC.nowned++] = *out;
-    return r;
-}
-
-static VKAPI_ATTR void VKAPI_CALL fc_destroy_image(VkDevice d, VkImage img, const VkAllocationCallbacks *ac) {
-    for (int i = 0; i < FC.nowned; i++)
-        if (FC.owned[i] == img) FC.owned[i] = FC.owned[--FC.nowned];
-    for (int i = 0; i < FC.nviews;)
-        if (FC.views[i].image == img) {
-            fc_desc_purge(VK_NULL_HANDLE, FC.views[i].view, VK_NULL_HANDLE);
-            FC.destroy_view(d, FC.views[i].view, nullptr);
-            FC.views[i] = FC.views[--FC.nviews];
-        } else
-            i++;
-    FC.destroy_image(d, img, ac);
-}
-
-static VKAPI_ATTR void VKAPI_CALL fc_destroy_buffer(VkDevice d, VkBuffer buf, const VkAllocationCallbacks *ac) {
-    fc_desc_purge(VK_NULL_HANDLE, VK_NULL_HANDLE, buf);
-    FC.destroy_buffer(d, buf, ac);
-}
-
-static VKAPI_ATTR VkResult VKAPI_CALL fc_alloc_sets(VkDevice d, const VkDescriptorSetAllocateInfo *ai,
-                                                    VkDescriptorSet *out) {
-    VkResult r = FC.alloc_sets(d, ai, out);
-    if (r == VK_SUCCESS)
-        for (uint32_t i = 0; i < ai->descriptorSetCount; i++) fc_desc_purge(out[i], VK_NULL_HANDLE, VK_NULL_HANDLE);
-    return r;
-}
-
-static VKAPI_ATTR VkResult VKAPI_CALL fc_free_sets(VkDevice d, VkDescriptorPool pool, uint32_t n,
-                                                   const VkDescriptorSet *sets) {
-    for (uint32_t i = 0; i < n; i++) fc_desc_purge(sets[i], VK_NULL_HANDLE, VK_NULL_HANDLE);
-    return FC.free_sets(d, pool, n, sets);
-}
-
-static VKAPI_ATTR void VKAPI_CALL fc_destroy_pool(VkDevice d, VkDescriptorPool pool, const VkAllocationCallbacks *ac) {
-    fc_desc_clear();
-    FC.destroy_pool(d, pool, ac);
-}
-
-static VKAPI_ATTR VkResult VKAPI_CALL fc_reset_pool(VkDevice d, VkDescriptorPool pool, VkDescriptorPoolResetFlags f) {
-    fc_desc_clear();
-    return FC.reset_pool(d, pool, f);
-}
-
-// One write the cache can hold: a single descriptor of a type whose info it compares whole.
-static bool fc_desc_held(const VkWriteDescriptorSet *w) {
-    if (w->pNext || w->descriptorCount != 1) return false;
-    switch (w->descriptorType) {
-    case VK_DESCRIPTOR_TYPE_SAMPLER:
-    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-        return w->pImageInfo != nullptr;
-    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-        return w->pBufferInfo != nullptr;
-    default:
-        return false;
-    }
-}
-
-// The entries a write the cache cannot hold overwrites: emptied, so a later single write is never skipped
-// against a value the set no longer holds.
-static void fc_desc_purge_write(const VkWriteDescriptorSet *w) {
-    for (auto &e : FC.desc)
-        if (e.state == 1 && e.set == w->dstSet && e.binding >= w->dstBinding &&
-            e.binding < w->dstBinding + w->descriptorCount)
-            e.state = 2;
-}
-
-static VKAPI_ATTR void VKAPI_CALL fc_update_desc(VkDevice d, uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc,
-                                                 const VkCopyDescriptorSet *c) {
-    FC.update_calls++, FC.desc_writes += nw;
-    if (!fc_on() || nc || nw > 256) {   // copies and very large updates go as they came, and empty the cache
-        if (fc_on()) fc_desc_clear();
-        return FC.update_desc(d, nw, w, nc, c);
-    }
-    VkWriteDescriptorSet kept[256];
-    uint32_t nk = 0;
-    for (uint32_t i = 0; i < nw; i++) {
-        if (!fc_desc_held(&w[i])) {
-            fc_desc_purge_write(&w[i]);
-            if (nk < 256) kept[nk++] = w[i];
-            continue;
-        }
-        uint32_t h = (uint32_t)(((uintptr_t)w[i].dstSet >> 4) ^ w[i].dstBinding * 0x9E3779B1u ^
-                                w[i].dstArrayElement * 0x85EBCA6Bu) &
-                     8191;
-        int slot = -1;
-        for (uint32_t k = 0; k < 8192; k++) {
-            auto &e = FC.desc[(h + k) & 8191];
-            if (e.state == 1 && e.set == w[i].dstSet && e.binding == w[i].dstBinding && e.elem == w[i].dstArrayElement) {
-                slot = (int)((h + k) & 8191);
-                break;
-            }
-            if (e.state != 1 && slot < 0) slot = (int)((h + k) & 8191);
-            if (!e.state) break;
-        }
-        bool image_type = w[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ||
-                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
-                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
-                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
-                          w[i].descriptorType == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-        if (slot >= 0) {
-            auto &e = FC.desc[slot];
-            if (e.state == 1 && e.type == w[i].descriptorType &&
-                (image_type ? !memcmp(&e.img, w[i].pImageInfo, sizeof e.img)
-                            : !memcmp(&e.buf, w[i].pBufferInfo, sizeof e.buf))) {
-                FC.desc_skipped++;
-                continue;   // the set already holds this descriptor
-            }
-            e.state = 1, e.set = w[i].dstSet, e.binding = w[i].dstBinding, e.elem = w[i].dstArrayElement;
-            e.type = w[i].descriptorType;
-            if (image_type) e.img = *w[i].pImageInfo;
-            else e.buf = *w[i].pBufferInfo;
-        }
-        if (nk < 256) kept[nk++] = w[i];
-    }
-    if (nk) FC.update_desc(d, nk, kept, 0, nullptr);
-}
-
-// The counters since the last line, a frame (TOTK_FG_TIMES).
-static void fc_log(const char *what, uint64_t gens) {
-    static uint64_t logged_gens;
-    uint64_t frames = gens - logged_gens;
-    if (!g.times || !frames) return;
-    logged_gens = gens;
-    uint64_t now[7] = {FC.view_create, FC.view_cached, FC.view_destroy, FC.view_kept, FC.desc_writes,
-                       FC.desc_skipped, FC.update_calls};
-    double n = (double)frames;
-    rt_log("fg cache %s: image views a frame %.1f made, %.1f from the cache, %.1f destroyed, %.1f kept; descriptor "
-           "writes %.1f a frame in %.1f updates, %.1f skipped as repeats%s",
-           what, (now[0] - FC.logged[0]) / n, (now[1] - FC.logged[1]) / n, (now[2] - FC.logged[2]) / n,
-           (now[3] - FC.logged[3]) / n, (now[4] - FC.logged[4]) / n, (now[6] - FC.logged[6]) / n,
-           (now[5] - FC.logged[5]) / n, fc_on() ? "" : " (TOTK_FG_CACHE=0)");
-    memcpy(FC.logged, now, sizeof now);
-}
-
 // The backend calls a few extension functions unchecked: the debug labels (VK_EXT_debug_utils, an instance
 // extension the runtime enables only with validation) and vkGetBufferMemoryRequirements2KHR (core since 1.1 without
 // the suffix)
 static VKAPI_ATTR void VKAPI_CALL no_label(VkCommandBuffer, const VkDebugUtilsLabelEXT *) {}
-// The backend calls a few extension functions unchecked: the debug labels (VK_EXT_debug_utils, an instance
-// extension the runtime enables only with validation) and vkGetBufferMemoryRequirements2KHR (core since 1.1 without
-// the suffix)
 static VKAPI_ATTR void VKAPI_CALL no_label_end(VkCommandBuffer) {}
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice d, const char *name) {
     PFN_vkVoidFunction f = vkGetDeviceProcAddr(d, name);
-    if (f) {
-        // the view and descriptor caches above, and what invalidates them
-        FC.device = d;
-        if (!strcmp(name, "vkCreateImageView")) return (PFN_vkVoidFunction)(FC.create_view = (PFN_vkCreateImageView)f,
-                                                                            fc_create_view);
-        if (!strcmp(name, "vkDestroyImageView")) return (PFN_vkVoidFunction)(FC.destroy_view = (PFN_vkDestroyImageView)f,
-                                                                             fc_destroy_view);
-        if (!strcmp(name, "vkUpdateDescriptorSets"))
-            return (PFN_vkVoidFunction)(FC.update_desc = (PFN_vkUpdateDescriptorSets)f, fc_update_desc);
-        if (!strcmp(name, "vkCreateImage")) return (PFN_vkVoidFunction)(FC.create_image = (PFN_vkCreateImage)f,
-                                                                        fc_create_image);
-        if (!strcmp(name, "vkDestroyImage")) return (PFN_vkVoidFunction)(FC.destroy_image = (PFN_vkDestroyImage)f,
-                                                                         fc_destroy_image);
-        if (!strcmp(name, "vkDestroyBuffer")) return (PFN_vkVoidFunction)(FC.destroy_buffer = (PFN_vkDestroyBuffer)f,
-                                                                          fc_destroy_buffer);
-        if (!strcmp(name, "vkAllocateDescriptorSets"))
-            return (PFN_vkVoidFunction)(FC.alloc_sets = (PFN_vkAllocateDescriptorSets)f, fc_alloc_sets);
-        if (!strcmp(name, "vkFreeDescriptorSets")) return (PFN_vkVoidFunction)(FC.free_sets = (PFN_vkFreeDescriptorSets)f,
-                                                                               fc_free_sets);
-        if (!strcmp(name, "vkDestroyDescriptorPool"))
-            return (PFN_vkVoidFunction)(FC.destroy_pool = (PFN_vkDestroyDescriptorPool)f, fc_destroy_pool);
-        if (!strcmp(name, "vkResetDescriptorPool"))
-            return (PFN_vkVoidFunction)(FC.reset_pool = (PFN_vkResetDescriptorPool)f, fc_reset_pool);
-        return f;
-    }
+    if (f) return f;
     if (!strcmp(name, "vkGetBufferMemoryRequirements2KHR")) return vkGetDeviceProcAddr(d, "vkGetBufferMemoryRequirements2");
     if (!strcmp(name, "vkCmdBeginDebugUtilsLabelEXT")) return (PFN_vkVoidFunction)no_label;
     if (!strcmp(name, "vkCmdEndDebugUtilsLabelEXT")) return (PFN_vkVoidFunction)no_label_end;
@@ -560,7 +219,6 @@ static void sdk_destroy(void) {
         ffxOpticalflowContextDestroy(&g.of);
         g.shared.fpDestroyBackendContext(&g.shared, g.shared_id);
     }
-    fc_flush();   // the contexts' sets are gone and the device is idle: no cached view or write survives them
     scratch_free(g.scratch_shared);
     scratch_free(g.scratch_fi);
     g.scratch_shared = g.scratch_fi = nullptr;
@@ -594,25 +252,6 @@ static void hudless_draw_release(VkCtx *c) {
     hd = {};
 }
 
-// char_mask_composite's pipeline (made at the first generated frame with a character mask; failed: the generated
-// picture goes out as the SDK made it, ghost and all, and frame generation itself stays on)
-static struct {
-    bool tried, ok;
-    PFN_vkCmdPushDescriptorSetKHR push;
-    VkDescriptorSetLayout dsl;
-    VkPipelineLayout layout;
-    VkPipeline pipe;
-    VkSampler samp;
-} cm;
-
-static void char_mask_release(VkCtx *c) {
-    if (cm.pipe) vkDestroyPipeline(c->device, cm.pipe, NULL);
-    if (cm.layout) vkDestroyPipelineLayout(c->device, cm.layout, NULL);
-    if (cm.dsl) vkDestroyDescriptorSetLayout(c->device, cm.dsl, NULL);
-    if (cm.samp) vkDestroySampler(c->device, cm.samp, NULL);
-    cm = {};
-}
-
 extern "C" void vk_fg_release(void) {
     VkCtx *c = vk_ctx();
     if (!c || !c->device) return;
@@ -625,7 +264,6 @@ extern "C" void vk_fg_release(void) {
     img_free(c, &g.hl_srgb), img_free(c, &g.cur);
     for (int i = 0; i < 2; i++) img_free(c, &g.hl[i]), img_free(c, &g.out[i]);
     hudless_draw_release(c);
-    char_mask_release(c);
     if (g.qp) vkDestroyQueryPool(c->device, g.qp, NULL);
     free(g.cpu_us);
     memset(&g, 0, sizeof g);
@@ -717,10 +355,6 @@ static void start(void) {
     g.test = knob_int("TOTK_FG_TEST");
     g.debug = knob_int("TOTK_FG_DEBUG");
     g.times = !cfg_get("TOTK_FG_TIMES") || knob_int("TOTK_FG_TIMES");
-    const char *dtm = cfg_get("TOTK_FG_DT");
-    g.dt_mode = dtm && !strcmp(dtm, "ema") ? 1 : dtm && !strcmp(dtm, "step") ? 2 : 0;
-    if (dtm && *dtm && strcmp(dtm, "raw") && !g.dt_mode)
-        rt_log("fg: TOTK_FG_DT = %s is not raw, ema or step: raw", dtm);
     const char *sh = cfg_get("TOTK_FG_SHOT");
     if (sh && (sh[0] == 'w' || sh[0] == 'W')) g.shot_w = (int64_t)(atof(sh + 1) * 1e6);
     else g.shot_at = (uint64_t)knob_int("TOTK_FG_SHOT");
@@ -732,11 +366,10 @@ static void start(void) {
                                     TSLOTS * FG_T_N, 0};
         if (vkCreateQueryPool(c->device, &qi, NULL, &g.qp) != VK_SUCCESS) g.qp = VK_NULL_HANDLE;
     }
-    rt_log("fg: FSR 3 frame interpolation contexts created at %ux%u (FidelityFX SDK 1.1.4)%s%s%s", w, h,
+    rt_log("fg: FSR 3 frame interpolation contexts created at %ux%u (FidelityFX SDK 1.1.4)%s%s", w, h,
            g.test == 1 ? "; TOTK_FG_TEST=1: the generated frame is shown in place of the game's"
            : g.test == 2 ? "; TOTK_FG_TEST=2: the picture before the HUD is shown in place of the game's" : "",
-           g.debug ? "; TOTK_FG_DEBUG: the SDK's debug view" : "",
-           g.dt_mode == 1 ? "; TOTK_FG_DT=ema" : g.dt_mode == 2 ? "; TOTK_FG_DT=step" : "");
+           g.debug ? "; TOTK_FG_DEBUG: the SDK's debug view" : "");
 }
 
 extern "C" void vk_fg_init(void) {
@@ -760,41 +393,7 @@ extern "C" int vk_fg_wanted(void) {
         if (!g.hdr_said) g.hdr_said = true, rt_log("fg: frame generation off while HDR output (hdr = 1)");
         return 0;
     }
-    if (__atomic_load_n(&g.menu, __ATOMIC_RELAXED)) return 0;
-    // Fase 3: suelo de fotogramas dibujados (TOTK_FG_MIN_DRAWN, 50 por defecto, 0 = nunca). Por debajo
-    // de ~50 dibujados la interpolacion deja estelas y no compensa su coste; se suspende con aviso en el
-    // log y se reanuda 5 fps por encima (histeresis, 1 s sostenido), sin forzar: el menu lo baja a 0.
-    {
-        static uint64_t last_call, below_since, above_since;
-        static double iv_ema;
-        static int suspended;
-        int min_drawn = cfg_int("TOTK_FG_MIN_DRAWN");
-        uint64_t now = kern_now_ns();
-        if (min_drawn > 0 && last_call && now > last_call && now - last_call < 100000000ull) {
-            double iv = (double)(now - last_call);
-            iv_ema = iv_ema > 0 ? iv_ema + (iv - iv_ema) * 0.05 : iv;
-            double drawn = 1e9 / iv_ema;
-            if (!suspended && drawn < min_drawn) {
-                if (!below_since) below_since = now;
-                else if (now - below_since > 2000000000ull) {
-                    suspended = 1, below_since = above_since = 0;
-                    rt_log("fg: suspended below %d drawn fps (%.1f drawn): frame generation resumes above %d; "
-                           "set fg_min_drawn = 0 to keep it always", min_drawn, drawn, min_drawn + 5);
-                }
-            } else below_since = 0;
-            if (suspended && drawn > min_drawn + 5) {
-                if (!above_since) above_since = now;
-                else if (now - above_since > 1000000000ull) {
-                    suspended = 0, above_since = 0;
-                    rt_log("fg: resumed at %.1f drawn fps (fg_min_drawn = %d)", drawn, min_drawn);
-                }
-            } else above_since = 0;
-        }
-        if (min_drawn <= 0) suspended = 0;
-        last_call = now;
-        if (suspended) return 0;
-    }
-    return 1;
+    return !__atomic_load_n(&g.menu, __ATOMIC_RELAXED);
 }
 
 // ---------------------------------------------------------------- the camera
@@ -850,32 +449,6 @@ extern "C" int vk_fg_camera(const float *r, int minus_w, const float dr[2], VkFg
     for (int k = 0; k < 3; k++)
         dp += (s->pos[k] - cam.pos[k]) * (s->pos[k] - cam.pos[k]), dot += s->fwd[k] * cam.fwd[k];
     int cut = !cam.have || dp > 100.0f || dot < 0.82f;
-    // Debug de caida (ghosting FG al caer del cielo): velocidad vertical y desplazamiento por frame real.
-    // Resumen al terminar la caida, sin spam: frames, vy maxima, desplazamiento maximo, cortes y si FG
-    // estaba activo. Se lee junto al video F9 y a las lineas fg: suspended/resumed del mismo tramo.
-    {
-        static uint64_t last_ns; static float prev_y; static int falling, frames, cuts;
-        static float vy_max, dp_max; static uint64_t fall_start;
-        uint64_t now = kern_now_ns();
-        if (falling && cut) cuts++;
-        if (cam.have && last_ns && now > last_ns && now - last_ns < 200000000ull && !cut) {
-            double dt = (double)(now - last_ns) / 1e9;
-            float vy = (float)((s->pos[1] - prev_y) / dt);   // m/s, negativo cayendo (Y arriba)
-            float disp = sqrtf(dp);
-            if (vy < -8.0f) {
-                if (!falling) { falling = 1; frames = cuts = 0; vy_max = dp_max = 0; fall_start = now;
-                    rt_log("fg fall: start vy %.1f m/s disp %.2f m/frame fg_active %d async_flip %d fg_min_drawn %d",
-                           vy, disp, vk_fg_active(), cfg_bool("TOTK_FG_ASYNC_FLIP"), cfg_int("TOTK_FG_MIN_DRAWN")); }
-                frames++; if (-vy > vy_max) vy_max = -vy; if (disp > dp_max) dp_max = disp;
-            } else if (falling && vy > -2.0f) {
-                falling = 0;
-                rt_log("fg fall: end %.1f s, %d real frames, vy_max %.1f m/s, disp_max %.2f m/frame, cuts %d, "
-                       "fg_active %d (ghosting aqui: mira fg suspended/resumed y el video F9 del mismo tramo)",
-                       (double)(now - fall_start) / 1e9, frames, vy_max, dp_max, cuts, vk_fg_active());
-            }
-        }
-        last_ns = now; prev_y = s->pos[1];
-    }
     cam.have = true;
     memcpy(cam.pos, s->pos, sizeof cam.pos), memcpy(cam.fwd, s->fwd, sizeof cam.fwd);
     return cut;
@@ -977,7 +550,6 @@ static bool images_for(VkCommandBuffer cb, uint32_t w, uint32_t h, VkFormat hl_f
         vk_queue_unlock();
         g.show_out = g.show_hl = VK_NULL_HANDLE;
     }
-    fc_flush_pictures();   // the pictures are being remade: their cached views go before the images do
     if (g.hl_srgb_view) vkDestroyImageView(c->device, g.hl_srgb_view, NULL), g.hl_srgb_view = VK_NULL_HANDLE;
     img_free(c, &g.hl_srgb), img_free(c, &g.cur);
     for (int i = 0; i < 2; i++) img_free(c, &g.hl[i]), img_free(c, &g.out[i]);
@@ -1058,53 +630,9 @@ static VkFormat unorm_of(VkFormat f) {  // (the bytes as written: an sRGB image 
     return f == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM : f == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : f;
 }
 
-// The frameTimeDelta both SDK calls get (prepare's the SDK ignores; the dispatch's is the one it weighs history by).
-// Measured between prepares it is wall time on the replay thread: with replay workers the prepare runs after variable
-// chunk contention, so a stall gives one long dt and the catch-up frames short ones, while the game simulated smoothed
-// steps (frame_rate.c) and the motion vectors belong to that step. TOTK_FG_DT picks what the SDK is told instead:
-// raw, the measured interval (the default, as before); ema, an exponential average of it (alpha 0.2); step, the
-// simulation step itself (frame_step_now_s). A pause of 30-99 ms passes through raw and ema as it is; at 100 ms and
-// over, and on the first frame, every mode falls back to 16.67 ms and the ema reseeds. vk_dlaa.c fsr_evaluate applies
-// the same knob to the scene upscaler's delta, with an ema of its own.
-static float dt_pick(double dt) {
-    double step = frame_step_now_s() * 1000.0;
-    if (!(dt > 0.0 && dt < 100.0)) {
-        g.dt_ema = 0;
-        if (g.times && dt >= 100.0) g.dt_win.gaps++, g.dt_run.gaps++;
-        return 16.67f;
-    }
-    if (g.times) {   // how far the measured interval strays from the step the motion vectors belong to (dt_log)
-        double diff = dt - step, a = fabs(diff);
-        int b = a < 1 ? 0 : a < 2 ? 1 : a < 3 ? 2 : a < 5 ? 3 : a < 10 ? 4 : 5;
-        for (int i = 0; i < 2; i++) {
-            auto &s = i ? g.dt_run : g.dt_win;
-            s.n++, s.bucket[b]++, s.sum += dt, s.sq += dt * dt, s.step_sum += step, s.step_sq += step * step,
-                s.diff_sum += diff, s.diff_sq += diff * diff;
-        }
-    }
-    g.dt_ema = g.dt_ema ? g.dt_ema + 0.2f * ((float)dt - g.dt_ema) : (float)dt;
-    if (g.dt_mode == 1) return g.dt_ema;
-    if (g.dt_mode == 2 && step > 0.0 && step < 100.0) return (float)step;
-    return (float)dt;
-}
-
-static void dt_log(const char *what) {
-    auto &s = !strcmp(what, "over the run") ? g.dt_run : g.dt_win;
-    if (!s.n) return;
-    double n = (double)s.n, mean = s.sum / n, step = s.step_sum / n, diff = s.diff_sum / n;
-    auto sd = [&](double sq, double m) { double v = sq / n - m * m; return v > 0 ? sqrt(v) : 0.0; };
-    rt_log("fg dt %s: mode %s, measured %.3f+-%.3f ms, sim step %.3f+-%.3f ms, diff %+.3f+-%.3f ms, |diff| under "
-           "1/2/3/5/10 ms and over: %llu/%llu/%llu/%llu/%llu/%llu (%llu frames, %llu gaps of 100 ms and over)", what,
-           g.dt_mode == 1 ? "ema" : g.dt_mode == 2 ? "step" : "raw", mean, sd(s.sq, mean), step, sd(s.step_sq, step),
-           diff, sd(s.diff_sq, diff), (unsigned long long)s.bucket[0], (unsigned long long)s.bucket[1],
-           (unsigned long long)s.bucket[2], (unsigned long long)s.bucket[3], (unsigned long long)s.bucket[4],
-           (unsigned long long)s.bucket[5], (unsigned long long)s.n, (unsigned long long)s.gaps);
-}
-
 // ---------------------------------------------------------------- the frame
 extern "C" int vk_fg_prepare(VkCommandBuffer cb, const VkFgScene *s) {
     g.prepared = false;
-    g.char_mask = s->char_mask;   // read by this frame's vk_fg_generate, cleared by vk_fg_frame
     if (g.failed || !g.scratch_shared) return 0;
     // The game's dynamic resolution moves the scene between sizes (1600x896, 1432x808 and 1280x720 under a 1920x1080
     // output, seen within seconds in the town) and each remake waits for the device to idle (89 ms measured). The
@@ -1138,7 +666,7 @@ extern "C" int vk_fg_prepare(VkCommandBuffer cb, const VkFgScene *s) {
     uint64_t now = kern_now_ns();
     double dt = g.last_prep_ns ? (double)(now - g.last_prep_ns) / 1e6 : 0.0;
     g.last_prep_ns = now;
-    g.dt_ms = dt_pick(dt);   // raw, ema or the sim step (TOTK_FG_DT); the dispatch reads the same g.dt_ms
+    g.dt_ms = dt > 0.0 && dt < 100.0 ? (float)dt : 16.67f;
     g.near_m = s->near_m, g.far_m = s->far_m, g.fov_y = s->fov_y;
     // a frame at another scene size than the last: last frame's dilated depth and vectors are of the other size, and
     // the interpolation starts over from this one
@@ -1445,101 +973,6 @@ static bool fg_wait_ring(uint64_t fence) {
     return true;
 }
 
-static bool char_mask_pipeline(VkCtx *c) {
-    if (cm.tried) return cm.ok;
-    cm.tried = true;
-    cm.push = vk_pipeline_push_fn();
-    VkDescriptorSetLayoutBinding b[3] = {
-        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
-        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
-        {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
-    VkDescriptorSetLayoutCreateInfo dci = {};
-    dci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, dci.bindingCount = 3, dci.pBindings = b;
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
-    VkPipelineLayoutCreateInfo lci = {};
-    lci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, lci.setLayoutCount = 1, lci.pSetLayouts = &cm.dsl;
-    lci.pushConstantRangeCount = 1, lci.pPushConstantRanges = &pr;
-    VkSamplerCreateInfo si = {};
-    si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, si.magFilter = VK_FILTER_NEAREST;
-    si.minFilter = VK_FILTER_NEAREST, si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, sizeof fg_char_mask_spv,
-                                   fg_char_mask_spv};
-    VkShaderModule m = VK_NULL_HANDLE;
-    bool ok = cm.push && vkCreateDescriptorSetLayout(c->device, &dci, NULL, &cm.dsl) == VK_SUCCESS &&
-              vkCreatePipelineLayout(c->device, &lci, NULL, &cm.layout) == VK_SUCCESS &&
-              vkCreateSampler(c->device, &si, NULL, &cm.samp) == VK_SUCCESS &&
-              vkCreateShaderModule(c->device, &mi, NULL, &m) == VK_SUCCESS;
-    if (ok) {
-        VkComputePipelineCreateInfo ci = {};
-        ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT, ci.stage.module = m, ci.stage.pName = "main";
-        ci.layout = cm.layout;
-        ok = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &cm.pipe) == VK_SUCCESS;
-    }
-    if (m) vkDestroyShaderModule(c->device, m, NULL);
-    if (!ok) {
-        rt_log("fg: the character mask composite could not be set up: generated frames go out as the SDK made "
-               "them (fg_char_mask does nothing this run)");
-        char_mask_release(c);
-        cm.tried = true;
-        return false;
-    }
-    return cm.ok = true;
-}
-
-// TOTK_FG_CHAR_MASK: this frame's real picture over the generated one where the character mask covers it
-// (shaders/fg_char_mask.comp says why and what it costs). Recorded in vk_fg_generate after the interpolation and
-// its full barrier, so the mask mv_pass wrote at the scene's end and the window texture are both visible, and the
-// present's blit and the fg_shot copies after it read the composited picture. The mask is at the scene's size
-// (g.rw x g.rh), the pictures at the output's. Skipped on a reset frame (no history, nothing interpolated to
-// ghost), under the SDK's debug view (it would paint over the view being checked) and on the HDR float path
-// (frame generation is off there anyway, vk_fg_wanted); a window texture that is not RGBA8 bytes is left alone
-// too, as the composite writes the generated RGBA8 image's bytes. Views of the window texture (through its UNORM
-// twin, its bytes as the SDK read them) and of the generated picture are made per frame and deferred, as
-// hudless_draw's are; the mask's view is vk_dlaa.c's, alive until the next frame's mv_pass.
-static void char_mask_composite(VkCommandBuffer cb, VkImage win, VkFormat wf, uint32_t w, uint32_t h, VkImage out) {
-    if (!g.char_mask || g.reset || g.debug || g.hl_hdr) return;
-    if (wf != VK_FORMAT_R8G8B8A8_UNORM || g.ofmt != VK_FORMAT_R8G8B8A8_UNORM) {
-        static int said;
-        if (!said)
-            said = 1, rt_log("fg: fg_char_mask does nothing with a window texture of format %d (the composite writes "
-                             "RGBA8 bytes)", (int)wf);
-        return;
-    }
-    VkCtx *c = vk_ctx();
-    if (!char_mask_pipeline(c)) return;
-    VkImageViewCreateInfo vi = {};
-    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vi.image = win, vi.format = wf;
-    VkImageView wv = VK_NULL_HANDLE, ov = VK_NULL_HANDLE;
-    if (vkCreateImageView(c->device, &vi, NULL, &wv) != VK_SUCCESS) return;
-    vi.image = out, vi.format = g.ofmt;
-    if (vkCreateImageView(c->device, &vi, NULL, &ov) != VK_SUCCESS) return vk_defer_view(wv);
-    VkDescriptorImageInfo ii[3] = {{cm.samp, g.char_mask, VK_IMAGE_LAYOUT_GENERAL},
-                                   {cm.samp, wv, VK_IMAGE_LAYOUT_GENERAL},
-                                   {VK_NULL_HANDLE, ov, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet wr[3] = {};
-    for (int i = 0; i < 3; i++) {
-        wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, wr[i].dstBinding = (uint32_t)i;
-        wr[i].descriptorCount = 1, wr[i].pImageInfo = &ii[i];
-        wr[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    }
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, cm.pipe);
-    rec_push(cm.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, cm.layout, 0, 3, wr);
-    float pc[4] = {(float)w, (float)h, (float)g.rw, (float)g.rh};
-    vkCmdPushConstants(cb, cm.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
-    vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
-    full_barrier(cb);   // the present's blit and the shots read the generated picture after this
-    vk_defer_view(wv), vk_defer_view(ov);
-    if (!g.char_masked++)
-        rt_log("fg: fg_char_mask compositing the real picture over the generated one on characters (%ux%u mask "
-               "over %ux%u); fg_char_mask = 0 A/Bs it", g.rw, g.rh, w, h);
-}
-
 extern "C" int vk_fg_generate(VkCommandBuffer cb, uint64_t fence, uint64_t frame, VkImage win, VkFormat fmt, uint32_t w,
                               uint32_t h) {
     if (!g.prepared || !g.hl_ok || g.failed) return 0;
@@ -1629,7 +1062,6 @@ extern "C" int vk_fg_generate(VkCommandBuffer cb, uint64_t fence, uint64_t frame
     }
     g.drain_ns += t1 - t0, g.sdk_ns += kern_now_ns() - t1;
     full_barrier(cb);
-    if (e == FFX_OK) char_mask_composite(cb, cur, wf, w, h, out);   // inside the FI timestamps, as the SDK's work
     vk_fg_mark(cb, FG_T_FI1);
     if (e != FFX_OK) {
         rt_log("fg: the SDK's optical flow or interpolation failed (%#x): frame generation off for this run", (unsigned)e);
@@ -1666,22 +1098,18 @@ extern "C" void vk_fg_frame(void) {
     if (g.hl_ok) g.k ^= 1;
     g.chain = g.gen_ok;   // a frame without a generated picture breaks the chain: the next one starts over
     g.prepared = g.hl_ok = g.gen_ok = g.hl_hdr = false;
-    g.char_mask = VK_NULL_HANDLE;   // vk_dlaa.c's view: the next frame's mv_pass may write or free its image
     g.cpu_frame = 0;
     if (g.gens >= g.gens_logged + LOG_EVERY) {
         static uint64_t from;
         rt_log("fg: %llu frames generated (%llu without history, %llu of them at a new scene size), %llu frames prepared "
-               "without one, %llu with the character mask composited", (unsigned long long)g.gens,
-               (unsigned long long)g.resets, (unsigned long long)g.resized, (unsigned long long)g.skipped,
-               (unsigned long long)g.char_masked);
+               "without one", (unsigned long long)g.gens, (unsigned long long)g.resets, (unsigned long long)g.resized,
+               (unsigned long long)g.skipped);
         if (g.timed) times_log("last frames", g.gpu, g.timed);
         cpu_log("last frames", from);
         uint64_t n = g.ncpu - from ? g.ncpu - from : 1;
         rt_log("fg cpu last frames: of it recorder drains %.3f ms, the SDK's recording %.3f ms (prepare %.3f ms) a frame "
                "(means)", g.drain_ns / 1e6 / n, g.sdk_ns / 1e6 / n, g.prep_ns / 1e6 / n);
         g.drain_run += g.drain_ns, g.sdk_run += g.sdk_ns, g.prep_run += g.prep_ns, g.drain_ns = g.sdk_ns = g.prep_ns = 0;
-        if (g.times) dt_log("last frames"), memset(&g.dt_win, 0, sizeof g.dt_win);
-        fc_log("last frames", g.gens);
         from = g.ncpu;
         memset(g.gpu, 0, sizeof g.gpu), g.timed = 0;
         g.gens_logged = g.gens;
@@ -1696,8 +1124,6 @@ extern "C" void vk_fg_exit_log(void) {
            "frames prepared without one", (unsigned long long)g.gens, (unsigned long long)g.resets,
            (unsigned long long)g.resized, (unsigned long long)g.skipped);
     if (g.timed_run) times_log("over the run", g.gpu_run, g.timed_run);
-    if (g.times) dt_log("over the run");
-    fc_log("over the run", g.gens);
     cpu_log("over the run", 0);
     rt_log("fg cpu over the run: of it recorder drains %.3f ms, the SDK's recording %.3f ms (prepare %.3f ms) a frame "
            "(means)", (g.drain_run + g.drain_ns) / 1e6 / g.ncpu, (g.sdk_run + g.sdk_ns) / 1e6 / g.ncpu,
