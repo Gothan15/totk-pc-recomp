@@ -1350,7 +1350,13 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     else if (pair == 3) menu_perf_present(&mt, MENU_PERF_PAUSE_REPEAT);
     int overlay;
     if (pair == 2) {
-        overlay = g_sc_view[idx] && g_overlay_on && (menu_is_open() || menu_closing());
+        // El frame real redibuja el draw data que la generada dejó: si llevaba menú (abierto o en
+        // fade-out) o contenido no-menú (contador de rendimiento, toast de guardado/captura, aviso de
+        // actualización), tiene que salir también aquí o parpadea a ritmo dibujado. Sin ninguna de las
+        // dos cosas no se redibuja nada: tras cerrar el menú, el layout de la generada ya no lo lleva
+        // y g_overlay_on lo refleja, así que el fragmento viejo no resucita.
+        overlay = g_sc_view[idx] && g_overlay_on &&
+                  (menu_is_open() || menu_closing() || menu_overlay_sticky());
     } else {
         overlay = g_sc_view[idx] &&
                   menu_overlay_frame(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), &mt, &menu_shot);

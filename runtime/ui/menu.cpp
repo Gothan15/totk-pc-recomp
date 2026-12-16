@@ -2736,6 +2736,14 @@ static void toast_draw(const MenuTarget *t, float scale) {
 
 // Only the first check can raise a notification. Read the free pointer without taking focus from the game.
 static float notice_left;
+
+// Contenido no-menú del último layout (contador/panel de rendimiento, toast de guardado rápido o de
+// captura, aviso de actualización): con frame generation el layout se hace en la imagen generada y el
+// frame real del par reutiliza ese draw data, así que tiene que saber si llevaba algo de esto o el
+// contenido parpadea a ritmo dibujado (solo en las generadas). Es una foto del layout, no una consulta
+// en vivo: un toast que empieza o expira entre las dos imágenes del par no debe partir el par.
+static int g_overlay_sticky;
+extern "C" int menu_overlay_sticky(void) { return g_overlay_sticky; }
 static void update_notice(const MenuTarget *t, float scale, const char *version) {
     char text[256];
     snprintf(text, sizeof text, menu_text(UI_MENU_UPDATE_AVAILABLE), version);
@@ -2763,6 +2771,7 @@ static void update_notice(const MenuTarget *t, float scale, const char *version)
 
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
+    g_overlay_sticky = 0;   // hasta que este layout demuestre llevar contenido no-menú (abajo, antes de Render)
     cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
     if (!g_test.parsed) test_parse();
     if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
@@ -2855,6 +2864,10 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     ImGui::NewFrame();
     int folders_wait = open ? folders_tick(false) : 0;   // before the rows, whose notes it sets
     if (open || g_menu_anim > 0.001f) layout_menu(t->width, t->height, scale, u, !open);
+    // Foto para el frame real del par de frame generation (menu_overlay_sticky): lo que este layout
+    // dibuja fuera del menú tiene que salir también en la imagen real, o parpadea. El panel completo
+    // (modo 2) dibuja siempre; el contador (modo 1) solo con texto ya calculado.
+    g_overlay_sticky = g_perf_mode == 2 || (g_perf_mode == 1 && g_perf_text[0]) || toast_live() || notice_left > 0;
     perf_draw(t, scale);
     if (notice_left > 0) update_notice(t, scale, u.version);
     toast_draw(t, scale);
