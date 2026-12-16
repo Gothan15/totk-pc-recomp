@@ -232,6 +232,7 @@ static const char *const known[] = {
     "HITCH_SPREAD",
     "HORSE_SPUR_CHIME_FIX",
     "HOST_CHECKPOINT",
+    "HUD_STYLE",
     "HUD_WIDTH",
     "INJECT_US",
     "INJ_GUEST",
@@ -459,6 +460,7 @@ static const char *const known[] = {
     "VERT_PLUS",
     "VIDEO_RECORD",
     "VIDEO_RECORD_RES",
+    "VIDEO_RECORD_SECONDS",
     "VK_DYN_A2C",
     "VK_DYN_VERTEX",
     "VK_NO_FLOAT64",
@@ -523,12 +525,14 @@ static const struct { const char *key, *section; } sections[] = {
     {"SCREENSHOT_DIR", "display"},
     {"VIDEO_RECORD", "display"},
     {"VIDEO_RECORD_RES", "display"},
+    {"VIDEO_RECORD_SECONDS", "display"},
     {"PERF_OVERLAY", "display"},
     {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"},
     {"OUTPUT_RES", "display"},
     {"RENDER_SCALE", "display"},
     {"UPSCALER", "display"},
+    {"HUD_STYLE", "display"},
     {"HUD_WIDTH", "display"},
     {"SHARPNESS", "display"},
     {"DRAW_DISTANCE", "display"},
@@ -789,6 +793,7 @@ static const CfgMeta metas[] = {
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE},
     {"GPU_INDEX", "", NULL, RESTART},
     {"PERF_OVERLAY", "off", "off|fps|full", LIVE},
+    {"HUD_STYLE", "control", "control|camera|combined", LIVE},   // ui/menu.cpp: FPS/capture/recording HUD presentation
     {"OUTPUT_RES", "1920x1080", NULL, RESTART},
     {"RENDER_SCALE", "game", "game|50|67|75|100|125|150|200", RESTART},
     {"HUD_WIDTH", "full", "full|21:9|16:9", RESTART},
@@ -850,6 +855,7 @@ static const CfgMeta metas[] = {
     {"FG_MVPREV", "relaxed", "strict|relaxed|trust", LIVE},   // vk_exec_draw.c mo_mode: last-frame c5/c7 check
     {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records MP4 (video_record.cpp)
     {"VIDEO_RECORD_RES", "540", "480|540|720", LIVE},   // gfx_present.c rec_collect: recording height cap; 540 default so recording sinks fps less
+    {"VIDEO_RECORD_SECONDS", "20", "5|10|20|30|60|120", LIVE},   // video_record.cpp: F9 maximum, captured when a recording starts
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},

@@ -298,11 +298,15 @@
 # F12 saves the picture as presented (effects and HUD included) as a PNG in the capturas folder beside the game;
 # screenshot_dir moves it, screenshot = 0 turns the key off.
 # screenshot = 1
-# F9 records up to 20 s of presented frames (real and generated) as MP4 in capturas,
-# with a .txt sidecar labelling each frame real/gen. video_record = 0 turns the key off.
+# F9 starts recording presented frames (real and generated) as MP4 in capturas, with a .txt
+# sidecar labelling each frame real/gen; F9 again stops it and does not start another, and
+# presses while it saves are ignored. video_record = 0 turns the key off.
 # video_record = 1
 # Recording height: 480, 540 (default, sinks fps least while falling) or 720.
 # video_record_res = 540
+# Maximum recording length in seconds: 5, 10, 20 (default), 30, 60 or 120. Applies to the
+# next recording; one already running keeps the limit it started with.
+# video_record_seconds = 20
 # screenshot_dir = capturas
 # 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
@@ -311,6 +315,12 @@
 # Performance overlay in the top right corner: off, fps, or full (frame rate, mean and longest frame time). F10
 # cycles the modes in game, as do both stick clicks (L3 + R3) on a controller.
 # perf_overlay = off
+# HUD style for the FPS counter, F12 screenshot notice and F9 recording indicator:
+# control (Minimal Control, default: shadowed text, gold line, no boxes), camera
+# (frame corners, REC time/limit, centred screenshot card) or combined (Minimal Control
+# plus frame corners and progress only while recording, centred screenshot card).
+# Applies at once.
+# hud_style = control
 # Which GPU to use: its index in the log, or part of its name. Default: the first discrete GPU with Vulkan 1.3.
 # gpu_index = 0
 # gpu_name = NVIDIA

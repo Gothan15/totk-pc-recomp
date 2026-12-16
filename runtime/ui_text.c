@@ -470,7 +470,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "save is lost. Game version 1.4.3 only.\nPerformance: no impact.",
     [UI_GAME_EXIT_CLOSING] = "Closing the game...",
     [UI_MENU_QUICKSAVE] = "Quick save and load",
-    [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save, outside the autosave rotation like the manual save: no autosave overwrites it, only the next quick save does, and the one before is kept as slot.prev in the profile's quicksave folder. It shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.\nStability: replaces the game's oldest autosave; the manual save is untouched.",
+    [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (the two rows below: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save, outside the autosave rotation like the manual save: no autosave overwrites it, only the next quick save does, and the one before is kept as slot.prev in the profile's quicksave folder. Quick save and quick load show no overlay notice; the log says what happened. Quick load holds the picture while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the log says why.\nStability: replaces the game's oldest autosave; the manual save is untouched.",
     [UI_MENU_QUICKSAVE_KEY] = "Quick save key",
     [UI_MENU_QUICKLOAD_KEY] = "Quick load key",
     [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).\nPerformance: no impact.",
@@ -633,9 +633,21 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MENU_PAUSE] = "Pause game in menu",
     [UI_MENU_MENU_PAUSE_DESC] = "Opening the menu pauses the game completely, the way losing the window focus does: the world stops behind the menu and resumes where it stopped when you close it. Off keeps the world running. Applies at once.\nPerformance: no impact while playing.",
     [UI_MENU_VIDEO_RECORD] = "Video recording (F9)",
-    [UI_MENU_VIDEO_RECORD_DESC] = "F9 records up to 20 seconds of presented frames, real and generated, as an MP4 with a frame list beside it. Applies at once.\nPerformance: recording copies each presented frame; the encoder drops frames instead of blocking the game. Lower resolution below sinks fps less.",
+    [UI_MENU_VIDEO_RECORD_DESC] = "F9 starts recording presented frames, real and generated, as an MP4 with a frame list beside it; F9 again stops it and does not start another. The maximum length is set below. Applies at once.\nPerformance: recording copies each presented frame; the encoder drops frames instead of blocking the game. Lower resolution below sinks fps less.",
     [UI_MENU_VIDEO_RECORD_RES] = "Recording resolution",
     [UI_MENU_VIDEO_RECORD_RES_DESC] = "Height of the F9 recording. 540p is the default: enough to see frame-generation ghosting and much cheaper than 720p while falling. Applies to the next recording.\nPerformance: lower records cheaper; 720p costs the most fps.",
+    [UI_MENU_VIDEO_RECORD_SECONDS] = "Maximum recording length",
+    [UI_MENU_VIDEO_RECORD_SECONDS_DESC] = "How long an F9 recording may run before it stops by itself: 5, 10, 20, 30, 60 or 120 seconds. 20 is the default. Applies to the next recording; one already running keeps the limit it started with, and the REC indicator shows that limit.\nPerformance: longer recordings copy and encode for longer and make larger files.",
+    [UI_MENU_HUD_STYLE] = "FPS / capture / recording HUD",
+    [UI_MENU_HUD_STYLE_DESC] = "How the FPS counter, the F12 screenshot notice and the F9 recording indicator look. Minimal Control: text with a shadow and a gold line, no boxes. Camera: recording frame corners, REC with elapsed time and limit, and a centred screenshot card. Combined: Minimal Control for FPS and REC, frame corners and a progress bar only while recording, and the centred screenshot card. Recording and screenshot notices show even with the performance overlay off; the full performance panel keeps its own look. Applies at once.\nPerformance: no impact.",
+    [UI_MENU_HUD_STYLE_CONTROL] = "Minimal Control",
+    [UI_MENU_HUD_STYLE_CAMERA] = "Camera",
+    [UI_MENU_HUD_STYLE_COMBINED] = "Combined",
+    [UI_HUD_FPS_LABEL] = "FPS",
+    [UI_HUD_FPS_ONE] = "%.0f fps · %.1f ms",
+    [UI_HUD_FPS_DRAWN_SHOWN] = "%.0f drawn / %.0f shown · %.1f ms",
+    [UI_HUD_REC_STOP] = "F9 to stop",
+    [UI_HUD_SCREENSHOT_SUB] = "PNG · capturas folder",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Shows \"Playing TotK Recomp\" with the play time in your Discord status while the "
                                  "game runs. discord_app_id and discord_image in totk.ini choose the application.\nPerformance: negligible impact.",
@@ -5822,11 +5834,11 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                "autoguardado más antiguo (el guardado manual se conserva), guarda una copia como "
                                "guardado rápido, fuera de la rotación de autoguardados como el guardado manual: ningún "
                                "autoguardado lo sobrescribe, solo el siguiente guardado rápido, y el anterior se "
-                               "conserva como slot.prev en la carpeta quicksave del perfil. Muestra \"Partida guardada\" en "
-                               "la parte superior de la imagen. La carga rápida mantiene la imagen en \"Cargando el "
-                               "guardado rápido\" mientras recorre fuera de la vista la lista de carga del juego, y "
+                               "conserva como slot.prev en la carpeta quicksave del perfil. Ni el guardado ni la "
+                               "carga rápidos muestran aviso en pantalla; el registro dice qué pasó. La carga rápida "
+                               "mantiene la imagen mientras recorre fuera de la vista la lista de carga del juego, y "
                                "el juego carga el guardado rápido (unos 5 s). Donde el juego no haría un autoguardado "
-                               "por sí mismo (una cinemática, un diálogo), no se guarda nada y la línea lo indica.\nEstabilidad: sustituye el autoguardado más viejo del juego; el guardado manual no se toca.",
+                               "por sí mismo (una cinemática, un diálogo), no se guarda nada y el registro dice por qué.\nEstabilidad: sustituye el autoguardado más viejo del juego; el guardado manual no se toca.",
     [UI_MENU_QUICKSAVE_KEY] = "Tecla de guardado rápido",
     [UI_MENU_QUICKLOAD_KEY] = "Tecla de carga rápida",
     [UI_MENU_QUICKSAVE_KEY_DESC] = "La tecla que inicia el guardado rápido o la carga rápida; F6 y F7 de forma "
@@ -6080,9 +6092,21 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MENU_PAUSE] = "Pausar el juego en el menú",
     [UI_MENU_MENU_PAUSE_DESC] = "Abrir el menú pausa el juego por completo, como cuando la ventana pierde el foco: el mundo se detiene detrás del menú y sigue donde estaba al cerrarlo. Apagado, el mundo sigue corriendo. Se aplica al momento.\nRendimiento: sin impacto jugando.",
     [UI_MENU_VIDEO_RECORD] = "Grabación de vídeo (F9)",
-    [UI_MENU_VIDEO_RECORD_DESC] = "F9 graba hasta 20 segundos de fotogramas presentados, reales y generados, como MP4 con la lista de fotogramas al lado. Se aplica al momento.\nRendimiento: grabar copia cada fotograma presentado; el codificador descarta fotogramas en vez de bloquear el juego. Menos resolución abajo hunde menos los fps.",
+    [UI_MENU_VIDEO_RECORD_DESC] = "F9 empieza a grabar fotogramas presentados, reales y generados, como MP4 con la lista de fotogramas al lado; F9 otra vez la detiene y no empieza otra. La duración máxima se elige abajo. Se aplica al momento.\nRendimiento: grabar copia cada fotograma presentado; el codificador descarta fotogramas en vez de bloquear el juego. Menos resolución abajo hunde menos los fps.",
     [UI_MENU_VIDEO_RECORD_RES] = "Resolución de grabación",
     [UI_MENU_VIDEO_RECORD_RES_DESC] = "Altura de la grabación F9. 540p por defecto: sobra para ver el ghosting del frame generation y cuesta mucho menos que 720p cayendo. Se aplica a la próxima grabación.\nRendimiento: menos resolución graba más barato; 720p es lo que más fps cuesta.",
+    [UI_MENU_VIDEO_RECORD_SECONDS] = "Duración máxima de grabación",
+    [UI_MENU_VIDEO_RECORD_SECONDS_DESC] = "Cuánto puede durar una grabación F9 antes de detenerse sola: 5, 10, 20, 30, 60 o 120 segundos. 20 es el defecto. Se aplica a la próxima grabación; una ya en curso conserva el límite con el que empezó, y el indicador REC muestra ese límite.\nRendimiento: grabar más tiempo copia y codifica durante más tiempo y crea archivos más grandes.",
+    [UI_MENU_HUD_STYLE] = "HUD de FPS / captura / grabación",
+    [UI_MENU_HUD_STYLE_DESC] = "Cómo se ven el contador de FPS, el aviso de captura con F12 y el indicador de grabación con F9. Control mínimo: texto con sombra y línea dorada, sin cajas. Cámara: esquinas de encuadre, REC con tiempo y límite, y tarjeta de captura centrada abajo. Combinado: Control mínimo para FPS y REC, esquinas de encuadre y barra de progreso solo mientras graba, y la tarjeta de captura centrada. Grabación y captura se ven aunque el indicador de rendimiento esté apagado; el panel completo conserva su aspecto. Se aplica al momento.\nRendimiento: sin impacto.",
+    [UI_MENU_HUD_STYLE_CONTROL] = "Control mínimo",
+    [UI_MENU_HUD_STYLE_CAMERA] = "Cámara",
+    [UI_MENU_HUD_STYLE_COMBINED] = "Combinado",
+    [UI_HUD_FPS_LABEL] = "FPS",
+    [UI_HUD_FPS_ONE] = "%.0f fps · %.1f ms",
+    [UI_HUD_FPS_DRAWN_SHOWN] = "%.0f dibujados / %.0f mostrados · %.1f ms",
+    [UI_HUD_REC_STOP] = "F9 para detener",
+    [UI_HUD_SCREENSHOT_SUB] = "PNG · carpeta capturas",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Muestra \"Jugando a TotK Recomp\" con el tiempo de juego en tu estado de Discord "
                                  "mientras el juego está abierto. discord_app_id y discord_image en totk.ini eligen "
