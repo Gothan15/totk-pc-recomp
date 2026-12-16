@@ -823,6 +823,32 @@ extern "C" int vk_fg_camera(const float *r, int minus_w, const float dr[2], VkFg
     for (int k = 0; k < 3; k++)
         dp += (s->pos[k] - cam.pos[k]) * (s->pos[k] - cam.pos[k]), dot += s->fwd[k] * cam.fwd[k];
     int cut = !cam.have || dp > 100.0f || dot < 0.82f;
+    // Debug de caida (ghosting FG al caer del cielo): velocidad vertical y desplazamiento por frame real.
+    // Resumen al terminar la caida, sin spam: frames, vy maxima, desplazamiento maximo, cortes y si FG
+    // estaba activo. Se lee junto al video F9 y a las lineas fg: suspended/resumed del mismo tramo.
+    {
+        static uint64_t last_ns; static float prev_y; static int falling, frames, cuts;
+        static float vy_max, dp_max; static uint64_t fall_start;
+        uint64_t now = kern_now_ns();
+        if (falling && cut) cuts++;
+        if (cam.have && last_ns && now > last_ns && now - last_ns < 200000000ull && !cut) {
+            double dt = (double)(now - last_ns) / 1e9;
+            float vy = (float)((s->pos[1] - prev_y) / dt);   // m/s, negativo cayendo (Y arriba)
+            float disp = sqrtf(dp);
+            if (vy < -8.0f) {
+                if (!falling) { falling = 1; frames = cuts = 0; vy_max = dp_max = 0; fall_start = now;
+                    rt_log("fg fall: start vy %.1f m/s disp %.2f m/frame fg_active %d async_flip %d fg_min_drawn %d",
+                           vy, disp, vk_fg_active(), cfg_bool("TOTK_FG_ASYNC_FLIP"), cfg_int("TOTK_FG_MIN_DRAWN")); }
+                frames++; if (-vy > vy_max) vy_max = -vy; if (disp > dp_max) dp_max = disp;
+            } else if (falling && vy > -2.0f) {
+                falling = 0;
+                rt_log("fg fall: end %.1f s, %d real frames, vy_max %.1f m/s, disp_max %.2f m/frame, cuts %d, "
+                       "fg_active %d (ghosting aqui: mira fg suspended/resumed y el video F9 del mismo tramo)",
+                       (double)(now - fall_start) / 1e9, frames, vy_max, dp_max, cuts, vk_fg_active());
+            }
+        }
+        last_ns = now; prev_y = s->pos[1];
+    }
     cam.have = true;
     memcpy(cam.pos, s->pos, sizeof cam.pos), memcpy(cam.fwd, s->fwd, sizeof cam.fwd);
     return cut;

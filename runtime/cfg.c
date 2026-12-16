@@ -156,6 +156,7 @@ static const char *const known[] = {
     "EXEFS",
     "EXIT_BUTTONS",
     "FEEDBACK",
+    "FG_ASYNC_FLIP",
     "FG_CACHE",
     "FG_DEBUG",
     "FG_DRAWN",
@@ -457,6 +458,7 @@ static const char *const known[] = {
     "USNAP_FAST",
     "VB_USED",
     "VERT_PLUS",
+    "VIDEO_RECORD",
     "VK_DYN_A2C",
     "VK_DYN_VERTEX",
     "VK_NO_FLOAT64",
@@ -508,6 +510,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FG_OBJECTS", "frame rate"},
     {"FG_PACING", "frame rate"},
     {"FG_MIN_DRAWN", "frame rate"},
+    {"FG_ASYNC_FLIP", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
     {"AI_TURN_FIX", "frame rate"},
@@ -522,6 +525,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"WINDOW_SIZE", "display"},
     {"SCREENSHOT", "display"},
     {"SCREENSHOT_DIR", "display"},
+    {"VIDEO_RECORD", "display"},
     {"PERF_OVERLAY", "display"},
     {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"},
@@ -846,7 +850,9 @@ static const CfgMeta metas[] = {
     {"FG_DRAWN", "job", "job|issued", RESTART},   // vk_backend.c present_main
     {"FG_OBJECTS", "1", "0|1", RESTART},   // vk_dlaa.c: per-object motion vectors for frame generation
     {"FG_PACING", "symmetric", "symmetric|legacy", LIVE},   // vk_backend.c present_pair: even gen/real spacing
-    {"FG_MIN_DRAWN", "50", "0..60", LIVE},   // vk_fg.cpp vk_fg_wanted: suspend FG below this drawn rate (0: never)
+    {"FG_MIN_DRAWN", "50", "0..60", LIVE},
+    {"FG_ASYNC_FLIP", "1", "0|1", RESTART},   // vk_backend.c present_main: flip pacing on its own thread (read at start)
+    {"VIDEO_RECORD", "1", "0|1", LIVE},   // F9 records 720p MP4 (video_record.cpp)   // vk_fg.cpp vk_fg_wanted: suspend FG below this drawn rate (0: never)
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},

@@ -35,6 +35,7 @@
 #ifdef _WIN32
 #include <vulkan/vulkan_win32.h>   // VK_EXT_full_screen_exclusive types
 #endif
+#include "video_record.h"
 #include "vk_fg.h"
 #include "vk_fx_times.h"
 
@@ -181,11 +182,12 @@ static VkSemaphore g_acquire[FRAMES];
 static struct { uint64_t img, frame, tl_after; int busy; } g_src[FRAMES];
 static unsigned g_frame;
 static int g_capture;
-static VkBuffer g_cap_buf;
-static VmaAllocation g_cap_alloc;
-static uint8_t *g_cap_ptr;
+static VkBuffer g_cap_buf[FRAMES];   // one per fence slot: video copies ride in flight without overwriting
+static VmaAllocation g_cap_alloc[FRAMES];
+static uint8_t *g_cap_ptr[FRAMES];
+static struct { int rec, gen, w, h; VkFormat fmt; uint64_t ts; } g_rec_pending[FRAMES];
 static VkDeviceSize g_cap_size;
-static int g_cap_w, g_cap_h, g_cap_valid;
+static int g_cap_w, g_cap_h, g_cap_valid, g_cap_slot;
 static volatile int32_t g_shot_want;       // F12 pressed, waiting for a game frame (screenshot block below)
 static int g_shot_pending[FRAMES];         // per fence slot: its submission holds a screenshot copy
 static int g_shot_w, g_shot_h;             // size of the pending copy (g_pl)
@@ -627,9 +629,12 @@ static void flip_locked(void) {
 
 static void free_capture(void) {
     VkCtx *c = vk_ctx();
-    if (g_cap_buf && c) vmaDestroyBuffer(c->vma, g_cap_buf, g_cap_alloc);
-    g_cap_buf = VK_NULL_HANDLE;
-    g_cap_ptr = NULL;
+    for (int i = 0; i < FRAMES; i++) {
+        if (g_cap_buf[i] && c) vmaDestroyBuffer(c->vma, g_cap_buf[i], g_cap_alloc[i]);
+        g_cap_buf[i] = VK_NULL_HANDLE;
+        g_cap_ptr[i] = NULL;
+        g_rec_pending[i].rec = 0;
+    }
     g_cap_size = 0;
     g_cap_valid = 0;
 }
@@ -740,7 +745,7 @@ static int build_swapchain(void) {
     // to two pairs (4 images) may be acquired while flip_main paces the earlier pair, so request minImageCount + 3
     // images so vkAcquireNextImageKHR never blocks on g_pl waiting for flip_main.
     int fg_images = vk_fg_engine() != VK_FG_OFF;
-    uint32_t extra = fg_images ? (rt_knob("FG_ASYNC_FLIP", "1") ? 3u : 2u) : 1u;
+    uint32_t extra = fg_images ? (cfg_bool("TOTK_FG_ASYNC_FLIP") ? 3u : 2u) : 1u;
     uint32_t count = caps.minImageCount + extra;
     if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
     if (count > 8) count = 8;
@@ -892,16 +897,19 @@ static void sync_barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, Vk
 static int ensure_capture_buffer(void) {
     VkCtx *c = vk_ctx();
     VkDeviceSize need = (VkDeviceSize)g_sc_ext.width * g_sc_ext.height * 4;
-    if (g_cap_buf && g_cap_size == need) return 1;
+    if (g_cap_buf[0] && g_cap_size == need) return 1;
     free_capture();
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = need, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
                                   .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
-    VmaAllocationInfo info;
-    if (vmaCreateBuffer(c->vma, &bi, &ai, &g_cap_buf, &g_cap_alloc, &info) != VK_SUCCESS) { g_cap_buf = VK_NULL_HANDLE; return 0; }
-    g_cap_ptr = info.pMappedData;
+    for (int i = 0; i < FRAMES; i++) {
+        VmaAllocationInfo info;
+        if (vmaCreateBuffer(c->vma, &bi, &ai, &g_cap_buf[i], &g_cap_alloc[i], &info) != VK_SUCCESS) { free_capture(); return 0; }
+        g_cap_ptr[i] = info.pMappedData;
+        if (!g_cap_ptr[i]) { free_capture(); return 0; }
+    }
     g_cap_size = need;
-    return g_cap_ptr != NULL;
+    return 1;
 }
 
 void vk_thumbs_enable(int n) {
@@ -1111,19 +1119,19 @@ static void shot_write(void *arg) {
 
 // g_pl held, the fence of the slot that held the copy has signalled: the pixels leave the host buffer and the PNG
 // is written by its own thread. The folder is TOTK_SCREENSHOT_DIR, else capturas beside the exe.
-static void shot_collect(void) {
+static void shot_collect(unsigned slot) {
     size_t n = (size_t)g_shot_w * (size_t)g_shot_h * 4;
     ShotJob *j = malloc(sizeof *j);
     if (!j || !(j->px = malloc(n))) { free(j); return; }
     j->w = g_shot_w, j->h = g_shot_h;
     VkCtx *c = vk_ctx();
-    vmaInvalidateAllocation(c->vma, g_cap_alloc, 0, VK_WHOLE_SIZE);
+    vmaInvalidateAllocation(c->vma, g_cap_alloc[slot], 0, VK_WHOLE_SIZE);
     int bgra = g_shot_fmt == VK_FORMAT_B8G8R8A8_UNORM || g_shot_fmt == VK_FORMAT_B8G8R8A8_SRGB;
-    if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr, j->px, n / 4, g_shot_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
+    if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr[slot], j->px, n / 4, g_shot_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
     else for (size_t i = 0; i < n; i += 4) {
-        j->px[i] = g_cap_ptr[i + (bgra ? 2 : 0)];
-        j->px[i + 1] = g_cap_ptr[i + 1];
-        j->px[i + 2] = g_cap_ptr[i + (bgra ? 0 : 2)];
+        j->px[i] = g_cap_ptr[slot][i + (bgra ? 2 : 0)];
+        j->px[i + 1] = g_cap_ptr[slot][i + 1];
+        j->px[i + 2] = g_cap_ptr[slot][i + (bgra ? 0 : 2)];
         j->px[i + 3] = 255;
     }
     char dir[PLAT_PATH_MAX];
@@ -1152,6 +1160,33 @@ static void shot_collect(void) {
     if (!plat_thread_spawn(shot_write, j, "screenshot", 0)) shot_write(j);   // no thread: write it here
 }
 
+
+// Video F9: la copia de ese slot ya completo; se reduce a 720p y se entrega al grabador etiquetada
+// real/generado. Corre en el present pero solo copia pixeles: codificar va en el hilo del grabador.
+static void rec_collect(unsigned slot) {
+    int w = g_rec_pending[slot].w, h = g_rec_pending[slot].h;
+    if (w <= 0 || h <= 0) return;
+    VkCtx *c = vk_ctx();
+    vmaInvalidateAllocation(c->vma, g_cap_alloc[slot], 0, VK_WHOLE_SIZE);
+    int ow = w > 1280 ? 1280 : w & ~1, oh = (int)((int64_t)h * ow / w) & ~1;
+    if (oh > 720) { oh = 720; ow = (int)((int64_t)w * oh / h) & ~1; }
+    if (ow <= 0 || oh <= 0) return;
+    uint8_t *px = malloc((size_t)ow * oh * 4);
+    if (!px) return;
+    int bgra = g_rec_pending[slot].fmt == VK_FORMAT_B8G8R8A8_UNORM || g_rec_pending[slot].fmt == VK_FORMAT_B8G8R8A8_SRGB;
+    const uint8_t *src = g_cap_ptr[slot];
+    for (int y = 0; y < oh; y++) {
+        int sy = (int)((int64_t)y * h / oh);
+        for (int x = 0; x < ow; x++) {
+            int sx = (int)((int64_t)x * w / ow);
+            const uint8_t *sp = src + ((size_t)sy * w + sx) * 4;
+            uint8_t *dp = px + ((size_t)y * ow + x) * 4;
+            dp[0] = sp[bgra ? 2 : 0]; dp[1] = sp[1]; dp[2] = sp[bgra ? 0 : 2]; dp[3] = 255;
+        }
+    }
+    gfx_video_frame(px, ow, oh, g_rec_pending[slot].gen, g_rec_pending[slot].ts);
+    free(px);
+}
 void vk_present_capture(int on) {
     plat_rmutex_lock(&g_pl);
     g_capture = on;
@@ -1162,7 +1197,7 @@ void vk_present_capture(int on) {
 int vk_present_captured(const uint8_t **px, int *w, int *h, VkFormat *fmt) {
     plat_rmutex_lock(&g_pl);
     int ok = g_cap_valid;
-    if (ok) { *px = g_cap_ptr; *w = g_cap_w; *h = g_cap_h; *fmt = g_sc_fmt; }
+    if (ok) { *px = g_cap_ptr[g_cap_slot]; *w = g_cap_w; *h = g_cap_h; *fmt = g_sc_fmt; }
     plat_rmutex_unlock(&g_pl);
     return ok;
 }
@@ -1173,11 +1208,11 @@ static void save_capture(const char *path) {
     uint8_t *px = malloc(n);
     if (!px) return;
     int bgra = g_sc_fmt == VK_FORMAT_B8G8R8A8_UNORM || g_sc_fmt == VK_FORMAT_B8G8R8A8_SRGB;
-    if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr, px, n / 4, g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
+    if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr[g_cap_slot], px, n / 4, g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
     else for (size_t i = 0; i < n; i += 4) {
-        px[i] = g_cap_ptr[i + (bgra ? 2 : 0)];
-        px[i + 1] = g_cap_ptr[i + 1];
-        px[i + 2] = g_cap_ptr[i + (bgra ? 0 : 2)];
+        px[i] = g_cap_ptr[g_cap_slot][i + (bgra ? 2 : 0)];
+        px[i + 1] = g_cap_ptr[g_cap_slot][i + 1];
+        px[i + 2] = g_cap_ptr[g_cap_slot][i + (bgra ? 0 : 2)];
         px[i + 3] = 255;
     }
     rt_write_png(path, px, (uint32_t)g_cap_w, (uint32_t)g_cap_h);
@@ -1258,8 +1293,9 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     }
     if (g_shot_pending[slot]) {   // the F12 copy of that submission is complete: write the PNG off this thread
         g_shot_pending[slot] = 0;
-        shot_collect();
+        shot_collect(slot);
     }
+    if (g_rec_pending[slot].rec) { g_rec_pending[slot].rec = 0; rec_collect(slot); }
 
     int cx = 0, cy = 0, cw = w, ch = h;
     if (crop && crop[2] > 0 && crop[3] > 0) { cx = crop[0]; cy = crop[1]; cw = crop[2]; ch = crop[3]; }
@@ -1282,7 +1318,8 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         g_overlay_on = overlay;
     }
     int shot = pair != 1 && plat_xchg32(&g_shot_want, 0);   // F12: the game frame, never a generated picture
-    int cap = (g_capture || menu_shot || shot) && ensure_capture_buffer();
+    int rec = gfx_video_recording();
+    int cap = (g_capture || menu_shot || shot || rec) && ensure_capture_buffer();
     if (shot && !cap) rt_log("gfx: screenshot dropped: no host buffer for the copy");
     int thumb = pair != 1 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
 
@@ -1367,7 +1404,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                      VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         VkBufferImageCopy bc = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
                                 .imageExtent = {g_sc_ext.width, g_sc_ext.height, 1}};
-        vkCmdCopyImageToBuffer(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_cap_buf, 1, &bc);
+        vkCmdCopyImageToBuffer(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_cap_buf[slot], 1, &bc);
         last = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         last_stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
         last_write = 0;
@@ -1415,13 +1452,21 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         rt_log("gfx: present submit failed (%d)", (int)r);
     }
     g_frame++;
+    if (rec && cap && r == VK_SUCCESS) {
+        g_rec_pending[slot].rec = 1;
+        g_rec_pending[slot].gen = pair == 1;
+        g_rec_pending[slot].w = (int)g_sc_ext.width, g_rec_pending[slot].h = (int)g_sc_ext.height;
+        g_rec_pending[slot].fmt = g_sc_fmt;
+        g_rec_pending[slot].ts = kern_now_ns();
+    }
     if (shot && cap && r == VK_SUCCESS) {
         g_shot_pending[slot] = 1;   // collected when this slot's fence is waited for at a later present
         g_shot_w = (int)g_sc_ext.width, g_shot_h = (int)g_sc_ext.height, g_shot_fmt = g_sc_fmt;
     }
     if (cap && (g_capture || menu_shot)) {
         vkWaitForFences(c->device, 1, &g_fence[slot], VK_TRUE, 5000000000ull);
-        vmaInvalidateAllocation(c->vma, g_cap_alloc, 0, VK_WHOLE_SIZE);
+        vmaInvalidateAllocation(c->vma, g_cap_alloc[slot], 0, VK_WHOLE_SIZE);
+        g_cap_slot = (int)slot;
         g_cap_w = (int)g_sc_ext.width;
         g_cap_h = (int)g_sc_ext.height;
         g_cap_valid = 1;

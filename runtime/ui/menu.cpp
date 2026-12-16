@@ -1008,6 +1008,8 @@ static void tab_screen(float scale) {
     opt_choice_list("TOTK_ANISO", UI_MENU_ANISO, aniso, aniso_names, 5, UI_MENU_ANISO_DESC);
     row_shadow_scale();
     row_shadow_range();
+    row_grass_range();
+    row_draw_distance();
     opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");
     static const UiTextId ao[] = {UI_MENU_AO_SSAO, UI_MENU_AO_HBAO_PLUS, UI_MENU_AO_XEGTAO};
@@ -1550,6 +1552,7 @@ static void tab_advanced(float scale) {
     opt_choice("TOTK_ONE_PER_CORE", UI_MENU_ONE_PER_CORE, ab, 3, UI_MENU_ONE_PER_CORE_DESC);
     opt_choice("TOTK_KWORK", UI_MENU_KWORK, ab, 3, UI_MENU_KWORK_DESC);
     opt_toggle("TOTK_TIMER_1MS", UI_MENU_TIMER_1MS, UI_MENU_TIMER_1MS_DESC);
+    opt_toggle("TOTK_FG_ASYNC_FLIP", UI_MENU_FG_ASYNC_FLIP, UI_MENU_FG_ASYNC_FLIP_DESC);
 
     opt_group(UI_MENU_GROUP_SHADERS);
     static const UiTextId wait[] = {UI_MENU_PIPE_WAIT_DEFAULT, UI_MENU_PIPE_WAIT_DRAW};
