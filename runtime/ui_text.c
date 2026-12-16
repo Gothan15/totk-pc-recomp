@@ -95,28 +95,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps drawn, %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
-    [UI_MENU_LEGION_GROUP] = "Legion preset",
-    [UI_MENU_LEGION_APPLY] = "Apply Legion 1080p/144 preset",
-    [UI_MENU_LEGION_APPLY_DESC] = "One coherent set for a Legion with a GTX 1660 Ti at 1920 x 1080 on a 144 Hz panel: "
-                                  "120 fps cap with FSR 3 frame generation, XeGTAO ambient occlusion at medium, light "
-                                  "volumetric fog, 1024 shadow map at scale 2 with the cascades reaching 400 m, SMAA "
-                                  "T2x, moderate reflections and light god rays. Before anything changes, totk.ini is "
-                                  "copied to totk.ini.before-legion beside it; if that copy cannot be made and "
-                                  "verified, nothing is applied. A copy already there is kept, so applying twice "
-                                  "still restores the state from before the first apply. Resolution, shadows and fog "
-                                  "apply after a restart; the rest at once.\nPerformance: frame generation doubles the "
-                                  "pictures shown for some GPU and CPU time per generated picture; medium AO, light "
-                                  "fog and light god rays keep the effects' cost bounded on this card.",
-    [UI_MENU_LEGION_RESTORE] = "Restore settings from before the preset",
-    [UI_MENU_LEGION_RESTORE_DESC] = "Puts every setting the Legion preset changed back to exactly what "
-                                    "totk.ini.before-legion holds: its value there, or unset when the copy has no "
-                                    "line for it. Settings the preset did not touch keep their current values, "
-                                    "including changes made since. The copy is deleted once the restore is written, "
-                                    "so the next apply makes a fresh one. Resolution, shadows and fog apply after a "
-                                    "restart; the rest at once.\nPerformance: back to whatever the restored settings "
-                                    "cost; nothing runs for the restore itself.",
-    [UI_MENU_LEGION_NO_BACKUP] = "No backup copy yet: apply the preset first",
-    [UI_MENU_LEGION_APPLIED] = "Applied", [UI_MENU_LEGION_RESTORED] = "Restored",
     [UI_MENU_OUTPUT_RES] = "Game resolution",
     [UI_MENU_OUTPUT_RES_DESC] = "The size the game draws its picture and interface in. Above 1920 x 1080 the game needs "
                                 "more video memory and GPU time. A wider size (21:9) widens the camera's view and moves "
@@ -166,7 +144,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_PRESET] = "Colour profile",
     [UI_MENU_COLOR_PRESET_DESC] = "Sets the four values below. Vivid: more contrast and saturation, shadows opened a "
                                   "little (made for OLED screens). Clarity: a little more contrast, saturation and "
-                                  "brightness. Natural runs a neutral colour correction (deband, clarity, a gentle filmic curve); Natural Cold is the same chain pushed blue, coldest in the shadows. Awakened is the BotW Awakened 0.9 ReShade preset's colour chain (warm-neutral, with its AmbientLight glow); pair it with the SSDO ambient occlusion for the whole preset. Moving a value makes the profile Custom. The HUD changes with the picture; "
+                                  "brightness. Natural runs a neutral colour correction (deband, clarity, a gentle filmic curve); Natural Cold is the same chain pushed blue, coldest in the shadows. Awakened is the BotW Awakened 0.9 ReShade preset's colour chain (warm-neutral, with its AmbientLight glow). Moving a value makes the profile Custom. The HUD changes with the picture; "
                                   "this menu does not.\nPerformance: the colour pass measured about 0.92 ms of GPU time per real frame; the sliders below add no cost.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
@@ -179,16 +157,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_SATURATION_DESC] = "Colour strength against grey; 100 % leaves it.\nPerformance: negligible impact.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.\nPerformance: negligible impact.",
-    [UI_MENU_COLOR_AUTO_EXP] = "Auto exposure",
-    [UI_MENU_COLOR_AUTO_EXP_DESC] = "A GPU histogram of each frame eases the exposure part-way towards a steady average brightness: dark places lift, bright fields barely darken, and the scene keeps its own mood.\nPerformance: about 0.1-0.3 ms of GPU time with the grade; turning it off frees a little.",
-    [UI_MENU_COLOR_AUTO_SPEED] = "Auto exposure speed",
-    [UI_MENU_COLOR_AUTO_SPEED_DESC] = "How fast the auto exposure adapts when the scene brightness changes.\nPerformance: no impact.",
-    [UI_MENU_COLOR_AUTO_COMP] = "Auto exposure compensation",
-    [UI_MENU_COLOR_AUTO_COMP_DESC] = "Biases the auto exposure target brighter or darker, in hundredths of a stop.\nPerformance: no impact.",
-    [UI_MENU_CHROMATIC_ABERRATION] = "Chromatic aberration",
-    [UI_MENU_CHROMATIC_ABERRATION_DESC] = "Lens-style colour fringing on the present colour pass: red and blue separate radially, none at the centre and most at the corners, scaled to the picture height. The HUD is part of the picture and fringes with it; the title and game menus get none. 0 is off; start around 25. Applies at once. Not on an HDR10 output.\nPerformance: two extra texture taps inside the colour pass, well under 0.1 ms of GPU time at 1080p; turning it off frees that (and the whole pass when nothing else asks for it).",
-    [UI_MENU_FILM_GRAIN] = "Film grain",
-    [UI_MENU_FILM_GRAIN_DESC] = "Animated monochrome grain over the finished picture, strongest in shadows and midtones and easing off in highlights, a new pattern every frame including generated ones. The title and game menus get none. 0 is off; start around 25. Applies at once. Not on an HDR10 output.\nPerformance: a hash per pixel inside the colour pass, well under 0.1 ms of GPU time at 1080p; turning it off frees that (and the whole pass when nothing else asks for it).",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
@@ -211,14 +179,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PCSS_DESC] = "Sun shadows sharp where an object meets the ground and softer the further the shadow falls "
                           "(PCSS). 0 keeps the game's filter. Takes effect at the next start.\nPerformance: costs GPU time; lowering or turning it off frees frames.",
     [UI_MENU_AO] = "Ambient occlusion",
-    [UI_MENU_AO_DESC] = "Choose the game's SSAO, the Vulkan HBAO+ style effect, XeGTAO with depth-aware filtering, or SSDO (the BotW Awakened preset's PPFX directional occlusion with coloured light bounce, wide and soft). The Vulkan modes occlude ambient light only, fade out with distance so the fog is not darkened, and follow the light's elevation.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame (1.8 to 9.5 depending on the scene); lowering the quality or turning it off frees the most frames.",
+    [UI_MENU_AO_DESC] = "Choose the game's SSAO, the Vulkan HBAO+ style effect or XeGTAO with depth-aware filtering. The Vulkan modes occlude ambient light only, fade out with distance so the fog is not darkened, and follow the light's elevation.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame (1.8 to 9.5 depending on the scene); lowering the quality or turning it off frees the most frames.",
     [UI_MENU_AO_SSAO] = "SSAO (Game)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO quality",
     [UI_MENU_AO_QUALITY_DESC] = "Higher presets sample more directions and take more GPU time.\nPerformance: XeGTAO on high measured about 5.3 ms of GPU time per frame; each step down frees GPU time.",
-    [UI_MENU_AO_ADAPTIVE] = "Adaptive XeGTAO quality",
-    [UI_MENU_AO_ADAPTIVE_DESC] = "While frame times stay long, XeGTAO steps down from the quality above (never above it, never below low) and steps back up when there is headroom again, with a pause between steps so it does not oscillate. Off by default; the quality above is then used as set.\nPerformance: trades occlusion detail for frames only while the frame time needs it; off, it costs nothing.",
     [UI_MENU_AO_LOW] = "Low",
     [UI_MENU_AO_MEDIUM] = "Medium",
     [UI_MENU_AO_HIGH] = "High",
@@ -230,14 +196,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.\nPerformance: together with AO it measured about 5.3 ms of GPU time per frame on high; turning it off frees GPU time.",
-    [UI_MENU_WATER_REFLECTIONS] = "Water reflections",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "The world mirrored on the water, which the game's own water does not do. "
-                                       "Natural keeps the ripples in the reflection, Clear fewer of them. Only what "
-                                       "is on screen can be reflected, so reflections fade toward the picture's edges. "
-                                       "Applies at once.\nPerformance: the water pass measured about 0.49 ms of GPU time per frame.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Clear",
     [UI_MENU_SURFACE_REFLECTIONS] = "Surface reflections",
-    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The same on smooth surfaces: polished stone, ice, metal. Soft blurs the "
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The world mirrored on smooth surfaces: polished stone, ice, metal. Soft blurs the "
                                          "reflection more on rougher surfaces, Sharp mirrors on every smooth one. "
                                          "Applies at once.\nPerformance: costs GPU time depending on the scene; turning it off frees frames in polished interiors.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
@@ -250,9 +210,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG] = "Volumetric fog",
     [UI_MENU_VOL_FOG_DESC] = "Our own volumetric fog replacing the game's: the native distance fog, height fog and volume mask are turned off in the open-world palettes and a raymarched fog takes their place, pooling in low ground, drifting in banks, tinted by the scene's light and lit toward the sun or moon, covering the horizon where geometry stops. Caves keep their authored fog. Light is restrained, Strong banks thicker. With light shafts also on, the fog's sun glow eases off so the light is not doubled. Read at start, because the palettes load once.\nPerformance: a raymarch at half resolution; expect a few tenths of a millisecond of GPU in Light, more in Strong. Vanilla is free.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Light", [UI_MENU_VOL_FOG_STRONG] = "Strong",
-    [UI_MENU_VOL_CLOUDS] = "Volumetric clouds (light)",
-    [UI_MENU_VOL_CLOUDS_DESC] = "A light band of volumetric clouds in the same half-resolution march as the volumetric fog: a deck above the camera and a thinner sea below it, broken into drifting puffs with sky between them. It works with the fog vanilla (the game's fog untouched) or together with our fog. A bank in front of the sun cuts the light shafts, as a real cloud would. Applies at once.\nPerformance: off by default; in Light expect a few tenths of a millisecond of GPU at 1080p (the nubes row of fx times when the fog is vanilla; under 1 ms is the target). Off is free.",
-    [UI_MENU_VOL_CLOUDS_LIGHT] = "Light",
 
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
@@ -266,10 +223,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "the recommended point: the same blade reach for 36 % of the 400 % map area. "
                                  "Past it you pay area for map detail and the far ring, not for blades. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); 240 % is the sweet spot, 400 % costs CPU, GPU and heap for no more blades.",
-    [UI_MENU_DARK_NIGHTS] = "Darker nights",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Real dark nights for the open world: gives the surface climates the authored palette time tables palette mods use, then darkens and neutralises the night palettes so the night is dark rather than blue. The day, too, takes the authored palettes. Where a region's own palettes are not in the pack as served, a fallback authored table is assigned instead so that climate's night darkens too (the log names each one). Scripted palettes keep their authored look. Takes effect on next start.\nPerformance: negligible impact.",
-    [UI_MENU_DARK_NIGHTS_LIGHT] = "Light (0.7x)",
-    [UI_MENU_DARK_NIGHTS_STRONG] = "Strong (0.45x)",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
                                    "Higher scales the display and load radii (1.20x, 1.35x, 1.50x, 2.00x) and widens the LOD middle "
@@ -915,14 +868,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MIRROR_LAZY_DESC] = "Discrete GPU, mirror memory mode: copies only the 64 KiB granules of a mirror the replay touches, each on its first use, instead of the whole pool. Count copies as Off and logs the granules On would keep. A reader that declares fewer bytes than the GPU reads gets stale VRAM. Read at start (mirror_lazy).\nPerformance and stability: experimental; it can help or hurt depending on the machine, test it A/B.",
     [UI_MENU_MIRROR_LAZY_COUNT] = "Count only",
     [UI_MENU_DEBUG_ALL] = "Every performance diagnostic",
-    [UI_MENU_DEBUG_ALL_DESC] = "One switch for a session that has to show where the frame time goes: turns on trace (perf,gfx,sched,present), the flight recorder, pass crumbs, fx_times, the shadow census, fg_times, core_diag, plugin_trace and addr_report, whatever their own rows say. A key set in the environment still wins, so one diagnostic can be turned off under it. Vulkan validation and the visual debug views stay out: they change what is measured. Read at start (debug_all), so it needs a restart.\nPerformance: this is diagnostics; it costs performance and fills the log, turn it off for real play.",
+    [UI_MENU_DEBUG_ALL_DESC] = "One switch for a session that has to show where the frame time goes: turns on trace (perf,gfx,sched,present), the flight recorder, pass crumbs, fx_times, fg_times, core_diag, plugin_trace and addr_report, whatever their own rows say. A key set in the environment still wins, so one diagnostic can be turned off under it. Vulkan validation and the visual debug views stay out: they change what is measured. Read at start (debug_all), so it needs a restart.\nPerformance: this is diagnostics; it costs performance and fills the log, turn it off for real play.",
     [UI_MENU_FX_TIMES] = "Effect GPU times in the log",
-    [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, far shadows, water, SSR, god rays, SMAA, the depth sharpening capture, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
-    [UI_MENU_SHADOW_CENSUS] = "Shadow caster census in the log",
-    [UI_MENU_SHADOW_CENSUS_DESC] = "Counts the game's sun-shadow passes per cascade (draws, instances, estimated triangles, program families and the uniform slots that change between cascades) and logs them as shadow census lines, for the own-shadow-map plan. The first log line says whether it is on and which way it was set. Read at start (shadow_census).\nPerformance: this is diagnostics; it costs a little on every draw and fills the log, turn it off for real play.",
-    [UI_MENU_SHADOW_FAR] = "Far shadows",
-    [UI_MENU_SHADOW_FAR_DESC] = "The game's sun shadows end where its last cascade does (160 m at the game's range), so distant hills, trees and ruins cast nothing and the far ground looks flat. Own draws the port's own shadow map for that far ground, past the game's cascades; Own+ reaches further with a larger map. Applies at once (shadow_far).\nPerformance: costs GPU time and video memory, Own+ more than Own; turning it off frees frames, most in open country.",
-    [UI_MENU_SHADOW_FAR_OWN] = "Own", [UI_MENU_SHADOW_FAR_OWN_PLUS] = "Own+",
+    [UI_MENU_FX_TIMES_DESC] = "Times the GPU work of the host effects (contact shadows/AO, SSR, god rays, SMAA, the colour pass) with timestamp queries: about every ten seconds a fx times log line gives each effect's mean and max milliseconds. Read at start (fx_times).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_FG_TIMES] = "Frame generation times in the log",
     [UI_MENU_FG_TIMES_DESC] = "Every 600 generated frames a log line gives frame generation's GPU times and the recording time. Off turns its GPU timestamps off. Read at start (fg_times).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
     [UI_MENU_FG_CACHE] = "Frame generation view cache",
@@ -939,8 +887,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_ADDR_REPORT_DESC] = "Logs the GPU address map for device faults. Read at start (addr_report).\nPerformance: diagnostics; fills the log.",
     [UI_MENU_CONSOLE] = "Keep the console window",
     [UI_MENU_CONSOLE_DESC] = "Keeps the console window of a game run and shows no loading window. Read at start (console).\nPerformance: this is diagnostics; it costs a little and fills the log, turn it off for real play.",
-    [UI_MENU_SHARPEN_DEPTH] = "Depth-aware sharpening",
-    [UI_MENU_SHARPEN_DEPTH_DESC] = "Sharpens the picture by scene depth on the present colour pass: near and middle ground get the full amount, the far distance much less, and the sky, title and game menus none. Neighbours across a depth edge do not count, so silhouettes grow no halo. The HUD shares the scene's depth, so it is only kept in check by the same halo limit. 0 is off; start around 40. Applies at once (sharpen_depth). Not on an HDR10 output.\nPerformance: about 0.1-0.2 ms of GPU time at 1080p (a depth copy plus the sharpening in the colour pass); turning it off frees that.",
     [UI_MENU_MODS_REBUILD] = "Rebuild mods at start",
     [UI_MENU_MODS_REBUILD_DESC] = "Automatic rebuilds a mod whose code is not built yet when the game starts. Off never starts that rebuild. Read at start (mods_rebuild).\nStability: rebuilds mods with unbuilt code at start; takes minutes the first time.",
     [UI_MENU_QUICKLOAD_KEY_DESC] = "The key that loads the quick save again; F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves it without a key. While quick save is on, the key does nothing else (a note shows when a binding also uses it). totk.ini takes any key name of the bindings (quickload_key).\nPerformance: no impact.",
@@ -1101,7 +1047,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Выберите SSAO игры, эффект в стиле HBAO+ или XeGTAO с фильтрацией по глубине.",
     [UI_MENU_AO_SSAO] = "SSAO (игра)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Качество XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "Высокое качество использует больше направлений и сильнее нагружает GPU.",
     [UI_MENU_AO_LOW] = "Низкое",
@@ -1115,11 +1061,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Контактные тени",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Мелкие тени от солнца, которых нет на картах теней: у ног, под камнями, в траве и "
                                      "складках. Считаются по экрану после освещения. Действует после перезапуска.",
-    [UI_MENU_WATER_REFLECTIONS] = "Отражения на воде",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "Мир отражается в воде, чего сама игра не делает. «Естественные» сохраняют рябь "
-                                       "в отражении, «Чистые» — меньше ряби. Отразиться может только то, что есть на "
-                                       "экране, поэтому к краям кадра отражения гаснут. Действует сразу.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Естественные", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Чистые",
     [UI_MENU_SURFACE_REFLECTIONS] = "Отражения на поверхностях",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "То же на гладких поверхностях: полированный камень, лёд, металл. «Мягкие» "
                                          "сильнее размывают отражение на шероховатых поверхностях, «Резкие» дают "
@@ -2353,7 +2294,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Escolha o SSAO do jogo, o efeito no estilo HBAO+ ou XeGTAO com filtragem por profundidade.",
     [UI_MENU_AO_SSAO] = "SSAO (jogo)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Qualidade XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "Predefinições mais altas amostram mais direções e usam mais tempo de GPU.",
     [UI_MENU_AO_LOW] = "Baixa",
@@ -2377,11 +2318,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequenas sombras do sol que os mapas de sombra não pegam: nos pés, sob pedras, "
                                      "na grama e em dobras. Traçadas na tela depois da iluminação. Vale no próximo "
                                      "início.",
-    [UI_MENU_WATER_REFLECTIONS] = "Reflexos na água",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "O mundo espelhado na água, o que a água do próprio jogo não faz. Natural mantém "
-                                       "as ondulações no reflexo, Limpo menos delas. Só o que está na tela pode ser "
-                                       "refletido, então os reflexos somem perto das bordas da imagem. Vale na hora.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Limpo",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflexos em superfícies",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "O mesmo em superfícies lisas: pedra polida, gelo, metal. Suave desfoca mais "
                                          "o reflexo nas superfícies mais ásperas, Nítido espelha em toda superfície "
@@ -3219,7 +3155,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "选择游戏原生 SSAO、HBAO+ 风格效果，或使用深度感知滤波的 XeGTAO。",
     [UI_MENU_AO_SSAO] = "SSAO（游戏原生）",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO 质量",
     [UI_MENU_AO_QUALITY_DESC] = "更高的预设会采样更多方向，占用更多 GPU 时间。",
     [UI_MENU_AO_LOW] = "低",
@@ -3237,10 +3173,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_DRAW_DISTANCE_EXTENDED] = "扩展 (1.50x)",
     [UI_MENU_CONTACT_SHADOWS] = "接触阴影",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "阴影贴图遗漏的细小太阳阴影：脚下、石头下、草丛和褶皱中。在光照之后于屏幕空间追踪。下次启动时生效。",
-    [UI_MENU_WATER_REFLECTIONS] = "水面反射",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "让世界倒映在水面上，游戏自身的水面没有这种倒影。“自然”保留倒影中的波纹，“清晰”波纹更少。"
-                                       "只有画面内的内容才能被反射，因此倒影在画面边缘会淡出。立即生效。",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "自然", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "清晰",
     [UI_MENU_SURFACE_REFLECTIONS] = "表面反射",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "同样作用于光滑表面：抛光石材、冰、金属。“柔和”在较粗糙的表面上让倒影更模糊，"
                                          "“锐利”让每个光滑表面都像镜子。立即生效。",
@@ -3519,7 +3451,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Wählt das SSAO des Spiels, den HBAO+-ähnlichen Effekt oder XeGTAO mit tiefenabhängiger Filterung.",
     [UI_MENU_AO_SSAO] = "SSAO (Spiel)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO-Qualität",
     [UI_MENU_AO_QUALITY_DESC] = "Höhere Stufen prüfen mehr Richtungen und benötigen mehr GPU-Zeit.",
     [UI_MENU_AO_LOW] = "Niedrig",
@@ -4511,7 +4443,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Choisit le SSAO du jeu, l’effet de type HBAO+ ou XeGTAO avec filtrage selon la profondeur.",
     [UI_MENU_AO_SSAO] = "SSAO (jeu)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Qualité XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "Les préréglages élevés échantillonnent plus de directions et demandent plus de temps GPU.",
     [UI_MENU_AO_LOW] = "Faible",
@@ -5422,30 +5354,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps dibujados, %.0f mostrados",
     [UI_MENU_GRAPHICS] = "Imagen",
-    [UI_MENU_LEGION_GROUP] = "Preset Legion",
-    [UI_MENU_LEGION_APPLY] = "Aplicar preset Legion 1080p/144",
-    [UI_MENU_LEGION_APPLY_DESC] = "Un conjunto coherente para una Legion con GTX 1660 Ti a 1920 x 1080 en un panel de "
-                                  "144 Hz: límite de 120 fps con generación de fotogramas FSR 3, oclusión ambiental "
-                                  "XeGTAO en medio, niebla volumétrica ligera, mapa de sombras 1024 a escala 2 con las "
-                                  "cascadas hasta 400 m, SMAA T2x, reflejos moderados y rayos de luz ligeros. Antes de "
-                                  "cambiar nada, totk.ini se copia a totk.ini.before-legion a su lado; si esa copia no "
-                                  "se puede hacer y verificar, no se aplica nada. Una copia ya existente se conserva, "
-                                  "así que aplicar dos veces sigue restaurando el estado anterior a la primera vez. La "
-                                  "resolución, las sombras y la niebla se aplican tras reiniciar; el resto, al "
-                                  "momento.\nRendimiento: la generación de fotogramas duplica las imágenes mostradas a "
-                                  "cambio de algo de GPU y CPU por imagen generada; el AO medio, la niebla ligera y los "
-                                  "rayos ligeros mantienen acotado el coste de los efectos en esta tarjeta.",
-    [UI_MENU_LEGION_RESTORE] = "Restaurar ajustes anteriores al preset",
-    [UI_MENU_LEGION_RESTORE_DESC] = "Devuelve cada ajuste que cambió el preset Legion a exactamente lo que guarda "
-                                    "totk.ini.before-legion: su valor ahí, o sin definir si la copia no tiene línea "
-                                    "para él. Los ajustes que el preset no tocó conservan sus valores actuales, "
-                                    "incluidos los cambios hechos desde entonces. La copia se borra cuando la "
-                                    "restauración queda escrita, así que la próxima aplicación hace una nueva. La "
-                                    "resolución, las sombras y la niebla se aplican tras reiniciar; el resto, al "
-                                    "momento.\nRendimiento: vuelve a lo que cuesten los ajustes restaurados; la "
-                                    "restauración en sí no ejecuta nada.",
-    [UI_MENU_LEGION_NO_BACKUP] = "Aún no hay copia: aplica primero el preset",
-    [UI_MENU_LEGION_APPLIED] = "Aplicado", [UI_MENU_LEGION_RESTORED] = "Restaurado",
     [UI_MENU_OUTPUT_RES] = "Resolución del juego",
     [UI_MENU_OUTPUT_RES_DESC] = "El tamaño en el que el juego dibuja su imagen e interfaz. Por encima de 1920 x 1080 "
                                 "el juego necesita más memoria de vídeo y tiempo de GPU. Un formato más ancho (21:9) "
@@ -5509,7 +5417,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_PRESET] = "Perfil de color",
     [UI_MENU_COLOR_PRESET_DESC] = "Fija los cuatro valores de abajo. Vivo: más contraste y saturación, sombras algo "
                                   "más abiertas (pensado para pantallas OLED). Claridad: algo más de contraste, "
-                                  "saturación y brillo. Natural aplica una corrección de color neutra (deband, claridad, curva fílmica suave); Natural Frío es la misma cadena empujada al azul, sobre todo en las sombras. Awakened es la cadena de color del preset ReShade BotW Awakened 0.9 (cálida neutra, con su resplandor AmbientLight); combínala con la oclusión ambiental SSDO para el preset completo. Cambiar un valor pasa el perfil a Personalizado. El HUD "
+                                  "saturación y brillo. Natural aplica una corrección de color neutra (deband, claridad, curva fílmica suave); Natural Frío es la misma cadena empujada al azul, sobre todo en las sombras. Awakened es la cadena de color del preset ReShade BotW Awakened 0.9 (cálida neutra, con su resplandor AmbientLight). Cambiar un valor pasa el perfil a Personalizado. El HUD "
                                   "cambia con la imagen; este menú no.\nRendimiento: el pase de color midió unos 0,92 ms de GPU por fotograma real; los ajustes de abajo no añaden coste.",
     [UI_MENU_COLOR_DEFAULT] = "El del juego",
     [UI_MENU_COLOR_VIVID] = "Vivo (OLED)",
@@ -5527,16 +5435,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Por debajo de 1 aclara los tonos oscuros y medios, por encima de 1 los oscurece; 1 "
                                  "los deja igual.\nRendimiento: impacto despreciable.",
-    [UI_MENU_COLOR_AUTO_EXP] = "Exposición automática",
-    [UI_MENU_COLOR_AUTO_EXP_DESC] = "Un histograma GPU de cada fotograma acerca la exposición solo en parte a un brillo medio estable: los sitios oscuros se aclaran, los campos luminosos apenas se oscurecen y la escena conserva su ambiente.\nRendimiento: unos 0,1-0,3 ms de GPU con el grade; apagarla libera un poco.",
-    [UI_MENU_COLOR_AUTO_SPEED] = "Velocidad de exposición automática",
-    [UI_MENU_COLOR_AUTO_SPEED_DESC] = "Lo rápido que se adapta la exposición automática al cambiar el brillo de la escena.\nRendimiento: sin impacto.",
-    [UI_MENU_COLOR_AUTO_COMP] = "Compensación de exposición automática",
-    [UI_MENU_COLOR_AUTO_COMP_DESC] = "Desplaza el objetivo de la exposición automática a más claro o más oscuro, en centésimas de paso.\nRendimiento: sin impacto.",
-    [UI_MENU_CHROMATIC_ABERRATION] = "Aberración cromática",
-    [UI_MENU_CHROMATIC_ABERRATION_DESC] = "Franjas de color tipo lente en el pase de color del present: el rojo y el azul se separan radialmente, nada en el centro y lo máximo en las esquinas, escalado a la altura de la imagen. El HUD forma parte de la imagen y se franja con ella; el título y los menús del juego no reciben nada. 0 lo apaga; empieza sobre 25. Se aplica al momento. No actúa con salida HDR10.\nRendimiento: dos lecturas de textura extra dentro del pase de color, muy por debajo de 0,1 ms de GPU a 1080p; apagarlo libera eso (y el pase entero si nada más lo pide).",
-    [UI_MENU_FILM_GRAIN] = "Grano de película",
-    [UI_MENU_FILM_GRAIN_DESC] = "Grano monocromo animado sobre la imagen terminada, más fuerte en sombras y tonos medios y más suave en las luces, con un patrón nuevo en cada fotograma, también en los generados. El título y los menús del juego no reciben nada. 0 lo apaga; empieza sobre 25. Se aplica al momento. No actúa con salida HDR10.\nRendimiento: un hash por píxel dentro del pase de color, muy por debajo de 0,1 ms de GPU a 1080p; apagarlo libera eso (y el pase entero si nada más lo pide).",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Salida HDR",
     [UI_MENU_HDR_DESC] = "Luces brillantes en una pantalla HDR. Requiere el HDR activado en Windows («Usar HDR») o un "
@@ -5561,14 +5459,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_PCSS_DESC] = "Sombras del sol nítidas donde un objeto toca el suelo y más suaves cuanto más lejos cae la "
                           "sombra (PCSS). 0 mantiene el filtro del juego. Se aplica en el próximo inicio.\nRendimiento: cuesta GPU; bajarlo o apagarlo libera fotogramas.",
     [UI_MENU_AO] = "Oclusión ambiental",
-    [UI_MENU_AO_DESC] = "Elige el SSAO del juego, el efecto de estilo HBAO+, XeGTAO con filtrado por profundidad o SSDO (la oclusión direccional PPFX del preset BotW Awakened, con rebote de luz coloreado, amplia y suave). Los modos Vulkan ocluyen solo la luz ambiental, se desvanecen con la distancia para no oscurecer la niebla y siguen la elevación de la luz.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma (entre 1,8 y 9,5 según la escena); bajar la calidad o apagarlo es lo que más fotogramas libera.",
+    [UI_MENU_AO_DESC] = "Elige el SSAO del juego, el efecto de estilo HBAO+ o XeGTAO con filtrado por profundidad. Los modos Vulkan ocluyen solo la luz ambiental, se desvanecen con la distancia para no oscurecer la niebla y siguen la elevación de la luz.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma (entre 1,8 y 9,5 según la escena); bajar la calidad o apagarlo es lo que más fotogramas libera.",
     [UI_MENU_AO_SSAO] = "SSAO (juego)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Calidad de XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "Los ajustes más altos muestrean más direcciones y requieren más tiempo de GPU.\nRendimiento: XeGTAO en alto midió unos 5,3 ms de GPU por fotograma; cada escalón que bajas libera GPU.",
-    [UI_MENU_AO_ADAPTIVE] = "Calidad adaptativa de XeGTAO",
-    [UI_MENU_AO_ADAPTIVE_DESC] = "Mientras el tiempo de fotograma se mantenga alto, XeGTAO baja escalones desde la calidad de arriba (nunca por encima de ella ni por debajo de baja) y vuelve a subir cuando sobra margen, con una pausa entre escalones para no oscilar. Apagada por defecto; entonces se usa la calidad de arriba tal cual.\nRendimiento: cambia detalle de oclusión por fotogramas solo mientras el tiempo de fotograma lo pide; apagada no cuesta nada.",
     [UI_MENU_AO_LOW] = "Baja",
     [UI_MENU_AO_MEDIUM] = "Media",
     [UI_MENU_AO_HIGH] = "Alta",
@@ -5594,12 +5490,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "alcance de briznas por el 36 % del área del mapa al 400 %. Más allá pagas área "
                                  "por detalle del mapa y el anillo lejano, no por briznas. Se aplica en el "
                                  "próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); 240 % es el punto dulce, 400 % cuesta CPU, GPU y memoria sin más briznas.",
-    [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
-    [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. "
-                                       "Natural conserva las ondas en el reflejo, Claro deja menos. Solo se puede reflejar "
-                                       "lo que está en pantalla, así que los reflejos se desvanecen hacia los bordes de la "
-                                       "imagen. Se aplica al momento.\nRendimiento: el pase de agua midió unos 0,49 ms de GPU por fotograma.",
-    [UI_MENU_WATER_REFLECTIONS_NATURAL] = "Natural", [UI_MENU_WATER_REFLECTIONS_CLEAR] = "Claro",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflejos en superficies",
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "Lo mismo en superficies lisas: piedra pulida, hielo, metal. Suave difumina "
                                          "más el reflejo en las superficies más rugosas, Nítido refleja en todas las lisas. "
@@ -5612,14 +5502,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG] = "Niebla volumétrica",
     [UI_MENU_VOL_FOG_DESC] = "Niebla volumétrica propia en lugar de la del juego: la niebla de distancia, la de altura y la máscara de volumen nativas se apagan en las paletas del mundo abierto y una niebla por raymarching ocupa su sitio, acumulándose en las zonas bajas, a la deriva en bancos, teñida por la luz de la escena e iluminada hacia el sol o la luna, y cubriendo el horizonte donde la geometría se acaba. Las cuevas conservan su niebla de autor. Ligera es contenida, Fuerte forma bancos más espesos. Con los haces de luz también encendidos, el resplandor solar de la niebla se suaviza para no duplicar la luz. Se lee al arrancar, porque las paletas se cargan una vez.\nRendimiento: un raymarch a media resolución; unos pocos décimas de milisegundo de GPU en Ligera, más en Fuerte. Vanilla no cuesta nada.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
-    [UI_MENU_VOL_CLOUDS] = "Nubes volumétricas (ligeras)",
-    [UI_MENU_VOL_CLOUDS_DESC] = "Una banda ligera de nubes volumétricas en el mismo raymarch a media resolución que la niebla volumétrica: una capa sobre la cámara y un mar más fino bajo ella, rotas en cúmulos a la deriva con cielo entre ellos. Funciona con la niebla vanilla (la del juego intacta) o junto a nuestra niebla. Un banco delante del sol corta los haces de luz, como una nube de verdad. Se aplica al momento.\nRendimiento: apagado por defecto; en Ligera espera unas décimas de milisegundo de GPU a 1080p (la fila nubes de fx times con la niebla vanilla; el objetivo es menos de 1 ms). Apagado no cuesta nada.",
-    [UI_MENU_VOL_CLOUDS_LIGHT] = "Ligeras",
 
-    [UI_MENU_DARK_NIGHTS] = "Noches más oscuras",
-    [UI_MENU_DARK_NIGHTS_DESC] = "Noches oscuras reales en el mundo abierto: da a los climas de la superficie las tablas de paletas que usan los mods de paletas y oscurece y neutraliza las paletas nocturnas, para que la noche sea oscura y no azulada. El día también toma las paletas de autor. Donde las paletas propias de una región no están en el pack servido, se asigna una tabla de autor de reserva para que la noche de ese clima también oscurezca (el log nombra cada uno). Las paletas de guion conservan su aspecto. Se aplica al siguiente inicio.\nRendimiento: impacto despreciable.",
-    [UI_MENU_DARK_NIGHTS_LIGHT] = "Suave (0,7x)",
-    [UI_MENU_DARK_NIGHTS_STRONG] = "Fuerte (0,45x)",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hasta dónde el juego mantiene el escenario estático (objetos de terreno, árboles, rocas, ruinas, cuevas). "
                                    "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x, 2,00x) y ensancha la "
@@ -6500,14 +6383,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MIRROR_LAZY_DESC] = "GPU discreta, modo de memoria espejo: copia solo los gránulos de 64 KiB de un espejo que el replay toca, cada uno en su primer uso, en vez del pool entero. Solo contar copia como Apagado y registra los gránulos que Encendido conservaría. Un lector que declare menos bytes de los que la GPU lee recibe VRAM vieja. Se lee al arrancar (mirror_lazy).\nRendimiento y estabilidad: experimental; puede ayudar o empeorar según la máquina, pruébalo en A/B.",
     [UI_MENU_MIRROR_LAZY_COUNT] = "Solo contar",
     [UI_MENU_DEBUG_ALL] = "Todos los diagnósticos de rendimiento",
-    [UI_MENU_DEBUG_ALL_DESC] = "Un solo interruptor para una sesión que tiene que mostrar dónde se va el tiempo de frame: activa trace (perf,gfx,sched,present), la caja negra de frames, pass crumbs, fx_times, el censo de sombras, fg_times, core_diag, plugin_trace y addr_report, digan lo que digan sus propias filas. Una clave puesta en el entorno sigue mandando, así un diagnóstico se puede apagar bajo él. La validación de Vulkan y las vistas visuales de depuración quedan fuera: cambian lo que se mide. Se lee al arrancar (debug_all), necesita reinicio.\nRendimiento: es diagnóstico; cuesta rendimiento y llena el registro, apágalo al jugar en serio.",
+    [UI_MENU_DEBUG_ALL_DESC] = "Un solo interruptor para una sesión que tiene que mostrar dónde se va el tiempo de frame: activa trace (perf,gfx,sched,present), la caja negra de frames, pass crumbs, fx_times, fg_times, core_diag, plugin_trace y addr_report, digan lo que digan sus propias filas. Una clave puesta en el entorno sigue mandando, así un diagnóstico se puede apagar bajo él. La validación de Vulkan y las vistas visuales de depuración quedan fuera: cambian lo que se mide. Se lee al arrancar (debug_all), necesita reinicio.\nRendimiento: es diagnóstico; cuesta rendimiento y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FX_TIMES] = "Tiempos GPU de efectos en el log",
-    [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, sombras lejanas, agua, SSR, god rays, SMAA, la captura de nitidez por profundidad, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
-    [UI_MENU_SHADOW_CENSUS] = "Censo de sombras en el log",
-    [UI_MENU_SHADOW_CENSUS_DESC] = "Cuenta los pases de sombra del sol del juego por cascada (dibujos, instancias, triángulos estimados, familias de programa y los bloques de uniformes que cambian entre cascadas) y los escribe en el log como líneas shadow census, para el plan de mapa de sombras propio. La primera línea del log dice si está activo y por qué vía se activó. Se lee al arrancar (shadow_census).\nRendimiento: es diagnóstico; cuesta un poco en cada dibujo y llena el registro, apágalo al jugar en serio.",
-    [UI_MENU_SHADOW_FAR] = "Sombras lejanas",
-    [UI_MENU_SHADOW_FAR_DESC] = "Las sombras del sol del juego terminan donde acaba su última cascada (160 m con el alcance del juego), así que colinas, árboles y ruinas lejanos no proyectan nada y el terreno lejano se ve plano. Propias dibuja un mapa de sombras propio del puerto para ese terreno lejano, más allá de las cascadas del juego; Propias+ llega más lejos con un mapa mayor. Se aplica al momento (shadow_far).\nRendimiento: cuesta tiempo de GPU y memoria de vídeo, Propias+ más que Propias; apagarlo libera fotogramas, sobre todo en campo abierto.",
-    [UI_MENU_SHADOW_FAR_OWN] = "Propias", [UI_MENU_SHADOW_FAR_OWN_PLUS] = "Propias+",
+    [UI_MENU_FX_TIMES_DESC] = "Mide el trabajo GPU de los efectos host (sombras de contacto/AO, SSR, god rays, SMAA, el pase de color) con consultas de marca de tiempo: cada diez segundos una línea fx times en el log da la media y el máximo en milisegundos de cada efecto. Se lee al arrancar (fx_times).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FG_TIMES] = "Tiempos de la generación en el log",
     [UI_MENU_FG_TIMES_DESC] = "Cada 600 fotogramas generados una línea del log da los tiempos GPU de la generación de fotogramas y el tiempo de grabación. Apagado desactiva sus marcas de tiempo GPU. Se lee al arrancar (fg_times).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
     [UI_MENU_FG_CACHE] = "Caché de vistas de la generación",
@@ -6524,8 +6402,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_ADDR_REPORT_DESC] = "Registra el mapa de direcciones GPU para fallos de dispositivo. Se lee al arrancar (addr_report).\nRendimiento: diagnóstico; llena el registro.",
     [UI_MENU_CONSOLE] = "Mantener la ventana de consola",
     [UI_MENU_CONSOLE_DESC] = "Mantiene la ventana de consola de la partida y no muestra ventana de carga. Se lee al arrancar (console).\nRendimiento: es diagnóstico; cuesta un poco y llena el registro, apágalo al jugar en serio.",
-    [UI_MENU_SHARPEN_DEPTH] = "Nitidez por profundidad",
-    [UI_MENU_SHARPEN_DEPTH_DESC] = "Afila la imagen según la profundidad de la escena en el pase de color del present: lo cercano y lo medio reciben todo el efecto, lo lejano mucho menos, y el cielo, el título y los menús del juego nada. Los vecinos al otro lado de un borde de profundidad no cuentan, así las siluetas no crían halo. El HUD comparte la profundidad de la escena, así que solo lo frena ese mismo límite anti-halo. 0 lo apaga; empieza sobre 40. Se aplica al momento (sharpen_depth). No actúa con salida HDR10.\nRendimiento: unos 0,1-0,2 ms de GPU a 1080p (una copia de profundidad más el afilado en el pase de color); apagarlo libera eso.",
     [UI_MENU_MODS_REBUILD] = "Reconstruir mods al arrancar",
     [UI_MENU_MODS_REBUILD_DESC] = "Automático reconstruye al arrancar un mod cuyo código aún no está construido. Apagado nunca inicia esa reconstrucción. Se lee al arrancar (mods_rebuild).\nEstabilidad: reconstruye al arrancar los mods con código sin construir; tarda minutos la primera vez.",
     [UI_MENU_QUICKLOAD_KEY_DESC] = "La tecla que vuelve a cargar el guardado rápido; F7 de forma predeterminada, como en Half-Life. Selecciona la celda y pulsa cualquier tecla o botón del ratón; Supr la deja sin tecla. Con el guardado rápido encendido, la tecla no hace otra cosa (una nota avisa si una asignación también la usa). totk.ini acepta cualquier nombre de tecla de las asignaciones (quickload_key).\nRendimiento: sin impacto.",
@@ -6721,7 +6597,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Scegli lo SSAO del gioco, l’effetto in stile HBAO+ o XeGTAO con filtro basato sulla profondità.",
     [UI_MENU_AO_SSAO] = "SSAO (gioco)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Qualità XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "I preset più alti campionano più direzioni e richiedono più tempo GPU.",
     [UI_MENU_AO_LOW] = "Bassa",
@@ -7720,7 +7596,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Kies SSAO van het spel, het HBAO+-achtige effect of XeGTAO met diepteafhankelijke filtering.",
     [UI_MENU_AO_SSAO] = "SSAO (spel)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO-kwaliteit",
     [UI_MENU_AO_QUALITY_DESC] = "Hogere instellingen bemonsteren meer richtingen en kosten meer GPU-tijd.",
     [UI_MENU_AO_LOW] = "Laag",
@@ -8671,7 +8547,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "ゲームの SSAO、HBAO+ 風の効果、または深度を考慮したフィルター付きの XeGTAO を選択します。",
     [UI_MENU_AO_SSAO] = "SSAO（ゲーム標準）",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO の品質",
     [UI_MENU_AO_QUALITY_DESC] = "高い設定ではより多くの方向をサンプリングし、GPU の処理時間が増えます。",
     [UI_MENU_AO_LOW] = "低",
@@ -9501,7 +9377,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "게임의 SSAO, HBAO+ 방식 효과, 깊이 기반 필터를 적용한 XeGTAO 중에서 선택합니다.",
     [UI_MENU_AO_SSAO] = "SSAO (게임)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "XeGTAO 품질",
     [UI_MENU_AO_QUALITY_DESC] = "높은 프리셋은 더 많은 방향을 샘플링하므로 GPU 처리 시간이 늘어납니다.",
     [UI_MENU_AO_LOW] = "낮음",
@@ -10318,7 +10194,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_AO_DESC] = "Chọn SSAO của trò chơi, hiệu ứng kiểu HBAO+ hoặc XeGTAO với bộ lọc theo chiều sâu.",
     [UI_MENU_AO_SSAO] = "SSAO (trò chơi)",
     [UI_MENU_AO_HBAO_PLUS] = "HBAO+ (Vulkan)",
-    [UI_MENU_AO_XEGTAO] = "XeGTAO", [UI_MENU_AO_SSDO] = "SSDO (PPFX)",
+    [UI_MENU_AO_XEGTAO] = "XeGTAO",
     [UI_MENU_AO_QUALITY] = "Chất lượng XeGTAO",
     [UI_MENU_AO_QUALITY_DESC] = "Mức cao hơn lấy mẫu nhiều hướng hơn và tốn thêm thời gian GPU.",
     [UI_MENU_AO_LOW] = "Thấp",
