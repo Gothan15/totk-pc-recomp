@@ -847,8 +847,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FG_PACING] = "Frame generation pacing",
     [UI_MENU_FG_PACING_DESC] = "How the generated picture and the game's frame are spaced on screen. Symmetric: both gaps are half the drawn interval, floored at half the frame limit's period (8.33 ms at a 120 limit), so a late frame does not leave unequal gaps. Legacy: the generated picture at the pacer's time, the game's half the smoothed interval after it.\nPerformance: does not change the frame rate; it changes presentation smoothness and a little latency.",
     [UI_MENU_FG_PACING_SYMMETRIC] = "Symmetric", [UI_MENU_FG_PACING_LEGACY] = "Legacy",
-    [UI_MENU_FG_ASYNC_FLIP] = "Frame generation async flip pacing",
-    [UI_MENU_FG_ASYNC_FLIP_DESC] = "The generated picture and the game frame are paced on their own thread, so the next frame's blits overlap the pacing sleep instead of the present drain stalling behind it. Off: the old behaviour, pacing on the present thread, for comparison runs. Only applies while the swapchain can hold two pairs in flight; without frame generation nothing changes. Read at start (fg_async_flip).\nPerformance: presentation smoothness and a little latency; it does not change the drawn frame rate.",
     [UI_MENU_FG_MIN_DRAWN] = "Frame generation minimum drawn fps",
     [UI_MENU_FG_MIN_DRAWN_DESC] = "Frame generation suspends itself (with a log line) while the game draws below this rate for 2 seconds, and resumes 5 fps above it: below about 50 drawn the interpolation trails and does not pay its cost. 0 never suspends.\nPerformance: suspending frees the interpolation cost and shows the drawn rate as it is.",
     [UI_MENU_RESHADE_DEPTH] = "Depth for ReShade",
@@ -916,6 +914,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SHORTCUTS] = "L / R or Q / E: section   ·   /: search   ·   B or Esc: close",
     [UI_MENU_SCENE_STORAGE_ALWAYS] = "Scene storage always on",
     [UI_MENU_SCENE_STORAGE_ALWAYS_DESC] = "On (the default), the scene colour images are made with Vulkan storage usage from the start wherever a Vulkan AO mode is supported, so switching from game SSAO to XeGTAO or HBAO+ in play applies at once. Off, they only get storage when contact shadows, a Vulkan AO mode or a scene effect is already on at start: storage usage can turn colour compression off for those targets on some GPUs, so off may be faster while none of that runs, but switching to XeGTAO or HBAO+ then waits for a restart. Read at start (scene_storage_always), so changing it needs a restart.\nPerformance: the A/B switch for that compression cost; off can only help where the driver drops compression for storage targets, and costs the live AO switch.",
+    [UI_MENU_FREEZE_ASYNC] = "Background page freezing",
+    [UI_MENU_FREEZE_ASYNC_DESC] = "Off (the default), idle memory regions are made read-only on the replay thread, which can stall a frame while streaming. On, that freezing (VirtualProtect) moves to a paced background thread, so the replay and completion threads stop paying it; A/B alternates with the ab blocks. No effect when freeze_idle is 0. Read at start (freeze_async), so changing it needs a restart.\nPerformance and stability: experimental; compare pictures and frame times A/B before keeping it on.",
+    [UI_MENU_FREEZE_PACE_MS] = "Background freezing pace",
+    [UI_MENU_FREEZE_PACE_MS_DESC] = "Milliseconds the background freezer pauses between freezing idle regions while background page freezing is on. Higher spreads the work thinner and freezes later. No effect while it is off. Read at start (freeze_pace_ms), so changing it needs a restart.\nPerformance: pacing only; it trades freeze latency against background load.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -6364,8 +6366,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FG_PACING] = "Ritmo de la generación de fotogramas",
     [UI_MENU_FG_PACING_DESC] = "Cómo se espacian en pantalla la imagen generada y el fotograma del juego. Simétrico: los dos huecos son la mitad del intervalo dibujado, con suelo en la mitad del periodo del límite (8,33 ms con límite 120), así un fotograma tardío no deja huecos desiguales. Anterior: la generada al tiempo del pacer y la del juego media intervalo suavizado después.\nRendimiento: no cambia los fotogramas; cambia la suavidad al presentar y un poco la latencia.",
     [UI_MENU_FG_PACING_SYMMETRIC] = "Simétrico", [UI_MENU_FG_PACING_LEGACY] = "Anterior",
-    [UI_MENU_FG_ASYNC_FLIP] = "Ritmo asíncrono de la generación de fotogramas",
-    [UI_MENU_FG_ASYNC_FLIP_DESC] = "La imagen generada y el fotograma del juego se espacian en su propio hilo, así los blits del fotograma siguiente se solapan con la espera del ritmo en vez de que el drenaje de presentaciones se atasque tras ella. Apagado: el comportamiento anterior, el ritmo en el hilo de presentación, para comparar. Solo aplica mientras la swapchain puede tener dos pares en vuelo; sin generación de fotogramas nada cambia. Se lee al arrancar (fg_async_flip).\nRendimiento: suavidad al presentar y un poco de latencia; no cambia los fotogramas dibujados.",
     [UI_MENU_FG_MIN_DRAWN] = "FPS dibujados mínimos para generar",
     [UI_MENU_FG_MIN_DRAWN_DESC] = "La generación de fotogramas se suspende sola (con aviso en el log) mientras el juego dibuja por debajo de esta tasa durante 2 segundos, y se reanuda 5 fps por encima: por debajo de unos 50 dibujados la interpolación deja estelas y no compensa su coste. 0 nunca suspende.\nRendimiento: suspender libera el coste de interpolar y muestra la tasa dibujada tal cual.",
     [UI_MENU_RESHADE_DEPTH] = "Profundidad para ReShade",
@@ -6433,6 +6433,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SHORTCUTS] = "L / R o Q / E: sección   ·   /: buscar   ·   B o Esc: cerrar",
     [UI_MENU_SCENE_STORAGE_ALWAYS] = "Storage de escena siempre",
     [UI_MENU_SCENE_STORAGE_ALWAYS_DESC] = "Encendido (el defecto), las imágenes de color de la escena nacen con uso storage de Vulkan desde el arranque donde un modo AO de Vulkan está soportado, así pasar del SSAO del juego a XeGTAO o HBAO+ en partida se aplica al momento. Apagado, solo reciben storage si las sombras de contacto, un modo AO de Vulkan o un efecto de escena ya están encendidos al arrancar: el uso storage puede desactivar la compresión de color de esos targets en algunas GPU, así que apagado puede ir más rápido mientras nada de eso corre, pero pasar a XeGTAO o HBAO+ espera entonces a un reinicio. Se lee al arrancar (scene_storage_always), cambiarlo necesita reinicio.\nRendimiento: el interruptor A/B de ese coste de compresión; apagado solo puede ayudar donde el driver quita la compresión a los targets storage, y cuesta el cambio de AO en vivo.",
+    [UI_MENU_FREEZE_ASYNC] = "Congelación de páginas en segundo plano",
+    [UI_MENU_FREEZE_ASYNC_DESC] = "Apagado (el defecto), las regiones de memoria inactivas se hacen de solo lectura en el hilo de replay, lo que puede frenar un frame al cargar zonas. Encendido, esa congelación (VirtualProtect) pasa a un hilo en segundo plano con ritmo, y los hilos de replay y de finalización dejan de pagarla; A/B alterna con los bloques ab. Sin efecto si freeze_idle es 0. Se lee al arrancar (freeze_async), cambiarlo necesita reinicio.\nRendimiento y estabilidad: experimental; compara imagen y tiempos de frame en A/B antes de dejarlo encendido.",
+    [UI_MENU_FREEZE_PACE_MS] = "Ritmo de congelación en segundo plano",
+    [UI_MENU_FREEZE_PACE_MS_DESC] = "Milisegundos que el congelador en segundo plano pausa entre congelar regiones inactivas mientras la congelación en segundo plano está encendida. Más alto reparte el trabajo y congela más tarde. Sin efecto mientras esté apagada. Se lee al arrancar (freeze_pace_ms), cambiarlo necesita reinicio.\nRendimiento: solo ritmo; cambia latencia de congelación por carga en segundo plano.",
 };
 
 // Italian
