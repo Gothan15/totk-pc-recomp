@@ -1181,6 +1181,22 @@ def selftest(layout, shots=None):
     return 0 if len(steps) == len(UI_LANGUAGES) and all(steps) and mixed == [False] else 1
 
 
+def show_checking(root, cat):
+    """The setup window saying it is checking for its own update, shown before the check runs so a slow
+    network never leaves the player looking at nothing (installer/selfupdate.py). Returns the frame to
+    destroy when the check is over and the form takes the window. Closing is ignored while it shows: the
+    check is brief, its download window has Cancel, and App sets the real close handler when it builds."""
+    root.title(cat('ui.title'))
+    root.protocol('WM_DELETE_WINDOW', lambda: None)
+    use_sun_valley(root, 'Segoe UI' if os.name == 'nt' else 'DejaVu Sans')
+    frame = ttk.Frame(root, padding=PAD)
+    frame.pack(fill='both', expand=True)
+    ttk.Label(frame, text=cat('upd.checking'), wraplength=WRAP).pack(anchor='w')
+    root.update_idletasks()
+    root.update()   # on screen before the network check blocks this thread
+    return frame
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--selftest', action='store_true')
@@ -1197,25 +1213,31 @@ def main(argv=None):
     layout = layouts.find(args.root)
     if args.selftest:
         return selftest(layout, args.shots)
-    saved_ui = recent.read_text_option('ui_lang')
-    lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
-    # The setup updates itself before the window opens (installer/selfupdate.py); a staged python
-    # component relaunches through the launcher instead, which applies it before python starts. The
-    # game's rebuild runs skip the check: they start from the build kit, not from a release folder.
-    if not args.rebuild and selfupdate.check_and_update(layout, lang) == selfupdate.RESTART:
-        rc = selfupdate.relaunch(layout)
-        if rc is not None:
-            return rc
     fix_tcl_paths()
     saved_ui = recent.read_text_option('ui_lang')
     ui_lang = args.lang or (saved_ui if saved_ui in UI_LANGUAGES else windows_ui_language())
     self_update = args.self_update.resolve() if args.self_update else None
+    # The window first, the setup's own update check after it (installer/selfupdate.py): the check can
+    # wait on the network, and the player should see the window saying so instead of nothing. The form
+    # is built only when the check is over, so nothing can start an install under a half-applied update;
+    # a staged python component relaunches through the launcher instead, which applies it before python
+    # starts. The game's rebuild runs skip the check: they start from the build kit, not a release folder.
+    root = tk.Tk()
+    if not args.rebuild:
+        checking = show_checking(root, Catalog(ui_lang))
+        restart = selfupdate.check_and_update(layout, ui_lang, parent=root) == selfupdate.RESTART
+        checking.destroy()
+        if restart:
+            rc = selfupdate.relaunch(layout)
+            if rc is not None:
+                root.destroy()
+                return rc
     if args.wait_pid and not game_exited(args.wait_pid):
         cat = Catalog(ui_lang)
         exe = self_update / ('totk.exe' if os.name == 'nt' else 'totk')
-        messagebox.showerror(cat('ui.title'), cat('compile.exe_in_use', path=str(exe)))
+        messagebox.showerror(cat('ui.title'), cat('compile.exe_in_use', path=str(exe)), parent=root)
+        root.destroy()
         return 1
-    root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
     App(root, ui_lang, layout, rebuild=rebuild, self_update=self_update)

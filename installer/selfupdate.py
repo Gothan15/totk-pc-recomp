@@ -2,8 +2,8 @@
 
 A release publishes, beside the full zip as always, one zip per component — 'python' (python/), the
 'compilador' (llvm/) and 'codigo' (everything else) — and manifiesto.json with each zip's hash and
-size and each component's content hash. The window runs this module before it opens (installer/gui.py):
-it compares the folder's own manifiesto.json with the newest release of its own branch and downloads,
+size and each component's content hash. The window shows itself first and runs this module while it says it is
+checking (installer/gui.py), so a slow network never leaves the player looking at nothing; it compares the folder's own manifiesto.json with the newest release of its own branch and downloads,
 verifies and unpacks only the components whose content hash changed. Nothing is applied until every
 download has verified, so a cancelled or failed update leaves the folder exactly as it was, and the
 next start tries again.
@@ -208,15 +208,16 @@ def _extraer(zip_path, root):
 
 class VentanaProgreso:
     """The small update window: what is coming, a bar over the total bytes, and Cancel. It exists only
-    while an update is actually downloading or applying; with nothing to download it never appears."""
+    while an update is actually downloading or applying; with nothing to download it never appears. With a
+    parent (the setup window, already open) it is its child; without one it is a window of its own."""
 
-    def __init__(self, cat, tag):
+    def __init__(self, cat, tag, parent=None):
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
         self.cat = cat
         self.cancelado = False
-        self.root = tk.Tk()
+        self.root = tk.Toplevel(parent) if parent is not None else tk.Tk()
         self.root.title(cat('upd.title'))
         self.root.resizable(False, False)
         self.root.protocol('WM_DELETE_WINDOW', self._cancelar)
@@ -245,8 +246,8 @@ class VentanaProgreso:
         return not self.cancelado
 
     def fallo(self, texto):
-        """A failed update: say so and wait for Continue — the folder is untouched and the window
-        opens as it is, but the player should know the update did not happen."""
+        """A failed update: say so and wait for Continue — the folder is untouched and the setup
+        goes on as it is, but the player should know the update did not happen."""
         self.accion.config(text=texto)
         self.boton.config(text=self.cat('upd.continue'), command=self._seguir)
         self.esperando = True
@@ -279,9 +280,9 @@ class _SinVentana:
         pass
 
 
-def check_and_update(layout, lang='en', ventana=True, pre_release=None):
+def check_and_update(layout, lang='en', ventana=True, pre_release=None, parent=None):
     """Compare, download and apply. Returns RESTART when the python component waits staged for the
-    launcher (the caller relaunches the setup and does not open the window), OK in every other case:
+    launcher (the caller relaunches the setup instead of going on in this window), OK in every other case:
     up to date, updated, or not updatable from here."""
     root = Path(layout.root)
     if layout.dev or os.environ.get('TOTK_NO_AUTOUPDATE'):
@@ -354,7 +355,7 @@ def check_and_update(layout, lang='en', ventana=True, pre_release=None):
     progreso = _SinVentana()
     if ventana:
         try:
-            progreso = VentanaProgreso(cat, release.get('tag_name', ''))
+            progreso = VentanaProgreso(cat, release.get('tag_name', ''), parent)
         except Exception:
             progreso = _SinVentana()   # no window could open: update in silence rather than not at all
     staging = root / STAGING
