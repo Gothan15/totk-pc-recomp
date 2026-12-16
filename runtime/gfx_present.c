@@ -1547,7 +1547,7 @@ void vk_present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w, in
 }
 
 void vk_present_blit(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4]) {
-    present_image(src, layout, fmt, w, h, crop, 1, 0, 0);
+    present_image(src, layout, fmt, w, h, crop, 1, 0);
 }
 
 int vk_present_blit_pair(VkImage gen, VkFormat gen_fmt, VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
