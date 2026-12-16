@@ -20,6 +20,7 @@ extern "C" {
 #ifndef _WIN32
 extern "C" void gfx_video_toggle(void) { rt_log("video: F9 recording is Windows-only for now"); }
 extern "C" int gfx_video_recording(void) { return 0; }
+extern "C" int gfx_video_elapsed_ms(void) { return -1; }
 extern "C" void gfx_video_frame(const uint8_t *, int, int, int, uint64_t) {}
 #else
 #include <windows.h>
@@ -34,6 +35,7 @@ namespace {
 struct Frame { std::vector<uint8_t> rgba; int w, h, kind; uint64_t ts; };   // kind: GFX_VIDEO_* (video_record.h)
 std::mutex mu; std::condition_variable cv; std::deque<Frame> queue;
 std::thread worker; std::atomic<int> recording{0}; std::atomic<int> stop_req{0};
+std::atomic<uint64_t> record_started_ns{0};   // plat_now_ns al pulsar F9, para el HUD REC
 uint64_t start_ts = 0, last_ts = 0; long dropped = 0, written = 0, n_real = 0, n_gen = 0, n_menu = 0;
 std::string mp4_path, txt_path;
 bool mf_ok(HRESULT hr, const char *what) { if (FAILED(hr)) rt_log("video: %s failed (0x%08lx)", what, (unsigned long)hr); return SUCCEEDED(hr); }
@@ -114,9 +116,16 @@ void run(int w, int h) {
     if (writer) writer->Release(); if (attrs) attrs->Release();
     MFShutdown(); CoUninitialize();
     recording = 0;
+    record_started_ns = 0;
 }
 }  // namespace
 extern "C" int gfx_video_recording(void) { return recording.load(); }
+extern "C" int gfx_video_elapsed_ms(void) {
+    uint64_t started = record_started_ns.load();
+    if (!recording.load() || stop_req.load() || !started) return -1;
+    uint64_t ms = (plat_now_ns() - started) / 1000000ull;
+    return ms > 20000 ? 20000 : (int)ms;
+}
 extern "C" void gfx_video_toggle(void) {
     if (!cfg_bool("TOTK_VIDEO_RECORD")) return;
     if (recording) { stop_req = 1; cv.notify_all(); if (worker.joinable()) worker.detach(); return; }
@@ -131,6 +140,7 @@ extern "C" void gfx_video_toggle(void) {
     mp4_path = std::string(base) + ".mp4"; txt_path = std::string(base) + ".txt";
     { std::lock_guard<std::mutex> lk(mu); queue.clear(); }
     dropped = written = n_real = n_gen = n_menu = 0; start_ts = last_ts = 0; stop_req = 0; recording = 1;
+    record_started_ns = plat_now_ns();
     rt_log("video: recording started (F9 stops, max 20 s) -> %s", mp4_path.c_str());
 }
 extern "C" void gfx_video_frame(const uint8_t *rgba, int w, int h, int kind, uint64_t ts_ns) {

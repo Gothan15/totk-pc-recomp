@@ -10,12 +10,12 @@
 // commits the save; fs_host.c reports the slot folder that commit wrote (fs_save_commits), and quicksave copies it to
 // <profile>/quicksave/slot, its name to <profile>/quicksave/slot.txt. That copy sits outside the game's slot
 // rotation, like the manual save: autosaves never overwrite it, only the next quick save does, atomically, keeping
-// the one before as slot.prev (fs_save_copy_slot), which quick load falls back to if slot itself is missing. A toast at the top of the picture says "Game
-// saved" (ui/menu.cpp menu_toast), or why nothing was saved.
+// the one before as slot.prev (fs_save_copy_slot), which quick load falls back to if slot itself is missing. No overlay
+// notice is shown for quick save/load (the owner's choice): the log says what happened, or why nothing was saved.
 //
 // Quick load: the game starts a load only from its own load list (System tab) or its Game Over screen, and loads the
 // slot that screen names; nothing in play requests one. So quick load drives the load list as a player with a
-// controller would, under a held picture: the toast "Loading the quick save" shows, the window keeps that picture
+// controller would, under a held picture: no overlay notice shows, the window keeps that picture
 // (gfx_present_hold) while Plus, R to the System tab, Load, the list's first save and the confirmation's Load are
 // pressed, and the picture comes back with the game's loading fade. From the confirmation on, the game's reads of the
 // files of a slot open the quick save's files instead (fs_save_read_from), so it loads the quick save whichever slot
@@ -154,8 +154,8 @@ static const char *not_in_play(void) {
 }
 
 static void say(int text, const char *what, const char *why) {
+    (void)text;   // sin aviso en pantalla: el motivo queda solo en el registro
     rt_log("%s: %s", what, why);
-    menu_toast(text, 2500);
 }
 
 static int readable(uint64_t p, uint64_t n) { return p >= 0x10000 && p < (1ull << 47) && mem_guest_readable(p, n); }
@@ -231,7 +231,6 @@ static void copy_main(void *arg) {
     } else {
         rt_log("quicksave: saved: the game's autosave in %s (%.1f s), kept in %s", copy_slot,
                (plat_now_ms() - save_started) / 1000.0, data);
-        menu_toast(UI_QS_SAVED, 2500);
     }
     __atomic_store_n(&saving, 0, __ATOMIC_RELEASE);
 }
@@ -264,7 +263,7 @@ enum { ST_IDLE, ST_TOAST, ST_OPEN, ST_TAB, ST_PICK, ST_LIST, ST_CONFIRM, ST_LOAD
 #define GAP_MS 120          // released after each press before the next step looks again
 #define SETTLE_MS 200       // a screen that just took the focus box plays its opening: act after this
 #define TAB_MS 100          // a tab of the pause menu that just took the focus: act after this (R stops at the last)
-#define TOAST_MS 150        // the toast is presented before the picture is held
+#define TOAST_MS 150        // settle before the picture is held (no notice is drawn)
 #define STEP_MS 3000        // the most any step waits for its screen
 #define LOAD_MS 10000       // the most the game takes from the confirmation to its loading fade
 #define BACK_MS 500         // the load is over once the HUD has been back this long, the loading fade closed
@@ -291,7 +290,6 @@ static void fail(const char *why, uint64_t now) {
     rt_log("quickload: %s; leaving the menus", why);
     fs_save_read_from(NULL);
     m.reading = m.back_since = 0;
-    menu_toast(UI_QS_LOAD_FAILED, 2500);
     enter(ST_CLEANUP, now);
 }
 
@@ -301,7 +299,7 @@ static void end(uint64_t now) {
 }
 
 // Once per pad read on the game thread, after menu_cursor_poll: 1 while quick load runs, with the game's input
-// replaced by its presses. Quick load shows "Loading the quick save", then holds the window on that picture
+// replaced by its presses. Quick load shows no overlay notice; it holds the window on that picture
 // (gfx_present_hold) while it opens the pause menu, turns to the System tab, presses Load, picks the list's first save
 // and confirms; from the confirmation on, the game's reads of a slot's files open the quick save's (fs_save_read_from),
 // so whichever slot the list offered first, the game loads the quick save. The picture comes back with the game's
@@ -476,7 +474,6 @@ static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx,
         if (why) { say(UI_QS_NOT_NOW, "quickload: not now", why); return 0; }
         list_end("quick load takes over");   // F7 owns the slot redirect from here; the list watch stands aside
         rt_log("quickload: through the game's load menu, under the held picture");
-        menu_toast(UI_QS_LOADING, 4000);
         m.started = now;
         enter(ST_TOAST, now);
     }
@@ -495,7 +492,7 @@ static int poll_locked(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx,
         return 1;
     }
     switch (m.state) {
-    case ST_TOAST:   // the toast reaches the screen; then the picture is held and Plus opens the pause menu
+    case ST_TOAST:   // a short settle; then the picture is held and Plus opens the pause menu
         if (waited < TOAST_MS) break;
         gfx_present_hold(1);
         press(B_PLUS, now);

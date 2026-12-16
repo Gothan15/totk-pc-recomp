@@ -232,6 +232,7 @@ static const char *const known[] = {
     "HITCH_SPREAD",
     "HORSE_SPUR_CHIME_FIX",
     "HOST_CHECKPOINT",
+    "HUD_STYLE",
     "HUD_WIDTH",
     "INJECT_US",
     "INJ_GUEST",
@@ -529,6 +530,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"OUTPUT_RES", "display"},
     {"RENDER_SCALE", "display"},
     {"UPSCALER", "display"},
+    {"HUD_STYLE", "display"},
     {"HUD_WIDTH", "display"},
     {"SHARPNESS", "display"},
     {"DRAW_DISTANCE", "display"},
@@ -789,6 +791,7 @@ static const CfgMeta metas[] = {
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE},
     {"GPU_INDEX", "", NULL, RESTART},
     {"PERF_OVERLAY", "off", "off|fps|full", LIVE},
+    {"HUD_STYLE", "control", "control|camera", LIVE},   // ui/menu.cpp: FPS/capture/recording HUD presentation
     {"OUTPUT_RES", "1920x1080", NULL, RESTART},
     {"RENDER_SCALE", "game", "game|50|67|75|100|125|150|200", RESTART},
     {"HUD_WIDTH", "full", "full|21:9|16:9", RESTART},

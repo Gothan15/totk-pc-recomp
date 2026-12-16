@@ -62,6 +62,7 @@ void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 uint64_t gfx_presents_shown(void);   // gfx_present.c
 int gfx_frame_gen_live(void);        // vk_backend.c
+int gfx_video_elapsed_ms(void);      // video_record.cpp: -1 si no graba o ya se pidió parar
 int vk_ao_needs_restart(void);       // vk_contact.c: 1 sin storage de escena al arrancar (scene_storage_always apagado)
 extern const int rt_game_version;
 extern const char rt_port_version[];
@@ -990,6 +991,8 @@ static void tab_screen(float scale) {
                     UI_MENU_VIDEO_RECORD_RES_DESC);
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
+    static const UiTextId hud[] = {UI_MENU_HUD_STYLE_CONTROL, UI_MENU_HUD_STYLE_CAMERA};
+    opt_choice("TOTK_HUD_STYLE", UI_MENU_HUD_STYLE, hud, 2, UI_MENU_HUD_STYLE_DESC);
     opt_group(UI_MENU_GROUP_FRAME);
     row_fps_limit();
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
@@ -2348,6 +2351,7 @@ static std::atomic<int> g_perf_save;     // F10 changed the mode: totk.ini is wr
 static uint64_t g_perf_last_ns, g_perf_win_ns, g_perf_max_ns;
 static int g_perf_frames;
 static char g_perf_text[96];
+static double g_perf_drawn, g_perf_shown, g_perf_ms;   // cifras del HUD simple (dibujados/mostrados/ms)
 // Pausa del menú: los repeats que re-presentan el último frame no cuentan como frames del juego; mientras
 // llegan, la cifra queda congelada tal como estaba y al reanudar se resetea la ventana de medición.
 static int g_perf_frozen;
@@ -2414,7 +2418,7 @@ static void perf_mode_tick(const MenuTarget *t) {
         g_perf_ver = cfg_version();
         int m = perf_mode_of(cfg_value("TOTK_PERF_OVERLAY"));
         if (m != g_perf_mode) {
-            g_perf_last_ns = 0, g_perf_text[0] = 0;
+            g_perf_last_ns = 0, g_perf_text[0] = 0, g_perf_drawn = g_perf_shown = g_perf_ms = 0;
             g_perf_frozen_stats_ok = 0;   // la cifra congelada era del modo anterior
             if (m == 2) perf_gpu_once(t);
             perfmon_mode(m);
@@ -2455,6 +2459,7 @@ static void perf_tick(uint64_t now, int kind) {
         if (d > g_perf_max_ns) g_perf_max_ns = d;
         if (g_perf_win_ns >= 500000000ull) {
             double drawn = g_perf_frames * 1e9 / g_perf_win_ns;
+            g_perf_drawn = drawn, g_perf_shown = g_shown_fps, g_perf_ms = drawn > 0 ? 1000.0 / drawn : 0;
             if (g_shown_fps > 0) snprintf(g_perf_text, sizeof g_perf_text, menu_text(UI_PERF_LINE_FPS_GEN), drawn, g_shown_fps);
             else snprintf(g_perf_text, sizeof g_perf_text, menu_text(UI_PERF_LINE_FPS), drawn);
             g_perf_win_ns = g_perf_max_ns = 0;
@@ -2691,54 +2696,161 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
     ImGui::End();
 }
 
-static void perf_draw(const MenuTarget *t, float scale) {
-    if (g_perf_mode == 2) return perf_full_draw(t, scale);
-    float w = (float)t->width;
-    if (!g_perf_mode || !g_perf_text[0]) return;
-    // with the menu open: under its window, over the dimming layout_menu drew before
-    ImDrawList *dl = g_open.load(std::memory_order_relaxed) ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
-    ImVec2 sz = ImGui::CalcTextSize(g_perf_text);
-    float pad = 6 * scale;
-    ImVec2 p(w - 12 * scale - sz.x - pad * 2, 12 * scale);   // the top right corner: the game's HUD leaves it empty
-    dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 150), 4 * scale);
-    dl->AddText(ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 235), g_perf_text);
+// ---- HUD de FPS/captura/grabación (TOTK_HUD_STYLE): dos presentaciones aprobadas en mock.
+// «control»: texto con sombra y línea dorada, sin cajas. «camera»: esquinas de encuadre, REC con
+// tiempo /20 s y tarjeta de captura inferior. El panel completo (modo 2) conserva su aspecto; la
+// grabación y la captura se dibujan aunque el indicador de rendimiento esté apagado. Con el menú
+// abierto todo va en la lista de fondo para no taparlo.
+static bool hud_camera(void) { return !strcmp(cfg_value("TOTK_HUD_STYLE"), "camera"); }
+static ImDrawList *hud_dl(void) {
+    return g_open.load(std::memory_order_relaxed) ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+}
+static ImFont *hud_font(void) { return g_font_mono ? g_font_mono : ImGui::GetFont(); }
+static ImVec2 hud_text_size(float size, const char *text) {
+    return hud_font()->CalcTextSizeA(size, FLT_MAX, 0, text);
+}
+// Texto con sombra suave; right=true alinea el borde derecho en p.x.
+static void hud_text(ImDrawList *dl, ImVec2 p, float size, ImU32 col, const char *text, bool right = false) {
+    if (right) p.x -= hud_text_size(size, text).x;
+    float sh = fmaxf(1.0f, size * 0.06f);
+    int a = (int)(col >> 24);
+    dl->AddText(hud_font(), size, ImVec2(p.x + sh, p.y + sh), IM_COL32(0, 0, 0, a * 3 / 4), text);
+    dl->AddText(hud_font(), size, p, col, text);
+}
+static void hud_fps_text(char *out, size_t cap) {
+    if (g_perf_shown > 0)
+        snprintf(out, cap, menu_text(UI_HUD_FPS_DRAWN_SHOWN), g_perf_drawn, g_perf_shown, g_perf_ms);
+    else
+        snprintf(out, cap, menu_text(UI_HUD_FPS_ONE), g_perf_drawn, g_perf_ms);
+}
+static void hud_fps_draw(const MenuTarget *t, float scale) {
+    if (g_perf_mode != 1 || !g_perf_text[0]) return;
+    ImDrawList *dl = hud_dl();
+    char line[128];
+    hud_fps_text(line, sizeof line);
+    float main_size = 19 * scale, label_size = 11 * scale;
+    float right = t->width - (hud_camera() ? 52 : 22) * scale;
+    float top = (hud_camera() ? 30 : 18) * scale;
+    hud_text(dl, ImVec2(right, top), label_size, IM_COL32(232, 228, 220, 205), menu_text(UI_HUD_FPS_LABEL), true);
+    hud_text(dl, ImVec2(right, top + 15 * scale), main_size, IM_COL32(245, 243, 239, 245), line, true);
+    if (!hud_camera()) {   // línea dorada bajo la cifra, como el mock Control
+        float w = hud_text_size(main_size, line).x;
+        float y = top + 15 * scale + main_size + 5 * scale;
+        dl->AddLine(ImVec2(right - w, y), ImVec2(right, y), IM_COL32(201, 164, 74, 235), fmaxf(1.5f, 2 * scale));
+    }
+}
+static void hud_corners_draw(const MenuTarget *t, float scale) {
+    if (!hud_camera()) return;
+    if (g_perf_mode != 1 && gfx_video_elapsed_ms() < 0) return;
+    ImDrawList *dl = hud_dl();
+    float m = 18 * scale, len = 34 * scale, th = fmaxf(2.0f, 3 * scale);
+    ImU32 col = IM_COL32(245, 243, 239, 205), shadow = IM_COL32(0, 0, 0, 130);
+    const float xs[2] = {m, t->width - m}, ys[2] = {m, t->height - m};
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++) {
+            float sx = i ? -1 : 1, sy = j ? -1 : 1;
+            dl->AddLine(ImVec2(xs[i] + 2 * scale, ys[j] + 2 * scale),
+                        ImVec2(xs[i] + sx * len + 2 * scale, ys[j] + 2 * scale), shadow, th);
+            dl->AddLine(ImVec2(xs[i] + 2 * scale, ys[j] + 2 * scale),
+                        ImVec2(xs[i] + 2 * scale, ys[j] + sy * len + 2 * scale), shadow, th);
+            dl->AddLine(ImVec2(xs[i], ys[j]), ImVec2(xs[i] + sx * len, ys[j]), col, th);
+            dl->AddLine(ImVec2(xs[i], ys[j]), ImVec2(xs[i], ys[j] + sy * len), col, th);
+        }
+}
+static void hud_rec_draw(const MenuTarget *t, float scale) {
+    int elapsed = gfx_video_elapsed_ms();
+    if (elapsed < 0) return;
+    ImDrawList *dl = hud_dl();
+    uint64_t now = plat_now_ns();
+    float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf((float)(now % 1200000000ull) / 1200000000.0f * 6.2831853f));
+    float x = (hud_camera() ? 64 : 22) * scale, y = (hud_camera() ? 30 : 18) * scale;
+    float r = 6 * scale;
+    dl->AddCircleFilled(ImVec2(x + r, y + 10 * scale), r + 4 * scale,
+                        IM_COL32(229, 72, 63, (int)(52 * pulse)));
+    dl->AddCircleFilled(ImVec2(x + r, y + 10 * scale), r, IM_COL32(229, 72, 63, (int)(255 * pulse)));
+    char line[64];
+    if (hud_camera())
+        snprintf(line, sizeof line, "REC %02d:%02d / 00:20", elapsed / 60000, elapsed / 1000 % 60);
+    else
+        snprintf(line, sizeof line, "REC %02d:%02d", elapsed / 60000, elapsed / 1000 % 60);
+    hud_text(dl, ImVec2(x + 22 * scale, y), 19 * scale, IM_COL32(245, 243, 239, 245), line);
+    if (!hud_camera())
+        hud_text(dl, ImVec2(x + 22 * scale, y + 24 * scale), 11 * scale, IM_COL32(232, 228, 220, 205),
+                 menu_text(UI_HUD_REC_STOP));
+    (void)t;
 }
 
-// ---- a toast: one short line of ui_text at the top centre of the picture, over the game, for a few seconds and fading
-// out in its last half second (quick save's "Game saved", quicksave.c). Any thread sets it; the overlay draws it.
+// ---- aviso breve (hoy solo la captura F12): entra y sale suave según el estilo elegido. El guardado
+// rápido ya no muestra aviso en pantalla; su resultado queda en el registro.
 static std::atomic<int> g_toast_text{-1};
-static std::atomic<uint64_t> g_toast_until{0};
+static std::atomic<uint64_t> g_toast_start{0}, g_toast_until{0};
 extern "C" void menu_toast(int text, int ms) {
-    g_toast_until.store(plat_now_ns() + (uint64_t)(ms > 0 ? ms : 1) * 1000000ull, std::memory_order_relaxed);
+    uint64_t now = plat_now_ns();
+    g_toast_start.store(now, std::memory_order_relaxed);
+    g_toast_until.store(now + (uint64_t)(ms > 0 ? ms : 1) * 1000000ull, std::memory_order_relaxed);
     g_toast_text.store(text, std::memory_order_release);
 }
-
 static bool toast_live(void) {
     return g_toast_text.load(std::memory_order_acquire) >= 0 &&
            plat_now_ns() < g_toast_until.load(std::memory_order_relaxed);
 }
-
 static void toast_draw(const MenuTarget *t, float scale) {
     int id = g_toast_text.load(std::memory_order_acquire);
-    uint64_t now = plat_now_ns(), until = g_toast_until.load(std::memory_order_relaxed);
+    uint64_t now = plat_now_ns(), start = g_toast_start.load(std::memory_order_relaxed),
+             until = g_toast_until.load(std::memory_order_relaxed);
     if (id < 0 || id >= UI_TEXT_COUNT || now >= until) return;
-    double left_ms = (until - now) / 1e6;
-    float a = left_ms < 500 ? (float)(left_ms / 500) : 1.0f;
+    double in_ms = (now - start) / 1e6, left_ms = (until - now) / 1e6;
+    float a = (float)fmin(1.0, fmin(in_ms / 220.0, left_ms / 450.0));
+    a = a * a * (3 - 2 * a);   // smoothstep: entrada/salida sin tirón
     const char *text = ui_text((UiTextId)id);
-    ImDrawList *dl = ImGui::GetForegroundDrawList();
-    ImFont *font = ImGui::GetFont();
-    float size = ImGui::GetFontSize() * 1.25f, pad = 10 * scale;
-    ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-    ImVec2 p((t->width - sz.x) / 2 - pad, 48 * scale);   // under the top edge, between the hearts and the corner
-    ImVec2 q(p.x + sz.x + 2 * pad, p.y + sz.y + 2 * pad);
-    dl->AddRectFilled(p, q, IM_COL32(0, 0, 0, (int)(160 * a)), 6 * scale);
-    dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, (int)(240 * a)), text);
+    ImDrawList *dl = hud_dl();
+    if (!hud_camera()) {
+        // Control mínimo: una línea a la derecha, bajo el FPS si está, que se desvanece.
+        float size = 17 * scale, label_size = 11 * scale;
+        float right = t->width - 22 * scale;
+        float y = (g_perf_mode == 1 && g_perf_text[0] ? 78 : 18) * scale + (1 - a) * 8 * scale;
+        hud_text(dl, ImVec2(right, y), size, IM_COL32(245, 243, 239, (int)(245 * a)), text, true);
+        hud_text(dl, ImVec2(right, y + 23 * scale), label_size, IM_COL32(232, 228, 220, (int)(205 * a)),
+                 menu_text(UI_HUD_SCREENSHOT_SUB), true);
+        return;
+    }
+    // Cámara: tarjeta inferior centrada con miniatura decorativa dibujada (cielo/terreno), sin leer píxeles.
+    float title_size = 17 * scale, sub_size = 12 * scale, pad = 12 * scale;
+    ImVec2 title_sz = hud_text_size(title_size, text);
+    ImVec2 sub_sz = hud_text_size(sub_size, menu_text(UI_HUD_SCREENSHOT_SUB));
+    float thumb_w = 54 * scale, thumb_h = 36 * scale, gap = 11 * scale;
+    float w = pad * 2 + thumb_w + gap + fmaxf(title_sz.x, sub_sz.x);
+    float h = pad * 2 + thumb_h;
+    float x = (t->width - w) / 2, y = t->height - 34 * scale - h + (1 - a) * 14 * scale;
+    dl->AddRectFilled(ImVec2(x, y + 4 * scale), ImVec2(x + w, y + h + 4 * scale),
+                      IM_COL32(0, 0, 0, (int)(90 * a)), 14 * scale);
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), IM_COL32(251, 253, 254, (int)(242 * a)), 14 * scale);
+    dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), IM_COL32(201, 164, 74, (int)(180 * a)), 14 * scale, 0,
+                fmaxf(1.0f, 1.5f * scale));
+    ImVec2 tp(x + pad, y + pad);
+    dl->AddRectFilled(tp, ImVec2(tp.x + thumb_w, tp.y + thumb_h * 0.55f),
+                      IM_COL32(143, 183, 201, (int)(255 * a)), 6 * scale);
+    dl->AddRectFilled(ImVec2(tp.x, tp.y + thumb_h * 0.55f), ImVec2(tp.x + thumb_w, tp.y + thumb_h),
+                      IM_COL32(85, 112, 75, (int)(255 * a)), 6 * scale);
+    dl->AddCircleFilled(ImVec2(tp.x + thumb_w * 0.78f, tp.y + thumb_h * 0.28f), 5 * scale,
+                        IM_COL32(226, 189, 103, (int)(255 * a)));
+    float tx = tp.x + thumb_w + gap;
+    hud_text(dl, ImVec2(tx, y + pad + 1 * scale), title_size, IM_COL32(18, 23, 33, (int)(255 * a)), text);
+    hud_text(dl, ImVec2(tx, y + pad + 24 * scale), sub_size, IM_COL32(92, 106, 123, (int)(255 * a)),
+             menu_text(UI_HUD_SCREENSHOT_SUB));
+}
+static void hud_draw(const MenuTarget *t, float scale) {
+    if (g_perf_mode == 2) perf_full_draw(t, scale);
+    hud_corners_draw(t, scale);
+    hud_rec_draw(t, scale);
+    hud_fps_draw(t, scale);
+    toast_draw(t, scale);
 }
 
 // Only the first check can raise a notification. Read the free pointer without taking focus from the game.
 static float notice_left;
 
-// Contenido no-menú del último layout (contador/panel de rendimiento, toast de guardado rápido o de
+// Contenido no-menú del último layout (contador/panel de rendimiento, HUD de grabación, aviso de
 // captura, aviso de actualización): con frame generation el layout se hace en la imagen generada y el
 // frame real del par reutiliza ese draw data, así que tiene que saber si llevaba algo de esto o el
 // contenido parpadea a ritmo dibujado (solo en las generadas). Es una foto del layout, no una consulta
@@ -2800,7 +2912,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             g_tab_request = 0;
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !toast_live() && notice_left <= 0 && g_menu_anim <= 0.001f) {
+        } else if (!g_perf_mode && gfx_video_elapsed_ms() < 0 && !toast_live() && notice_left <= 0 &&
+                   g_menu_anim <= 0.001f) {
             return 0;
         }
     }
@@ -2868,10 +2981,10 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     // Foto para el frame real del par de frame generation (menu_overlay_sticky): lo que este layout
     // dibuja fuera del menú tiene que salir también en la imagen real, o parpadea. El panel completo
     // (modo 2) dibuja siempre; el contador (modo 1) solo con texto ya calculado.
-    g_overlay_sticky = g_perf_mode == 2 || (g_perf_mode == 1 && g_perf_text[0]) || toast_live() || notice_left > 0;
-    perf_draw(t, scale);
+    g_overlay_sticky = g_perf_mode == 2 || (g_perf_mode == 1 && g_perf_text[0]) ||
+                       gfx_video_elapsed_ms() >= 0 || toast_live() || notice_left > 0;
     if (notice_left > 0) update_notice(t, scale, u.version);
-    toast_draw(t, scale);
+    hud_draw(t, scale);
     ImGui::Render();
     if (open) g_save_pending = opt_save_tick(0) | folders_wait;
     g_cost_ns += plat_now_ns() - t0;
