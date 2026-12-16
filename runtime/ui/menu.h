@@ -24,6 +24,7 @@ extern "C" {
 
 // ---- state, any thread
 int menu_is_open(void);
+int menu_closing(void);   // closed but the fade-out still runs: presents must keep laying the menu out
 void menu_toggle(void);                   // F1 / Esc on the keyboard, Minus+Plus on the pad
 void menu_perf_cycle(void);               // F10: the performance overlay off, fps, full
 void menu_toast(int text, int ms);         // a short line (a UiTextId) at the top of the picture for ms, any thread
