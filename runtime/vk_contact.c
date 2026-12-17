@@ -32,7 +32,7 @@
 // scene colour as albedo, and a strength factor by the main light's elevation (march, pc.env). The real fog
 // would be the current EnvPalette's FogStart/FogEnd (most MainField and sky palettes 0/300 m, Frost and
 // Cloudy -20/400, CavePalette 100-180, shrines 15/80), but that interpolation lives in the guest and no row
-// of the composite's uniform block is identified as fog, so pc.env.zw carries 0/0 and the shader's distance
+// of the composite's uniform block is identified as fog, so the shader's distance
 // fade stands in; the log line march writes when the elevation bucket changes says so.
 //
 // vk_contact_plan decides that in replay order and vk_contact_exec records it: a chunked replay's scan
@@ -68,7 +68,19 @@
 // Each frame, before the G-buffer, the game renders one face of a cube around the camera into a 64x64 depth and reduces
 // it into one layer of a 16x16 R16F cube (is_enclosure): per texel clamp((distance - 5 m) / 5 m), 0 where geometry is
 // within 5 m. The march samples the upward face (layer 2) and leaves pixels alone while rock covers most of it.
-// TOTK_CONTACT_DEBUG=3 shows that cover in red (magenta: no cube in the frame).
+// TOTK_CONTACT_DEBUG=3 shows that cover in red (magenta: no cube in the frame). TOTK_AO_DEBUG=1 (Graphics:
+// AO/GI debug view, live) instead replaces the picture with a white one carrying only the Vulkan AO's
+// occlusion and its fake multi-bounce GI lift, MXAO-style, so strength, radius and quality can be judged
+// without the scene; the depth chain and the a-trous denoise keep running, so the view is the composite's
+// own result, and the reflections, fog and god rays that would tint the white are held off while it is on.
+// It forces an AO strength of at least 100% for the view and does nothing in the game's SSAO mode.
+// TOTK_GI=1 (Graphics: Glamarye GI, live, TOTK_GI_STRENGTH percent) adds Glamarye Fast Effects' Fake GI
+// -- the wide-area light, adaptive contrast and local bounce, none of its FXAA, AO or DOF -- ported
+// native into this pass (contact_shadow.comp glamarye_gi), so it needs no ReShade and runs in any AO
+// mode, the game's SSAO included, before the AO darkening and the reflections.
+// TOTK_GLAMARYE_SHARPEN=1 (Graphics: Glamarye sharpening, live, TOTK_GLAMARYE_SHARPEN_STRENGTH percent)
+// adds its Intelligent Sharpen the same way (glamarye_sharpen): luma sharpening from the diagonal
+// neighbours, capped per pixel and eased off on jagged edges, before the GI and the AO darkening.
 // The screen-space reflections (vk_ssr.c) run at the same point, right after the march, and need the same inputs plus
 // two more G-buffer targets, so this file follows the frame for both: the plan is made when either is on, a job
 // carries the march's strength (0: none) and the reflections' targets, and vk_contact_exec calls vk_ssr_exec.
@@ -303,7 +315,7 @@ int vk_contact_enabled(void) {
         // o un modo AO de reemplazo ya elegido), porque el flag puede desactivar la compresión de
         // color de esos targets en algunas GPU; a cambio, elegir XeGTAO/HBAO+ en partida espera a un
         // reinicio (vk_ao_snapshot mantiene SSAO y lo dice en el log, y la fila del menú lo anuncia).
-        C.storage = C.strength ||
+        C.storage = C.strength || cfg_bool("TOTK_GI") || cfg_bool("TOTK_GLAMARYE_SHARPEN") ||
                     (C.replacement_supported && (cfg_bool("TOTK_SCENE_STORAGE_ALWAYS") || ao_mode() != AO_SSAO));
         C.read = vk_ctx() != NULL;
     }
@@ -319,7 +331,7 @@ int vk_contact_enabled(void) {
 int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
-        wanted = vk_contact_enabled() || cfg_bool("TOTK_WATER_REFLECTIONS") ||
+        wanted = vk_contact_enabled() || cfg_bool("TOTK_GI") || cfg_bool("TOTK_GLAMARYE_SHARPEN") || cfg_bool("TOTK_WATER_REFLECTIONS") ||
                  cfg_bool("TOTK_SURFACE_REFLECTIONS") ||
                  strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
                  strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla");
@@ -421,7 +433,7 @@ static int init(VkCtx *c) {
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                            .bindingCount = 8, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 112};   // seven vec4: the march's six plus pc.env (AO hour, ramp, fog)
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 112};   // seven vec4: the march's six plus pc.env (AO hour, ramp, GI, sharpening)
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
@@ -559,7 +571,8 @@ static int is_gbuffer(const VkExec *ex, const VkExecTarget **scene, const VkExec
     }
     // the march writes the scene colour (storage usage, only made with the contact shadows on); reshade_depth reads the
     // linear depth only
-    return *scene && *depth && (*scene)->img && (!C.strength || ((*scene)->img->usage & VK_IMAGE_USAGE_STORAGE_BIT));
+    return *scene && *depth && (*scene)->img &&
+           ((!C.strength && !cfg_bool("TOTK_GI") && !cfg_bool("TOTK_GLAMARYE_SHARPEN")) || ((*scene)->img->usage & VK_IMAGE_USAGE_STORAGE_BIT));
 }
 
 // Target i of the G-buffer pass as the reflections read it: RGBA8 of the pass's size, else none.
@@ -868,7 +881,11 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
-    if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() &&
+    // The AO/GI debug view shows the occlusion even with the strength slider at 0: at least 100% for the view.
+    if (ao_strength == 0.0f && ex->ao.mode != AO_SSAO && cfg_bool("TOTK_AO_DEBUG") &&
+        __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED))
+        ao_strength = 1.0f;
+    if (strength == 0.0f && ao_strength == 0.0f && !cfg_bool("TOTK_GI") && !cfg_bool("TOTK_GLAMARYE_SHARPEN") && !vk_reshade_depth_on() &&
         !ssr && !vk_godrays_wanted() && !vk_fog_wanted())
         return 0;
     if (have_sun) {
@@ -945,7 +962,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // ones used to restart it from 0, which pinned an alternating loss at a quarter strength on its good frames.
     // A lasting loss still reaches 0 in a few marches, and while it lasts the shader reads no visibility anyway.
     C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : C.sun_ramp * 0.5f;
-    if (!sun && j->pc[14] <= 0.0f) return;   // no AO to serve either: nothing for this dispatch to do
+    if (!sun && j->pc[14] <= 0.0f && !cfg_bool("TOTK_GI") && !cfg_bool("TOTK_GLAMARYE_SHARPEN")) return;   // no AO, GI or sharpening to serve either
     VkImageView up = VK_NULL_HANDLE;
     if (j->encl.use_seq) {   // the cube may be gone by now: the weak reference says so instead of a stale pin
         vk_texture_lock();
@@ -963,13 +980,15 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // (pc.mip.w stays 0).
     if (xegtao && !mip_for(ex, j->scene.width, j->scene.height)) return;
     if (variant != 0 && !ao_buf_for(ex, j->scene.width, j->scene.height)) return;
-    int chain = xegtao && C.mip_filter && !C.debug;
+    int ao_debug = cfg_bool("TOTK_AO_DEBUG") && j->pc[14] > 0.0f;
+    int debug_view = ao_debug ? 4 : C.debug;   // 4: AO/GI on white; 1..3: the contact debug views
+    int chain = xegtao && C.mip_filter && debug_view != 1 && debug_view != 2 && debug_view != 3;
     // The a-trous stages after the main pass (contact_shadow.comp xegtao_atrous): low, medium and high write
     // their occlusion to the AO buffer and denoise it at strides of 2, 4, 8 and 16 pixels, the widest stride
     // following the radius so a small radius keeps its detail, then composite it onto the scene. Ultra's 54
     // horizon taps already average the plateaus away in the pixel, so it keeps the in-place main pass with the
     // tile denoise alone and pays neither a stage nor the composite. The debug views keep it in place too.
-    int buffer = xegtao && !C.debug && C.atrous && ex->ao.quality < 3;
+    int buffer = xegtao && debug_view != 1 && debug_view != 2 && debug_view != 3 && C.atrous && ex->ao.quality < 3;
     int max_stride = j->pc[15] >= 2.0f ? 16 : j->pc[15] >= 1.0f ? 8 : j->pc[15] >= 0.5f ? 4 : 2;
     int stages = 0;
     if (buffer)
@@ -991,7 +1010,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
                    "tile denoise 2 stages%s%s, radius %.0f%%, strength %.0f%%, scene %ux%u",
                    ao_qualities[ex->ao.quality], slices[ex->ao.quality], steps[ex->ao.quality],
                    slices[ex->ao.quality] * steps[ex->ao.quality] * 2,
-                   chain ? "4 levels trilinear" : C.debug ? "off (debug view)"
+                   chain ? "4 levels trilinear" : debug_view ? "off (debug view)"
                                                  : "off (R32F linear filtering unsupported, footprint fallback)",
                    stages ? ", a-trous strides " : ex->ao.quality == 3 ? ", a-trous off (ultra)" : ", a-trous off",
                    stages ? strides : "", j->pc[15] * 100.0f, ex->ao.strength * 100.0f,
@@ -1045,7 +1064,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     float pcv[28] = {0};
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
-    pcv[12] = pcv[3] > 0.0f ? (float)C.debug : 0.0f;
+    pcv[12] = ao_debug ? 4.0f : pcv[3] > 0.0f ? (float)C.debug : 0.0f;
     pcv[3] *= C.sun_ramp;   // with no sun visibility pcv[13] is 0 and the shader darkens nothing: AO alone
     pcv[13] = sun ? 1.0f : 0.0f;
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
@@ -1081,7 +1100,8 @@ static void march(VkExec *ex, const VkExecJob *j) {
         t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
         pcv[24] = known ? 0.65f + 0.35f * t * t * (3.0f - 2.0f * t) : 1.0f;
         pcv[25] = C.sun_ramp;
-        pcv[26] = pcv[27] = 0.0f;
+        pcv[26] = cfg_bool("TOTK_GI") ? (float)cfg_int("TOTK_GI_STRENGTH") / 100.0f * j->fx_fade : 0.0f;
+        pcv[27] = cfg_bool("TOTK_GLAMARYE_SHARPEN") ? (float)cfg_int("TOTK_GLAMARYE_SHARPEN_STRENGTH") / 100.0f * j->fx_fade : 0.0f;
         int bucket = known ? (int)lrintf(elev * 10.0f) + 20 : 998;   // offset so the zeroed bucket logs the first march too
         if (pcv[14] > 0.0f && bucket != C.ao_hour_bucket) {
             C.ao_hour_bucket = bucket;
@@ -1179,7 +1199,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         fx_contact = vk_fx_times_begin(cb, VK_FX_CONTACT);
         float comp[28];
         memcpy(comp, pcv, sizeof comp);
-        comp[12] = 0.0f;
+        comp[12] = ao_debug ? 4.0f : 0.0f;   // the composite writes the AO/GI debug view itself
         comp[20] = 7.0f;                    // pc.mip.x: composite the AO buffer onto the scene
         ai_out.imageView = C.ao_buf.view[1 - cur];   // not written by the composite; bound for the declared binding
         ai_in.imageView = C.ao_buf.view[cur];
@@ -1212,7 +1232,10 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
     }
     j = &job;
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
-    if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
+    if (j->pc[3] > 0 || j->pc[14] > 0 || cfg_bool("TOTK_GI") || cfg_bool("TOTK_GLAMARYE_SHARPEN") || vk_reshade_depth_on()) march(ex, j);
+    // The AO/GI debug view is a white picture with only the occlusion on it: the reflections, fog and god
+    // rays that compose over the scene at this point would tint it, so they sit out while it is on.
+    if (cfg_bool("TOTK_AO_DEBUG") && j->pc[14] > 0) return;
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
     if (j->fx_fade >= 0.5f)
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow

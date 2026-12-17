@@ -1068,6 +1068,14 @@ static void tab_graphics(float scale) {
     }
     opt_slider("TOTK_AO_STRENGTH", UI_MENU_AO_STRENGTH, 0, 300, UI_MENU_AO_STRENGTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_AO_RADIUS", UI_MENU_AO_RADIUS, 25, 300, UI_MENU_AO_RADIUS_DESC, 5, "%.0f %%");
+    opt_toggle("TOTK_AO_DEBUG", UI_MENU_AO_DEBUG, UI_MENU_AO_DEBUG_DESC);
+    opt_toggle("TOTK_GI", UI_MENU_GI, UI_MENU_GI_DESC);
+    if (cfg_bool("TOTK_GI"))
+        opt_slider("TOTK_GI_STRENGTH", UI_MENU_GI_STRENGTH, 0, 200, UI_MENU_GI_STRENGTH_DESC, 5, "%.0f %%");
+    opt_toggle("TOTK_GLAMARYE_SHARPEN", UI_MENU_GLAMARYE_SHARPEN, UI_MENU_GLAMARYE_SHARPEN_DESC);
+    if (cfg_bool("TOTK_GLAMARYE_SHARPEN"))
+        opt_slider("TOTK_GLAMARYE_SHARPEN_STRENGTH", UI_MENU_GLAMARYE_SHARPEN_STRENGTH, 0, 200,
+                   UI_MENU_GLAMARYE_SHARPEN_STRENGTH_DESC, 5, "%.0f %%");
     static const UiTextId god_rays[] = {UI_MENU_OFF, UI_MENU_GOD_RAYS_LIGHT, UI_MENU_GOD_RAYS_STRONG};
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
     static const UiTextId vol_fog[] = {UI_MENU_VOL_FOG_VANILLA, UI_MENU_VOL_FOG_LIGHT, UI_MENU_VOL_FOG_STRONG};
