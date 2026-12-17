@@ -20,7 +20,7 @@ layout(push_constant) uniform Params {
     vec4 proj;    // projection x scale, y scale, far plane, strength (0..1)
     vec4 light;   // view-space direction toward the sun (xyz), march length in metres (w)
     vec4 size;    // width, height, 1/width, 1/height (of the prefilter's destination level while it runs)
-    vec4 opt;     // contact debug mode, sun visibility bound, AO strength (0..3), AO radius in metres
+    vec4 opt;     // debug view (1 contact, 2 sun visibility, 3 overhead cover, 4 AO/GI on white), sun visibility bound, AO strength (0..3), AO radius in metres
     vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
     vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
     vec4 env;     // AO environment (vk_contact.c march): x: strength by main-light elevation (the hour), y: sun-visibility ramp, z/w: the current palette's FogStart/FogEnd in metres when the host knows them, else 0/0
@@ -544,7 +544,11 @@ void xegtao_composite() {
     if (px.x >= int(pc.size.x) || px.y >= int(pc.size.y)) return;
     float ao = texelFetch(ao_in, px, 0).x;
     float d = texelFetch(lin_depth, px, 0).x;
-    if (!(d > 0.0 && d < 0.999) || metres(d) > AO_FAR) return;   // the sky and past the AO domain keep neither
+    if (!(d > 0.0 && d < 0.999) || metres(d) > AO_FAR) {
+        // The AO/GI debug view is white where there is no surface in the AO domain, sky included.
+        if (pc.opt.x > 3.5) imageStore(scene, px, vec4(1.0));
+        return;   // the sky and past the AO domain keep neither
+    }
     float z = metres(d);
     float v = ao > 0.001 ? ao_visibility(ao, z) : 1.0;
     float k = 1.0;
@@ -560,6 +564,13 @@ void xegtao_composite() {
             k = contact_factor(px, p, normal_at(px, p), vis);
             if (k < 0.0) k = 1.0;   // turned away from the sun: no direct light to take away
         }
+    }
+    if (pc.opt.x > 3.5) {
+        // AO/GI debug view, MXAO-style: a white picture carrying only the occlusion and the fake
+        // multi-bounce lift (the scene colour stays as the bounce's albedo, so the GI tint shows).
+        vec4 c = imageLoad(scene, px);
+        imageStore(scene, px, vec4(ao_bounce(c.rgb, v), 1.0));
+        return;
     }
     if (k >= 0.999 && v >= 0.999) return;
     vec4 c = imageLoad(scene, px);
@@ -653,7 +664,7 @@ void main() {
     enclosure_read();
 #ifdef XE_GTAO
     // All invocations must fill the shared tile, including those beyond the edge of a partial workgroup.
-    bool xe_active = pc.opt.z > 0.0 && pc.opt.x <= 0.5;
+    bool xe_active = pc.opt.z > 0.0 && (pc.opt.x <= 0.5 || pc.opt.x > 3.5);   // the AO/GI debug view still computes the occlusion
     float xe = xe_active ? xegtao_tile() : 0.0;
 #endif
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -666,6 +677,7 @@ void main() {
     if (xe_active) {
         if (!(z > 0.0)) {
             if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
+            else if (pc.opt.x > 3.5) imageStore(scene, px, vec4(1.0));   // AO/GI debug: white sky
             return;
         }
     } else
@@ -675,6 +687,9 @@ void main() {
         if (!(d > 0.0 && d < 0.999)) {   // nothing drawn, or the sky
 #ifdef XE_GTAO
             if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
+            else if (pc.opt.x > 3.5) imageStore(scene, px, vec4(1.0));   // AO/GI debug: white sky
+#else
+            if (pc.opt.x > 3.5) imageStore(scene, px, vec4(1.0));
 #endif
             return;
         }
@@ -682,6 +697,9 @@ void main() {
         if (z > AO_FAR) {
 #ifdef XE_GTAO
             if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
+            else if (pc.opt.x > 3.5) imageStore(scene, px, vec4(1.0));   // past the AO domain: white too
+#else
+            if (pc.opt.x > 3.5) imageStore(scene, px, vec4(1.0));
 #endif
             return;
         }
@@ -695,19 +713,19 @@ void main() {
     // most of the enclosure cube's upward face within reach, the visibility fades out before the march uses it.
     if (pc.depth.y > 0.5) {
         vis *= 1.0 - smoothstep(0.25, 0.5, enclosure_covered);
-        if (pc.opt.x > 2.5) {
+        if (pc.opt.x > 2.5 && pc.opt.x < 3.5) {
             imageStore(scene, px, vec4(enclosure_covered, enclosure_centre, 0.0, 1.0));
             return;
         }
-    } else if (pc.opt.x > 2.5) {
+    } else if (pc.opt.x > 2.5 && pc.opt.x < 3.5) {
         imageStore(scene, px, vec4(1.0, 0.0, 1.0, 1.0));
         return;
     }
-    if (pc.opt.x > 1.5) {
+    if (pc.opt.x > 1.5 && pc.opt.x < 3.5) {
         imageStore(scene, px, vec4(vis, vis, vis, 1.0));
         return;
     }
-    if (pc.opt.z == 0.0 && (vis <= 0.0 || pc.proj.w == 0.0) && pc.opt.x < 0.5) {   // no AO, and no contact shadow can darken
+    if (pc.opt.z == 0.0 && (vis <= 0.0 || pc.proj.w == 0.0) && pc.opt.x < 0.5) {   // AO debug forces a strength host-side   // no AO, and no contact shadow can darken
 #ifdef XE_GTAO
         if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
 #endif
@@ -727,11 +745,11 @@ void main() {
     // main pass neither marches nor touches the scene colour; in place (ultra, HBAO+, contact alone,
     // debug) it runs here as before, sharing this dispatch's depth and normal with the AO.
 #ifdef XE_GTAO
-    float k = xe_buffer ? 1.0 : pc.proj.w > 0.0 ? contact_factor(px, p, normal, vis) : 1.0;
+    float k = xe_buffer || pc.opt.x > 3.5 ? 1.0 : pc.proj.w > 0.0 ? contact_factor(px, p, normal, vis) : 1.0;
 #else
-    float k = pc.proj.w > 0.0 ? contact_factor(px, p, normal, vis) : 1.0;
+    float k = pc.proj.w > 0.0 && pc.opt.x < 3.5 ? contact_factor(px, p, normal, vis) : 1.0;
 #endif
-    if (pc.opt.x > 0.5) {
+    if (pc.opt.x > 0.5 && pc.opt.x < 3.5) {
         if (k >= 0.0) imageStore(scene, px, vec4(k, k, k, 1.0));
         return;
     }
@@ -752,6 +770,16 @@ void main() {
     if (pc.opt.z > 0.0) ao_occ = ambient_factor(px, p, normal) * ambient_share(normal, vis);
 #endif
     float v = pc.opt.z > 0.0 ? ao_visibility(ao_occ, z) : 1.0;
+#ifdef XE_GTAO
+    if (pc.opt.x > 3.5 && !xe_buffer) {
+#else
+    if (pc.opt.x > 3.5) {
+#endif
+        // AO/GI debug view in place (HBAO+, XeGTAO ultra): white, the occlusion and the bounce only.
+        vec4 c = imageLoad(scene, px);
+        imageStore(scene, px, vec4(ao_bounce(c.rgb, v), 1.0));
+        return;
+    }
     if (k >= 0.999 && v >= 0.999) return;
     vec4 c = imageLoad(scene, px);
     imageStore(scene, px, vec4(c.rgb * k * ao_bounce(c.rgb, v), c.a));

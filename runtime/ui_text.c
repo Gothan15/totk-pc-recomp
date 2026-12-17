@@ -193,6 +193,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AO_STRENGTH_DESC] = "How much ambient occlusion darkens the scene. Zero disables the effect.\nPerformance: strength does not change the cost; only turning it fully off (0) frees the effect's GPU time.",
     [UI_MENU_AO_RADIUS] = "AO radius",
     [UI_MENU_AO_RADIUS_DESC] = "Scales the distance over which nearby geometry casts ambient occlusion.\nPerformance: radius barely changes the cost; quality is what matters.",
+    [UI_MENU_AO_DEBUG] = "AO/GI debug view",
+    [UI_MENU_AO_DEBUG_DESC] = "Replaces the picture with a white one carrying only the ambient occlusion and its GI bounce lift, MXAO-style, to judge strength, radius and quality without the scene. HBAO+/XeGTAO only, applies at once; reflections, fog and god rays sit out while it is on.\nPerformance: the AO cost itself, nothing extra.",
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.\nPerformance: together with AO it measured about 5.3 ms of GPU time per frame on high; turning it off frees GPU time.",
@@ -5504,6 +5506,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AO_STRENGTH_DESC] = "Controla cuánto se oscurece la escena. Cero desactiva el efecto.\nRendimiento: la fuerza no cambia el coste; solo apagarlo del todo (0) libera la GPU del efecto.",
     [UI_MENU_AO_RADIUS] = "Radio de la oclusión",
     [UI_MENU_AO_RADIUS_DESC] = "Ajusta la distancia a la que la geometría produce oclusión ambiental.\nRendimiento: el radio apenas cambia el coste; la calidad es la que manda.",
+    [UI_MENU_AO_DEBUG] = "Vista debug AO/GI",
+    [UI_MENU_AO_DEBUG_DESC] = "Pone la pantalla en blanco y solo se ven la oclusión ambiental y el rebote GI, tipo MXAO, para juzgar fuerza, radio y calidad sin la escena. Solo HBAO+/XeGTAO, se aplica al momento; reflejos, niebla y haces de luz se apartan mientras está encendida.\nRendimiento: el coste del propio AO, nada extra.",
     [UI_MENU_CONTACT_SHADOWS] = "Sombras de contacto",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo "
                                      "las piedras, en la hierba y en los pliegues. Calculadas en pantalla tras la "

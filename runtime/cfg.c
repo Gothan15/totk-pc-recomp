@@ -48,6 +48,7 @@ static const char *const known[] = {
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
+    "AO_DEBUG",
     "AO_MODE",
     "AO_QUALITY",
     "AO_RADIUS",
@@ -579,6 +580,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_QUALITY", "display"},
     {"AO_STRENGTH", "display"},
     {"AO_RADIUS", "display"},
+    {"AO_DEBUG", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
     {"GRASS_CLAMP_BYPASS", "display"},
@@ -855,6 +857,7 @@ static const CfgMeta metas[] = {
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
+    {"AO_DEBUG", "0", "0|1", LIVE},   // vk_contact.c: white picture with only the AO occlusion and GI bounce
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|72|80|90|120|144|display", LIVE},
@@ -1404,7 +1407,7 @@ static const char *debug_all_forced(const char *name) {
         {PREFIX "TRACE", "perf,gfx,sched,present"}, {PREFIX "FLIGHT", "1"}, {PREFIX "PASS_CRUMBS", "1"},
         {PREFIX "FX_TIMES", "1"},
         {PREFIX "CORE_DIAG", "1"}, {PREFIX "PLUGIN_TRACE", "1"}, {PREFIX "ADDR_REPORT", "1"},
-        {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL},
+        {PREFIX "VK_VALIDATION", NULL}, {PREFIX "AA_DEBUG", NULL}, {PREFIX "AO_DEBUG", NULL},
     };
     int s = debug_all_resolve();
     if (!s) return NULL;

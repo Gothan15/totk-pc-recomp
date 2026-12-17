@@ -446,6 +446,7 @@
 # ao_quality = high
 # ao_strength = 100
 # ao_radius = 100
+# ao_debug = 0
 # 1 (the default): the scene colour images are made with Vulkan storage usage from the start wherever a Vulkan AO
 # mode is supported, so switching from ssao to hbao_plus/xegtao in play applies at once (Advanced: Scene storage
 # always on). 0: they only get storage when contact shadows, a Vulkan AO mode or a scene effect is already on at

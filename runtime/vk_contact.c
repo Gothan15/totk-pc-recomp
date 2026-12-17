@@ -68,7 +68,12 @@
 // Each frame, before the G-buffer, the game renders one face of a cube around the camera into a 64x64 depth and reduces
 // it into one layer of a 16x16 R16F cube (is_enclosure): per texel clamp((distance - 5 m) / 5 m), 0 where geometry is
 // within 5 m. The march samples the upward face (layer 2) and leaves pixels alone while rock covers most of it.
-// TOTK_CONTACT_DEBUG=3 shows that cover in red (magenta: no cube in the frame).
+// TOTK_CONTACT_DEBUG=3 shows that cover in red (magenta: no cube in the frame). TOTK_AO_DEBUG=1 (Graphics:
+// AO/GI debug view, live) instead replaces the picture with a white one carrying only the Vulkan AO's
+// occlusion and its fake multi-bounce GI lift, MXAO-style, so strength, radius and quality can be judged
+// without the scene; the depth chain and the a-trous denoise keep running, so the view is the composite's
+// own result, and the reflections, fog and god rays that would tint the white are held off while it is on.
+// It forces an AO strength of at least 100% for the view and does nothing in the game's SSAO mode.
 // The screen-space reflections (vk_ssr.c) run at the same point, right after the march, and need the same inputs plus
 // two more G-buffer targets, so this file follows the frame for both: the plan is made when either is on, a job
 // carries the march's strength (0: none) and the reflections' targets, and vk_contact_exec calls vk_ssr_exec.
@@ -868,6 +873,10 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int have_sun = isfinite(ll) && ll > 1e-6f;
     float strength = have_sun && C.storage ? (float)C.strength / 100.0f * fx_fade : 0.0f;   // no storage on the scene colour: no march (the reflections still run)
     float ao_strength = ex->ao.mode != AO_SSAO && __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED) ? ex->ao.strength : 0.0f;
+    // The AO/GI debug view shows the occlusion even with the strength slider at 0: at least 100% for the view.
+    if (ao_strength == 0.0f && ex->ao.mode != AO_SSAO && cfg_bool("TOTK_AO_DEBUG") &&
+        __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED))
+        ao_strength = 1.0f;
     if (strength == 0.0f && ao_strength == 0.0f && !vk_reshade_depth_on() &&
         !ssr && !vk_godrays_wanted() && !vk_fog_wanted())
         return 0;
@@ -963,13 +972,15 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // (pc.mip.w stays 0).
     if (xegtao && !mip_for(ex, j->scene.width, j->scene.height)) return;
     if (variant != 0 && !ao_buf_for(ex, j->scene.width, j->scene.height)) return;
-    int chain = xegtao && C.mip_filter && !C.debug;
+    int ao_debug = cfg_bool("TOTK_AO_DEBUG") && j->pc[14] > 0.0f;
+    int debug_view = ao_debug ? 4 : C.debug;   // 4: AO/GI on white; 1..3: the contact debug views
+    int chain = xegtao && C.mip_filter && debug_view != 1 && debug_view != 2 && debug_view != 3;
     // The a-trous stages after the main pass (contact_shadow.comp xegtao_atrous): low, medium and high write
     // their occlusion to the AO buffer and denoise it at strides of 2, 4, 8 and 16 pixels, the widest stride
     // following the radius so a small radius keeps its detail, then composite it onto the scene. Ultra's 54
     // horizon taps already average the plateaus away in the pixel, so it keeps the in-place main pass with the
     // tile denoise alone and pays neither a stage nor the composite. The debug views keep it in place too.
-    int buffer = xegtao && !C.debug && C.atrous && ex->ao.quality < 3;
+    int buffer = xegtao && debug_view != 1 && debug_view != 2 && debug_view != 3 && C.atrous && ex->ao.quality < 3;
     int max_stride = j->pc[15] >= 2.0f ? 16 : j->pc[15] >= 1.0f ? 8 : j->pc[15] >= 0.5f ? 4 : 2;
     int stages = 0;
     if (buffer)
@@ -991,7 +1002,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
                    "tile denoise 2 stages%s%s, radius %.0f%%, strength %.0f%%, scene %ux%u",
                    ao_qualities[ex->ao.quality], slices[ex->ao.quality], steps[ex->ao.quality],
                    slices[ex->ao.quality] * steps[ex->ao.quality] * 2,
-                   chain ? "4 levels trilinear" : C.debug ? "off (debug view)"
+                   chain ? "4 levels trilinear" : debug_view ? "off (debug view)"
                                                  : "off (R32F linear filtering unsupported, footprint fallback)",
                    stages ? ", a-trous strides " : ex->ao.quality == 3 ? ", a-trous off (ultra)" : ", a-trous off",
                    stages ? strides : "", j->pc[15] * 100.0f, ex->ao.strength * 100.0f,
@@ -1045,7 +1056,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
     float pcv[28] = {0};
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
-    pcv[12] = pcv[3] > 0.0f ? (float)C.debug : 0.0f;
+    pcv[12] = ao_debug ? 4.0f : pcv[3] > 0.0f ? (float)C.debug : 0.0f;
     pcv[3] *= C.sun_ramp;   // with no sun visibility pcv[13] is 0 and the shader darkens nothing: AO alone
     pcv[13] = sun ? 1.0f : 0.0f;
     pcv[17] = up ? 1.0f : 0.0f;   // the enclosure cube's up face bound at binding 3 (pc.depth.y in the shader)
@@ -1179,7 +1190,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         fx_contact = vk_fx_times_begin(cb, VK_FX_CONTACT);
         float comp[28];
         memcpy(comp, pcv, sizeof comp);
-        comp[12] = 0.0f;
+        comp[12] = ao_debug ? 4.0f : 0.0f;   // the composite writes the AO/GI debug view itself
         comp[20] = 7.0f;                    // pc.mip.x: composite the AO buffer onto the scene
         ai_out.imageView = C.ao_buf.view[1 - cur];   // not written by the composite; bound for the declared binding
         ai_in.imageView = C.ao_buf.view[cur];
@@ -1213,6 +1224,9 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
     j = &job;
     // The march also serves the AO modes (pc[14]) and reshade_depth's record, not only the contact strength (pc[3]).
     if (j->pc[3] > 0 || j->pc[14] > 0 || vk_reshade_depth_on()) march(ex, j);
+    // The AO/GI debug view is a white picture with only the occlusion on it: the reflections, fog and god
+    // rays that compose over the scene at this point would tint it, so they sit out while it is on.
+    if (cfg_bool("TOTK_AO_DEBUG") && j->pc[14] > 0) return;
     // The menu fade's second half: the reflections, with no strength to scale, join here (see the gate in the plan).
     if (j->fx_fade >= 0.5f)
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
