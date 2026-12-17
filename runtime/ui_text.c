@@ -195,6 +195,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AO_RADIUS_DESC] = "Scales the distance over which nearby geometry casts ambient occlusion.\nPerformance: radius barely changes the cost; quality is what matters.",
     [UI_MENU_AO_DEBUG] = "AO/GI debug view",
     [UI_MENU_AO_DEBUG_DESC] = "Replaces the picture with a white one carrying only the ambient occlusion and its GI bounce lift, MXAO-style, to judge strength, radius and quality without the scene. HBAO+/XeGTAO only, applies at once; reflections, fog and god rays sit out while it is on.\nPerformance: the AO cost itself, nothing extra.",
+    [UI_MENU_GI] = "Glamarye GI",
+    [UI_MENU_GI_DESC] = "Glamarye Fast Effects' Fake GI only, native: wide-area bounced light and local colour bounce, without its FXAA, sharpening, AO or DOF and without ReShade. Works in any AO mode, applies at once.\nPerformance: a wide colour gather per pixel; cheap next to XeGTAO, not free on weak GPUs.",
+    [UI_MENU_GI_STRENGTH] = "GI strength",
+    [UI_MENU_GI_STRENGTH_DESC] = "100% is Glamarye's own default strength. Higher deepens the bounce and the adaptive contrast.\nPerformance: strength does not change the cost.",
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.\nPerformance: together with AO it measured about 5.3 ms of GPU time per frame on high; turning it off frees GPU time.",
@@ -5508,6 +5512,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AO_RADIUS_DESC] = "Ajusta la distancia a la que la geometría produce oclusión ambiental.\nRendimiento: el radio apenas cambia el coste; la calidad es la que manda.",
     [UI_MENU_AO_DEBUG] = "Vista debug AO/GI",
     [UI_MENU_AO_DEBUG_DESC] = "Pone la pantalla en blanco y solo se ven la oclusión ambiental y el rebote GI, tipo MXAO, para juzgar fuerza, radio y calidad sin la escena. Solo HBAO+/XeGTAO, se aplica al momento; reflejos, niebla y haces de luz se apartan mientras está encendida.\nRendimiento: el coste del propio AO, nada extra.",
+    [UI_MENU_GI] = "GI de Glamarye",
+    [UI_MENU_GI_DESC] = "Solo el Fake GI de Glamarye Fast Effects, nativo: luz rebotada de área ancha y rebote de color local, sin su FXAA, sharpening, AO ni DOF y sin ReShade. Funciona en cualquier modo AO, se aplica al momento.\nRendimiento: una recogida ancha de color por píxel; barato junto a XeGTAO, no gratis en GPU débiles.",
+    [UI_MENU_GI_STRENGTH] = "Fuerza del GI",
+    [UI_MENU_GI_STRENGTH_DESC] = "100% es la fuerza por defecto de Glamarye. Más profundiza el rebote y el contraste adaptativo.\nRendimiento: la fuerza no cambia el coste.",
     [UI_MENU_CONTACT_SHADOWS] = "Sombras de contacto",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo "
                                      "las piedras, en la hierba y en los pliegues. Calculadas en pantalla tras la "

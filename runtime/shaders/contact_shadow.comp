@@ -23,7 +23,7 @@ layout(push_constant) uniform Params {
     vec4 opt;     // debug view (1 contact, 2 sun visibility, 3 overhead cover, 4 AO/GI on white), sun visibility bound, AO strength (0..3), AO radius in metres
     vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
     vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
-    vec4 env;     // AO environment (vk_contact.c march): x: strength by main-light elevation (the hour), y: sun-visibility ramp, z/w: the current palette's FogStart/FogEnd in metres when the host knows them, else 0/0
+    vec4 env;     // AO environment (vk_contact.c march): x: strength by main-light elevation (the hour), y: sun-visibility ramp, z: Glamarye GI strength (0 off, 1 default), w: unused
 } pc;
 
 // Natural AO. The scene colour already holds the game's fog, so darkening it whole darkens the fog too and
@@ -41,7 +41,7 @@ layout(push_constant) uniform Params {
 const float AO_FAR = 360.0;   // the AO domain's end in metres: tile, a-trous, composite and main pass all stop here
 float ao_distance_fade(float z) {
     float fade;
-    if (pc.env.w > pc.env.z + 1.0) {
+    if (pc.env.w > 1.0) {   // palette fog, not exposed today (env.w stays 0)
         float fog = clamp((z - pc.env.z) / (pc.env.w - pc.env.z), 0.0, 1.0);
         fade = 0.20 + 0.80 * (1.0 - fog);
     } else {
@@ -74,6 +74,56 @@ float ao_visibility(float occ, float z) {
 vec3 ao_bounce(vec3 scene_rgb, float v) {
     vec3 albedo = clamp(scene_rgb, 0.0, 1.0) * 0.85;
     return v / (1.0 - 0.7 * albedo * (1.0 - v));
+}
+
+float metres(float d);
+// Glamarye Fast Effects' Fake GI only (rj200, MIT; see THIRD_PARTY_NOTICES.md), ported from the ReShade
+// shader's wide-area equations to this pass: the scene colour here is pre-tonemap linear, so the port
+// clamps its gather instead of undoing a tonemap, and the blurred area light ReShade builds in a 192x108
+// chain is gathered here in two depth-weighted rings (near for the local bounce, wide for the area light),
+// offset along the surface normal as the original offsets by its depth slope. Defaults are the original's:
+// strength 0.5, saturation 0.5, contrast 0.25, local bounce 1, offset 0.05 of the screen. pc.env.z scales
+// the strength (1 = the original default). occ is this pixel's AO occlusion: the local bounce lands where
+// the AO darkened, as in the original.
+vec4 gi_gather(ivec2 px, float z, float radius_px, int taps) {
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    for (int i = 0; i < taps; i++) {
+        float a = float(i) * 2.399963;   // golden angle: an even ring without a visible pattern
+        ivec2 q = px + ivec2(round(vec2(cos(a), sin(a)) * radius_px));
+        q = clamp(q, ivec2(0), ivec2(pc.size.xy) - 1);
+        float d = texelFetch(lin_depth, q, 0).x;
+        vec3 c = clamp(imageLoad(scene, q).rgb, 0.0, 1.5);
+        float tz = d > 0.0 && d < 0.999 ? metres(d) : pc.proj.z;
+        if (!(d > 0.0 && d < 0.999)) c = vec3(length(c) * 0.7071);   // sky light is grey, not blue (startGI)
+        float w = 1.0 / (1.0 + 2.0 * abs(log(max(tz, 0.1) / max(z, 0.1))));
+        sum += vec4(c, tz) * w;
+        wsum += w;
+    }
+    return sum / max(wsum, 1e-4);
+}
+vec3 glamarye_gi(ivec2 px, vec3 c, float z, vec3 normal, float occ) {
+    float s = pc.env.z;
+    float gi_strength = 0.5 * s, gi_saturation = 0.5, gi_contrast = 0.25;
+    ivec2 at = px + ivec2(round(normal.xy * vec2(1.0, -1.0) * 0.05 * pc.size.y));
+    at = clamp(at, ivec2(0), ivec2(pc.size.xy) - 1);
+    vec4 gi = gi_gather(at, z, 0.11 * pc.size.y, 12);          // the wide area light
+    vec4 bounce_area = gi_gather(px, z, 0.018 * pc.size.y, 8); // the near area, for the local bounce
+    vec3 cc = clamp(c, 0.0, 1.5);
+    // Local bounce: the near area's light on this surface's estimated unlit colour, where the AO darkened.
+    float gi_bright = max(gi.r, max(gi.g, gi.b)) + min(gi.r, min(gi.g, gi.b));
+    vec3 unlit = cc / (gi_bright + 0.005);
+    vec3 bounce = unlit * max(vec3(0.0), 2.0 * bounce_area.rgb - cc);
+    float contrast = dot(vec3(0.2126, 0.7152, 0.0722), max(vec3(0.0), cc) / max(bounce_area.rgb + gi.rgb, vec3(1e-5)));
+    contrast = mix(1.0, contrast / (1.0 + contrast) + 0.6666667, gi_contrast);
+    vec3 avg_light = vec3(length((2.0 * gi_strength) * cc + gi.rgb) / (1.0 + 2.0 * gi_strength));
+    vec3 ambient = min(avg_light, mix(vec3(1.0), vec3(1.0) + length(gi.rgb / (cc + gi.rgb)), gi_saturation * gi_strength) * gi.rgb);
+    vec3 gi_bounce = (1.0 + 0.5 * gi_saturation * gi_strength) * cc * gi.rgb / max(ambient, vec3(1e-4));
+    float gi_ratio = min(1.0, (gi.w + 1e-5) / (z + 1e-5));       // near light does not colour far surfaces
+    gi_ratio *= 1.0 - smoothstep(150.0, 600.0, z);               // and it fades into the fog and the sky
+    vec3 out_c = mix(cc, gi_bounce, 0.6 * gi_ratio) * contrast;
+    out_c += bounce * clamp(occ, 0.0, 1.0) * gi_ratio;
+    return mix(c, out_c, clamp(s, 0.0, 1.0));   // strength past 1 deepens the equations, not a second blend
 }
 
 float metres(float d) {   // the linear depth target's value as the distance in front of the camera
@@ -565,15 +615,15 @@ void xegtao_composite() {
             if (k < 0.0) k = 1.0;   // turned away from the sun: no direct light to take away
         }
     }
+    vec4 c = imageLoad(scene, px);
+    if (pc.env.z > 0.0) c.rgb = glamarye_gi(px, c.rgb, z, normal_at(px, view_pos((vec2(px) + 0.5) * pc.size.zw, z)), ao);
     if (pc.opt.x > 3.5) {
         // AO/GI debug view, MXAO-style: a white picture carrying only the occlusion and the fake
         // multi-bounce lift (the scene colour stays as the bounce's albedo, so the GI tint shows).
-        vec4 c = imageLoad(scene, px);
         imageStore(scene, px, vec4(ao_bounce(c.rgb, v), 1.0));
         return;
     }
-    if (k >= 0.999 && v >= 0.999) return;
-    vec4 c = imageLoad(scene, px);
+    if (k >= 0.999 && v >= 0.999 && pc.env.z <= 0.0) return;
     imageStore(scene, px, vec4(c.rgb * k * ao_bounce(c.rgb, v), c.a));
 }
 #endif
@@ -725,13 +775,13 @@ void main() {
         imageStore(scene, px, vec4(vis, vis, vis, 1.0));
         return;
     }
-    if (pc.opt.z == 0.0 && (vis <= 0.0 || pc.proj.w == 0.0) && pc.opt.x < 0.5) {   // AO debug forces a strength host-side   // no AO, and no contact shadow can darken
+    if (pc.opt.z == 0.0 && pc.env.z <= 0.0 && (vis <= 0.0 || pc.proj.w == 0.0) && pc.opt.x < 0.5) {   // AO debug forces a strength host-side   // no AO, and no contact shadow can darken
 #ifdef XE_GTAO
         if (xe_buffer) imageStore(ao_out, px, vec4(0.0));
 #endif
         return;
     }
-    if (pc.opt.z == 0.0 && z > 80.0 && pc.opt.x < 0.5) return;   // contact shadows alone fade out by 80 m: no normal to derive past it
+    if (pc.opt.z == 0.0 && pc.env.z <= 0.0 && z > 80.0 && pc.opt.x < 0.5) return;   // contact shadows alone fade out by 80 m: no normal to derive past it
     vec3 p = view_pos(uv, z);
 #ifdef XE_GTAO
     // The tile already derived this pixel's normal from the same depths; reaching here means the centre depth
@@ -777,10 +827,15 @@ void main() {
 #endif
         // AO/GI debug view in place (HBAO+, XeGTAO ultra): white, the occlusion and the bounce only.
         vec4 c = imageLoad(scene, px);
+        if (pc.env.z > 0.0) c.rgb = glamarye_gi(px, c.rgb, z, normal, ao_occ);
         imageStore(scene, px, vec4(ao_bounce(c.rgb, v), 1.0));
         return;
     }
-    if (k >= 0.999 && v >= 0.999) return;
+#ifdef XE_GTAO
+    if (xe_buffer) return;   // the composite applies the GI with the occlusion, once
+#endif
+    if (k >= 0.999 && v >= 0.999 && pc.env.z <= 0.0) return;
     vec4 c = imageLoad(scene, px);
+    if (pc.env.z > 0.0) c.rgb = glamarye_gi(px, c.rgb, z, normal, ao_occ);
     imageStore(scene, px, vec4(c.rgb * k * ao_bounce(c.rgb, v), c.a));
 }

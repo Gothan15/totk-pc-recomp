@@ -209,6 +209,8 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
+    "GI",
+    "GI_STRENGTH",
     "GOD_RAYS",
     "GPL",
     "GPL_DRAW_BUILD",
@@ -588,6 +590,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
+    {"GI", "display"},
+    {"GI_STRENGTH", "display"},
     {"GOD_RAYS", "display"},
     {"VOL_FOG", "display"},
     {"WATER_REFLECTIONS", "display"},
@@ -858,6 +862,8 @@ static const CfgMeta metas[] = {
     {"AO_STRENGTH", "100", "0..300", LIVE},
     {"AO_RADIUS", "100", "25..300", LIVE},
     {"AO_DEBUG", "0", "0|1", LIVE},   // vk_contact.c: white picture with only the AO occlusion and GI bounce
+    {"GI", "0", "0|1", LIVE},         // vk_contact.c: Glamarye Fake GI only, native
+    {"GI_STRENGTH", "100", "0..200", LIVE},
     // Game
     {"FREE_SPRINT", "0", "0|1", LIVE},
     {"FPS_LIMIT", "60", "30|40|45|60|72|80|90|120|144|display", LIVE},
