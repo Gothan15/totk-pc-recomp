@@ -33,7 +33,9 @@
 // them, flagging the clamp pattern other ports found: a mov/movk pair building 0x3e7b5003 (0.2454224), an
 // fmax, an fmov from a general register, or a literal load of the constant. One log from a real 1.4.3 main
 // pins each clamp site's address, length and registers, which is what a bypass patch needs. Nothing on
-// screen changes; the scan runs once and only while the toggle is on.
+// screen changes; the scan runs once and only while the toggle is on. The 2026-12-17 log pinned 21 of
+// 23 clamps (set grassclamp in patches-v143.txt); the window now runs to +192 because the fcsel of
+// main+0xe75aa8 and main+0x1f0788c sits past +64.
 static const uint32_t grass_load_sites[] = {
     0xe6a388, 0xe6c43c, 0xe6ea8c, 0xe7109c, 0xe73748, 0xe73fe0, 0xe7577c, 0xe75aa8,
     0xe75d24, 0xe77284, 0xe77988, 0xe797a0, 0x1f06158, 0x1f062ec, 0x1f06dec, 0x1f06f84,
@@ -55,9 +57,9 @@ static void grass_clamp_probe(void) {
 #ifdef MOD_MAIN_BASE
     for (size_t i = 0; i < sizeof grass_load_sites / sizeof *grass_load_sites; i++) {
         uint32_t site = grass_load_sites[i];
-        char line[640];
+        char line[2048];
         int n = snprintf(line, sizeof line, "grass clamp probe: site main+%x:", site);
-        for (int off = -16; off <= 64 && n > 0 && (size_t)n < sizeof line - 24; off += 4) {
+        for (int off = -16; off <= 192 && n > 0 && (size_t)n < sizeof line - 24; off += 4) {
             uint32_t w;
             memcpy(&w, (const void *)(uintptr_t)(MOD_MAIN_BASE + site + (int64_t)off), sizeof w); // off is signed: a uint32 cast would add ~4 GiB for -16
             n += snprintf(line + n, sizeof line - (size_t)n, " %+d:%08x%s", off, w,
@@ -80,11 +82,13 @@ static void host_grass_lod(Cpu *c) {
     static volatile int32_t logged;
     if (view > 0 && page > 0 && !__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED)) {
         float product = view * page;
-        float effective = product > GRASS_LOD_CLAMP ? 1.0f / page : view / GRASS_LOD_CLAMP;
+        int bypass = cfg_int("TOTK_GRASS_CLAMP_BYPASS");
+        float effective = bypass || product > GRASS_LOD_CLAMP ? 1.0f / page : view / GRASS_LOD_CLAMP;
         rt_log("grass: view LOD factor f=%.4f observed, page factor %.3f, product %.4f (clamp %.4f); blade reach "
                "x%.2f effective of x%.2f requested%s",
                view, page, product, GRASS_LOD_CLAMP, effective, 1.0f / page,
-               product > GRASS_LOD_CLAMP ? "" : ", the clamp is capping the requested reach "
+               bypass ? " (grass_clamp_bypass on: 21 of 23 clamp sites removed, two builders still floor)"
+               : product > GRASS_LOD_CLAMP ? "" : ", the clamp is capping the requested reach "
                "(grass_range 240 % asks exactly this reach for 36 % of the 400 % map area)");
     }
     float scaled = view * page;

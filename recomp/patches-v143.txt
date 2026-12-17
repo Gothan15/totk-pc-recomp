@@ -13,6 +13,7 @@ set scene    TOTK_PATCH_SCENE    0
 set shadow   TOTK_PATCH_SHADOW   0
 set cascade  TOTK_PATCH_CASCADE  0
 set grass    TOTK_PATCH_GRASS    0
+set grassclamp TOTK_GRASS_CLAMP_BYPASS 0
 # Load-dependent quality (patches-v121.txt, set steady). The graphics settings setup (main+0x5868c4) inlines the
 # three getters 1.2.1 calls: the value 1.2.1 reads at
 # main+0xc7eb24 is the ldr w10, [x10, #0x38] at main+0x58692c, and the getters' slow paths (main+0x586bc8, 0x586c18,
@@ -1232,6 +1233,38 @@ site grass  main 1f08cb0 bd404d05 f81f0fea 3c9f0ff0 bd404d05 @page:x10 bd40a950 
 # widening is taken at the fade-out end and no gap opens between the blades and ring 0. Ring 1 keeps its extra
 # factor at 1; moving it linearly is a later step.
 site grass  main e772a0 2d468101 f81f0fea 3c9f0ff0 2d468101 @page:x10 9102b14a bc767950 1e300821 1e300800 3cc107f0 f84107ea
+
+# Grass LOD clamp bypass (grass_clamp_bypass, Graphics, experimental, off by default). The probe log of
+# 2026-12-17 (grass_lod.c) pinned the clamp after 21 of the 23 grass load sites above: fcmp scaled-f,
+# const (0.2454 from main+0x2d02650, or a register loaded from it), then fcsel mi picking the floor (or the
+# reciprocal cap) when scaled-f is below it. Each site below turns that fcsel into fmov of the unclamped
+# operand, so grass_range 400 reaches blades x2 at 16:9 instead of x1.55. The constant itself is shared
+# rodata and is not touched. Two load sites still clamp -- main+0xe75aa8 and main+0x1f0788c, whose fcsel
+# sits past the probe's +64 window; the probe now logs to +192 to pin them. Until then this is partial:
+# most blade/far-ring distances grow, those two builders keep the floor.
+site grassclamp main e6a3b0 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e6c464 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e6eab4 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e710c4 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e73768 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e73ff8 1e214c83 1e204023   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e74018 1e214c81 1e204021   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e75794 1e204c20 1e204000   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e75d3c 1e244c05 1e204085   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e75d64 1e244c00 1e204080   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e77290 1e234d8e 1e20406e   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e77990 1e204da2 1e204002   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main e797b4 1e204c20 1e204000   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f06178 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f06314 1e214c0a 1e20402a   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f06e0c 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f06fac 1e214c0a 1e20402a   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f07d7c 1e214c0a 1e20402a   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f0861c 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f086f4 1e204c20 1e204000   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f087c0 1e204c20 1e204000   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f0888c 1e204c20 1e204000   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f08cc0 1e254c84 1e2040a4   # fcsel mi (0.2454 floor) -> fmov unclamped
 
 
 # Optional reference with an invalid value (#1005). main+0x1bd0138 reads an optional reference at object +0x6b0 (null or

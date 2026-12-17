@@ -223,6 +223,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "the recommended point: the same blade reach for 36 % of the 400 % map area. "
                                  "Past it you pay area for map detail and the far ring, not for blades. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); 240 % is the sweet spot, 400 % costs CPU, GPU and heap for no more blades.",
+    [UI_MENU_GRASS_CLAMP_BYPASS] = "Grass blades past the LOD clamp (experimental)",
+    [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Removes the game's 0.2454 grass LOD floor at the clamp sites located so far (21 of 23 load sites), so a 400 % grass map can reach blades x2 (about 125 m) at 16:9 instead of x1.55 (about 97 m). Two builders still clamp, so some grass may still stop near x1.55; keep the probe below on with it to log their sites. Needs grass_range above 240 % to change anything at 16:9. Restart to apply.\nPerformance: about 1.66x the blade area of x1.55 where it applies; noticeable on weak GPUs.",
     [UI_MENU_GRASS_CLAMP_PROBE] = "Grass clamp probe (experimental)",
     [UI_MENU_GRASS_CLAMP_PROBE_DESC] = "Experimental, for locating the game's grass LOD clamp (the 0.2454 floor that caps blades near x1.55 at 16:9) so a later patch can let blades reach x2 like Experimental draw distance. On the next start it writes the instruction words after every grass load site to the log once; it changes nothing on screen. Send the log back, then turn it off.\nPerformance: one log write at start; nothing per frame.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
@@ -5511,6 +5513,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "alcance de briznas por el 36 % del área del mapa al 400 %. Más allá pagas área "
                                  "por detalle del mapa y el anillo lejano, no por briznas. Se aplica en el "
                                  "próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); 240 % es el punto dulce, 400 % cuesta CPU, GPU y memoria sin más briznas.",
+    [UI_MENU_GRASS_CLAMP_BYPASS] = "Briznas más allá del clamp LOD (experimental)",
+    [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Quita el suelo LOD de hierba 0,2454 del juego en los sitios de clamp localizados hasta ahora (21 de 23 sitios de carga), para que un mapa de hierba al 400 % llegue a briznas x2 (unos 125 m) a 16:9 en vez de x1,55 (unos 97 m). Dos constructores siguen con clamp, así que parte de la hierba puede seguir parando cerca de x1,55; deja la sonda de abajo encendida con esto para registrar sus sitios. Necesita grass_range por encima de 240 % para cambiar algo a 16:9. Reiniciar para aplicar.\nRendimiento: unas 1,66x el área de briznas de x1,55 donde aplica; notable en GPU débiles.",
     [UI_MENU_GRASS_CLAMP_PROBE] = "Sonda del clamp de hierba (experimental)",
     [UI_MENU_GRASS_CLAMP_PROBE_DESC] = "Experimental, para localizar el clamp LOD de hierba del juego (el suelo 0,2454 que capa las briznas cerca de x1,55 a 16:9) y que un parche posterior deje las briznas llegar a x2 como la distancia de dibujo Experimental. En el próximo inicio escribe una vez en el log las instrucciones tras cada sitio de carga de hierba; no cambia nada en pantalla. Manda el log de vuelta y luego apágalo.\nRendimiento: una escritura en el log al arrancar; nada por fotograma.",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflejos en superficies",
