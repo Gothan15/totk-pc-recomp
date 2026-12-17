@@ -615,7 +615,7 @@ static void res_grass_range(void) {
     float blade = grass_blade_pct(pct);
     // The clamp probe (grass_lod.c) rides the far-ring host call, so the set stays on for it even at
     // 100 %, where every factor written below is the game's own 1.
-    if (pct == 100 && !cfg_int("TOTK_GRASS_CLAMP_PROBE")) return;
+    if (pct == 100 && !cfg_int("TOTK_GRASS_CLAMP_PROBE") && !cfg_int("TOTK_GRASS_CLAMP_BYPASS")) return;
     if (set < 0) {
         rt_log("resolution: this game version has no grass patch set; grass_range stays at the game's reach");
         return;
@@ -663,7 +663,11 @@ static void res_grass_range(void) {
     // capped here: the value set is the value used, this is the recommendation and its reason. Beating
     // the clamp itself needs the clamp's own sites in the game code (the multiply sites are before it,
     // recomp/patches-v143.txt), which are not located; until they are, x1.55 is the ceiling.
-    if (RT_V143 && pct > 240)
+    if (RT_V143 && pct > 240 && cfg_int("TOTK_GRASS_CLAMP_BYPASS"))
+        rt_log("resolution: grass_clamp_bypass on: 21 of 23 grass LOD clamp sites removed, so blades ask "
+               "x%.2f past the 0.2454 floor; two builders (main+0xe75aa8, main+0x1f0788c) still clamp "
+               "until the extended probe log pins them", blade / 100.0f);
+    else if (RT_V143 && pct > 240)
         rt_log("resolution: grass_range %d %% is past the recommended 240 %%: blades ask x%.2f but the "
                "game's LOD clamp caps them near x1.55 at 16:9 (about 97 m of blades), while the map "
                "area is %.1fx the 240 %% setting's; 240 %% keeps the same blade reach for 36 %% of the "
