@@ -98,6 +98,7 @@
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "vk_exec.h"
+#include "vk_grass_ring.h"
 #include "vk_fx_times.h"
 
 static const char *const ao_names[] = {"SSAO", "HBAO+", "XeGTAO"};
@@ -790,7 +791,7 @@ static uint64_t frame_now(void) {
 
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
     int ssr = vk_ssr_wanted();
-    if (!ssr && !vk_godrays_wanted() && !vk_fog_wanted() &&
+    if (!ssr && !vk_godrays_wanted() && !vk_fog_wanted() && !vk_grass_ring_wanted() &&
         !vk_reshade_depth_on() && !C.strength &&
         (ex->ao.mode == AO_SSAO || ex->ao.strength == 0.0f)) {
         C.pending = 0;
@@ -834,7 +835,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             C.encl_frame = frame_now();
             return 0;
         }
-        if ((C.strength || vk_godrays_wanted() || vk_fog_wanted() ||
+        if ((C.strength || vk_godrays_wanted() || vk_fog_wanted() || vk_grass_ring_wanted() ||
              (ex->ao.mode != AO_SSAO && ex->ao.strength > 0.0f)) && is_lighting(ex)) {   // the AO ambient share and the fog read the visibility too
             C.sun = ex->color[0], C.sun_frame = frame_now();
             return 0;
@@ -886,7 +887,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
         __atomic_load_n(&stock_ao_patched, __ATOMIC_RELAXED))
         ao_strength = 1.0f;
     if (strength == 0.0f && ao_strength == 0.0f && !cfg_bool("TOTK_GI") && !cfg_bool("TOTK_GLAMARYE_SHARPEN") && !vk_reshade_depth_on() &&
-        !ssr && !vk_godrays_wanted() && !vk_fog_wanted())
+        !ssr && !vk_godrays_wanted() && !vk_fog_wanted() && !vk_grass_ring_wanted())
         return 0;
     if (have_sun) {
         lx /= ll, ly /= ll, lz /= ll;
@@ -1241,6 +1242,7 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
     if (j->fx_fade >= 0.5f)
         vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
+    vk_grass_ring_probe(j);   // fase 1: sonda sin dibujar, solo log
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed
 }
 

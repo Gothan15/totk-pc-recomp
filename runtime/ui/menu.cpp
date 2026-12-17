@@ -1061,6 +1061,7 @@ static void tab_graphics(float scale) {
                         UI_MENU_GRASS_BLADE_BOOST_DESC, boost_idx);
     }
     opt_toggle("TOTK_GRASS_CLAMP_PROBE", UI_MENU_GRASS_CLAMP_PROBE, UI_MENU_GRASS_CLAMP_PROBE_DESC);
+    opt_toggle("TOTK_GRASS_FAR_RING", UI_MENU_GRASS_FAR_RING, UI_MENU_GRASS_FAR_RING_DESC);
     row_draw_distance();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     row_shadow_res();
