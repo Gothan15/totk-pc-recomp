@@ -195,7 +195,7 @@ void vk_contact_prepare(void);   // at device creation: the passes' layouts; the
 int vk_ao_needs_restart(void);   // always 0: the AO mode applies live (the scene images carry storage usage)
 void vk_contact_release(void);   // before the device goes away
 void vk_reshade_release(void);   // the same, reshade_depth's image and pipeline (vk_reshade.c)
-// vk_ssr.c: screen-space reflections on smooth surfaces (TOTK_SURFACE_REFLECTIONS).
+// vk_ssr.c: screen-space reflections on water/smooth surfaces (toggles + TOTK_SSR_QUALITY).
 // vk_ssr_frame reads the setting at each present; vk_ssr_wanted: it is on and the pass can run on this device.
 void vk_ssr_frame(void);
 int vk_ssr_wanted(void);

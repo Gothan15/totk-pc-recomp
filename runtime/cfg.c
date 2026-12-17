@@ -428,6 +428,7 @@ static const char *const known[] = {
     "SPLIT_DRAWS",
     "SPLIT_US",
     "SSR_DEBUG",
+    "SSR_QUALITY",
     "STICK_DEADZONE",
     "STICK_SENS",
     "SURFACE_REFLECTIONS",
@@ -485,6 +486,7 @@ static const char *const known[] = {
     "VS_OUTS",
     "WALK_KEY",
     "WALK_SCALE",
+    "WATER_REFLECTIONS",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FAST",
@@ -586,7 +588,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"RESHADE_DEPTH", "display"},
     {"GOD_RAYS", "display"},
     {"VOL_FOG", "display"},
+    {"WATER_REFLECTIONS", "display"},
     {"SURFACE_REFLECTIONS", "display"},
+    {"SSR_QUALITY", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
@@ -843,7 +847,9 @@ static const CfgMeta metas[] = {
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
     {"VOL_FOG", "vanilla", "vanilla|light|strong", RESTART},   // vk_fog.c: replaces the native fog (palette at start)
-    {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
+    {"WATER_REFLECTIONS", "0", "0|1", LIVE},   // vk_ssr.c: water toggle; quality is SSR_QUALITY
+    {"SURFACE_REFLECTIONS", "0", "0|1", LIVE}, // vk_ssr.c: smooth-surface toggle
+    {"SSR_QUALITY", "soft", "soft|sharp", LIVE}, // vk_ssr.c: shared water/surface quality
     {"PCSS", "0", "0..200", RESTART},
     {"AO_MODE", "ssao", "ssao|hbao_plus|xegtao", LIVE},
     {"AO_QUALITY", "high", "low|medium|high|ultra", LIVE},
@@ -1114,6 +1120,30 @@ static void add(char *key, char *value, int line) {
 // Read as those two, which the menu shows and the next cfg_save writes; a prompts line of the file's own wins. The
 // value still works from the environment (input_pad_layout_pick, input_prompts_pick).
 static void migrate(void) {
+    // Reflections used to carry their look in each value (water natural/clear, surfaces soft/sharp).
+    // They are plain toggles now, with one shared SSR quality: an old value turns its toggle on and,
+    // unless ssr_quality is set, keeps its old look as that quality.
+    CfgEntry *water = NULL, *surf = NULL, *quality = NULL;
+    for (int i = 0; i < n_entries; i++) {
+        if (!strcmp(entries[i].key, "WATER_REFLECTIONS")) water = &entries[i];
+        if (!strcmp(entries[i].key, "SURFACE_REFLECTIONS")) surf = &entries[i];
+        if (!strcmp(entries[i].key, "SSR_QUALITY")) quality = &entries[i];
+    }
+    const char *old_quality = NULL;
+    if (water && (!strcasecmp(water->value, "natural") || !strcasecmp(water->value, "clear"))) {
+        old_quality = !strcasecmp(water->value, "clear") ? "sharp" : "soft";
+        free(water->value); water->value = strdup("1"); water->dirty = 1;
+    } else if (water && !strcasecmp(water->value, "off")) {
+        free(water->value); water->value = strdup("0"); water->dirty = 1;
+    }
+    if (surf && (!strcasecmp(surf->value, "soft") || !strcasecmp(surf->value, "sharp"))) {
+        if (!old_quality) old_quality = !strcasecmp(surf->value, "sharp") ? "sharp" : "soft";
+        free(surf->value); surf->value = strdup("1"); surf->dirty = 1;
+    } else if (surf && !strcasecmp(surf->value, "off")) {
+        free(surf->value); surf->value = strdup("0"); surf->dirty = 1;
+    }
+    if (old_quality && !quality && n_entries < CFG_MAX_KEYS)
+        entries[n_entries++] = (CfgEntry){strdup("SSR_QUALITY"), strdup(old_quality), 1, 0};
     CfgEntry *layout = NULL, *prompts = NULL;
     for (int i = 0; i < n_entries; i++) {
         if (!strcmp(entries[i].key, "PAD_LAYOUT")) layout = &entries[i];

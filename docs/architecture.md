@@ -171,8 +171,9 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   newest FSR 4 is pinned; without one the scene upscaler stays off (no FSR 3 from the libraries). `vk_device.c` enables
   `VK_KHR_cooperative_matrix` and `VK_EXT_shader_float8` with their features when FSR 4 is picked and the device has
   them. Both hold one context per output size, made again when it changes.
-- Reflections (`vk_ssr.c`, `surface_reflections`, off by default). Screen-space reflections on smooth
-  surfaces, picked from the G-buffer (target 3's smoothness; target 0's water class is excluded). They run
+- Reflections (`vk_ssr.c`, `water_reflections` / `surface_reflections` toggles, off by default, with one
+  shared `ssr_quality` soft/sharp). Screen-space reflections on water (target 0's water class, ripples from
+  target 3's normal) and smooth surfaces (target 3's smoothness). They run
   where the contact shadows do, after the pass that composes the lighting into the scene colour: `vk_contact.c` follows
   the frame for both and hands over the scene colour, the linear depth and the projection. One compute pass traces each
   reflecting pixel's ray through the linear depth and mixes in what it hits by Fresnel, reading a copy of the scene.

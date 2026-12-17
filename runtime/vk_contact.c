@@ -319,7 +319,8 @@ int vk_contact_enabled(void) {
 int vk_scene_storage_wanted(void) {
     static int read, wanted;
     if (!read) {
-        wanted = vk_contact_enabled() || strcmp(cfg_value("TOTK_SURFACE_REFLECTIONS"), "off") ||
+        wanted = vk_contact_enabled() || cfg_bool("TOTK_WATER_REFLECTIONS") ||
+                 cfg_bool("TOTK_SURFACE_REFLECTIONS") ||
                  strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
                  strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla");
         read = vk_ctx() != NULL;

@@ -1072,9 +1072,12 @@ static void tab_graphics(float scale) {
     opt_choice("TOTK_GOD_RAYS", UI_MENU_GOD_RAYS, god_rays, 3, UI_MENU_GOD_RAYS_DESC);
     static const UiTextId vol_fog[] = {UI_MENU_VOL_FOG_VANILLA, UI_MENU_VOL_FOG_LIGHT, UI_MENU_VOL_FOG_STRONG};
     opt_choice("TOTK_VOL_FOG", UI_MENU_VOL_FOG, vol_fog, 3, UI_MENU_VOL_FOG_DESC);
-    static const UiTextId surf_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_SURFACE_REFLECTIONS_SOFT,
-                                         UI_MENU_SURFACE_REFLECTIONS_SHARP};
-    opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
+    opt_toggle("TOTK_WATER_REFLECTIONS", UI_MENU_WATER_REFLECTIONS, UI_MENU_WATER_REFLECTIONS_DESC);
+    opt_toggle("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, UI_MENU_SURFACE_REFLECTIONS_DESC);
+    if (cfg_bool("TOTK_WATER_REFLECTIONS") || cfg_bool("TOTK_SURFACE_REFLECTIONS")) {
+        static const UiTextId ssr_quality[] = {UI_MENU_SURFACE_REFLECTIONS_SOFT, UI_MENU_SURFACE_REFLECTIONS_SHARP};
+        opt_choice("TOTK_SSR_QUALITY", UI_MENU_SSR_QUALITY, ssr_quality, 2, UI_MENU_SSR_QUALITY_DESC);
+    }
     static const UiTextId aa[] = {UI_MENU_OFF, UI_MENU_FXAA, UI_MENU_SMAA, UI_MENU_SMAA_T2X};
     opt_choice("TOTK_FXAA", UI_MENU_AA, aa, 4, UI_MENU_AA_DESC);
     if (!strcmp(cfg_value("TOTK_FXAA"), "smaa") || !strcmp(cfg_value("TOTK_FXAA"), "smaa_t2x"))
