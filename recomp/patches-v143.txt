@@ -1234,14 +1234,17 @@ site grass  main 1f08cb0 bd404d05 f81f0fea 3c9f0ff0 bd404d05 @page:x10 bd40a950 
 # factor at 1; moving it linearly is a later step.
 site grass  main e772a0 2d468101 f81f0fea 3c9f0ff0 2d468101 @page:x10 9102b14a bc767950 1e300821 1e300800 3cc107f0 f84107ea
 
-# Grass LOD clamp bypass (grass_clamp_bypass, Graphics, experimental, off by default). The probe log of
-# 2026-12-17 (grass_lod.c) pinned the clamp after 21 of the 23 grass load sites above: fcmp scaled-f,
+# Grass LOD clamp bypass (grass_clamp_bypass, Graphics, experimental, off by default). The probe logs of
+# 2026-12-17 (grass_lod.c) pinned the clamp after 22 of the 23 grass load sites above: fcmp scaled-f,
 # const (0.2454 from main+0x2d02650, or a register loaded from it), then fcsel mi picking the floor (or the
 # reciprocal cap) when scaled-f is below it. Each site below turns that fcsel into fmov of the unclamped
 # operand, so grass_range 400 reaches blades x2 at 16:9 instead of x1.55. The constant itself is shared
-# rodata and is not touched. Two load sites still clamp -- main+0xe75aa8 and main+0x1f0788c, whose fcsel
-# sits past the probe's +64 window; the probe now logs to +192 to pin them. Until then this is partial:
-# most blade/far-ring distances grow, those two builders keep the floor.
+# rodata and is not touched. main+0x1f0788c is the reciprocal pair: fcmp s0 (scaled f), s3 (0.2454 at
+# main+0x2d02650); s1 = s0*const, then s0 = s2/s0 and s1 = s2/s1 are capped by the two fcsel mi at +72/+80,
+# so both become fmov of the reciprocal already computed. One load site still has no clamp in the probe
+# window -- main+0xe75aa8 loads scaled f into callee-saved s8, then calls through a singleton and builds
+# an object; the probe now logs that site to +1024 to find where s8 is clamped or stored. Until then this
+# is partial: most blade/far-ring distances grow, that one builder may keep the floor.
 site grassclamp main e6a3b0 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
 site grassclamp main e6c464 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
 site grassclamp main e6eab4 1e214c09 1e204029   # fcsel mi (0.2454 floor) -> fmov unclamped
@@ -1259,6 +1262,8 @@ site grassclamp main 1f06178 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fm
 site grassclamp main 1f06314 1e214c0a 1e20402a   # fcsel mi (0.2454 floor) -> fmov unclamped
 site grassclamp main 1f06e0c 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fmov unclamped
 site grassclamp main 1f06fac 1e214c0a 1e20402a   # fcsel mi (0.2454 floor) -> fmov unclamped
+site grassclamp main 1f078d4 1e204c40 1e204000   # fcsel mi (reciprocal cap) -> fmov unclamped
+site grassclamp main 1f078dc 1e214c61 1e204021   # fcsel mi (reciprocal cap) -> fmov unclamped
 site grassclamp main 1f07d7c 1e214c0a 1e20402a   # fcsel mi (0.2454 floor) -> fmov unclamped
 site grassclamp main 1f0861c 1e214c00 1e204020   # fcsel mi (0.2454 floor) -> fmov unclamped
 site grassclamp main 1f086f4 1e204c20 1e204000   # fcsel mi (0.2454 floor) -> fmov unclamped
