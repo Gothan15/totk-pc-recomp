@@ -420,8 +420,8 @@
 # game's grass LOD clamp (0.2454) for a future bypass patch. Changes nothing on screen. Read at start.
 # grass_clamp_probe = 0
 # Experimental: 1 removes the game's 0.2454 grass LOD floor at the clamp sites located so far
-# (21 of 23 load sites), so grass_range 400 can reach blades x2 (about 125 m) at 16:9 instead of
-# x1.55. Two builders still clamp; keep grass_clamp_probe = 1 with it to log their sites. Read at start.
+# (22 of 23 load sites), so grass_range 400 can reach blades x2 (about 125 m) at 16:9 instead of
+# x1.55. One builder still clamps; keep grass_clamp_probe = 1 with it to log its site. Read at start.
 # grass_clamp_bypass = 0
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
