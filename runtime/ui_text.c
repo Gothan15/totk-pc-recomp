@@ -196,10 +196,18 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.\nPerformance: together with AO it measured about 5.3 ms of GPU time per frame on high; turning it off frees GPU time.",
+    [UI_MENU_WATER_REFLECTIONS] = "Water reflections",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "The world mirrored on the water, which the game's own water does not do. "
+                                       "Applies at once; the look is set by SSR quality below.\nPerformance: costs GPU time "
+                                       "depending on the scene, most at lakes and the sea; turning it off frees those frames.",
     [UI_MENU_SURFACE_REFLECTIONS] = "Surface reflections",
-    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The world mirrored on smooth surfaces: polished stone, ice, metal. Soft blurs the "
-                                         "reflection more on rougher surfaces, Sharp mirrors on every smooth one. "
-                                         "Applies at once.\nPerformance: costs GPU time depending on the scene; turning it off frees frames in polished interiors.",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "The world mirrored on smooth surfaces: polished stone, ice, metal. Applies at "
+                                         "once; the look is set by SSR quality below.\nPerformance: costs GPU time depending "
+                                         "on the scene; turning it off frees frames in polished interiors.",
+    [UI_MENU_SSR_QUALITY] = "SSR quality",
+    [UI_MENU_SSR_QUALITY_DESC] = "How the water and surface reflections look. Soft keeps the water's ripples, blurs rougher "
+                                 "surfaces and marches fewer ray steps; Sharp calms the ripples, mirrors polished and "
+                                 "marches the full count. Applies at once.\nPerformance: Sharp costs more GPU time than Soft.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
     [UI_MENU_REFLECTIONS_OFF] = "Off",
     [UI_MENU_GOD_RAYS] = "Light shafts",
@@ -5517,10 +5525,19 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Quita el suelo LOD de hierba 0,2454 del juego en los sitios de clamp localizados hasta ahora (21 de 23 sitios de carga), para que un mapa de hierba al 400 % llegue a briznas x2 (unos 125 m) a 16:9 en vez de x1,55 (unos 97 m). Dos constructores siguen con clamp, así que parte de la hierba puede seguir parando cerca de x1,55; deja la sonda de abajo encendida con esto para registrar sus sitios. Necesita grass_range por encima de 240 % para cambiar algo a 16:9. Reiniciar para aplicar.\nRendimiento: unas 1,66x el área de briznas de x1,55 donde aplica; notable en GPU débiles.",
     [UI_MENU_GRASS_CLAMP_PROBE] = "Sonda del clamp de hierba (experimental)",
     [UI_MENU_GRASS_CLAMP_PROBE_DESC] = "Experimental, para localizar el clamp LOD de hierba del juego (el suelo 0,2454 que capa las briznas cerca de x1,55 a 16:9) y que un parche posterior deje las briznas llegar a x2 como la distancia de dibujo Experimental. En el próximo inicio escribe una vez en el log las instrucciones tras cada sitio de carga de hierba; no cambia nada en pantalla. Manda el log de vuelta y luego apágalo.\nRendimiento: una escritura en el log al arrancar; nada por fotograma.",
+    [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
+    [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. Se aplica "
+                                       "al momento; el aspecto lo manda la calidad SSR de abajo.\nRendimiento: cuesta GPU según "
+                                       "la escena, más en lagos y el mar; apagarlo libera esos fotogramas.",
     [UI_MENU_SURFACE_REFLECTIONS] = "Reflejos en superficies",
-    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "Lo mismo en superficies lisas: piedra pulida, hielo, metal. Suave difumina "
-                                         "más el reflejo en las superficies más rugosas, Nítido refleja en todas las lisas. "
-                                         "Se aplica al momento.\nRendimiento: cuesta GPU según la escena; apagarlo libera fotogramas en interiores pulidos.",
+    [UI_MENU_SURFACE_REFLECTIONS_DESC] = "Lo mismo en superficies lisas: piedra pulida, hielo, metal. Se aplica al momento; "
+                                         "el aspecto lo manda la calidad SSR de abajo.\nRendimiento: cuesta GPU según la escena; "
+                                         "apagarlo libera fotogramas en interiores pulidos.",
+    [UI_MENU_SSR_QUALITY] = "Calidad SSR",
+    [UI_MENU_SSR_QUALITY_DESC] = "Cómo se ven los reflejos en el agua y en superficies. Suave conserva la ondulación del agua, "
+                                 "difumina las superficies más rugosas y marcha menos pasos de rayo; Nítido calma la ondulación, "
+                                 "refleja pulido y marcha el conteo completo. Se aplica al momento.\nRendimiento: Nítido cuesta "
+                                 "más GPU que Suave.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Suave", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Nítido",
     [UI_MENU_REFLECTIONS_OFF] = "Apagado",
     [UI_MENU_GOD_RAYS] = "Haces de luz",

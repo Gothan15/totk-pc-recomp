@@ -458,11 +458,16 @@
 # Add-ons tab, and keep ReShade's depth settings at their defaults (reversed, not upside down, far plane 1000): the
 # depth reads in metres up to 1 km. 0 (the default) leaves ReShade to find a depth buffer itself. Read at start.
 # reshade_depth = 0
-# Screen-space reflections, drawn into the lit scene right after the game's lighting. surface_reflections mirrors
-# the world on smooth surfaces such as polished stone, ice and metal: off, soft (blurrier on rougher surfaces) or
-# sharp. Only what is on screen can be reflected, so reflections fade toward the picture's edges. Changes while
-# the game runs take effect at once.
-# surface_reflections = off
+# Screen-space reflections, drawn into the lit scene right after the game's lighting. water_reflections mirrors
+# the world on the water and surface_reflections on smooth surfaces such as polished stone, ice and metal; both
+# are plain on/off toggles (0 or 1, off by default). ssr_quality sets the shared look: soft keeps the water's
+# ripples, blurs rougher surfaces and marches fewer ray steps; sharp calms the ripples and mirrors polished.
+# Only what is on screen can be reflected, so reflections fade toward the picture's edges. Changes while the
+# game runs take effect at once. Old values (water natural/clear, surfaces off/soft/sharp) are read as the
+# toggle plus that quality.
+# water_reflections = 0
+# surface_reflections = 0
+# ssr_quality = soft
 # Screen-space light shafts (god rays) from the sun or the moon, drawn at the same point as the reflections: off,
 # light or strong. A radial gather toward the light's screen position over the bright sky, cut by silhouettes and
 # by the game's own sun visibility, added over the lit scene. Not volumetric raymarching: the game's own volumetric

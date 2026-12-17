@@ -52,7 +52,7 @@ In F1 → Screen → Graphics, **SSAO (Game)** uses the original game effect at 
 | `skip_fs` | Leaves out every draw whose fragment shader it names, in the form `skip_cs` takes: the 16 hex digits after `fs` in the `first draw vs ... fs ...` or `first vs ... fs ..., last vs ... fs ...` part of a pass-mark line of a lost device (fewer digits match every id that starts with them). At the first draw the log names each listed id, and then the first draw it skipped of each; the perf line counts the skipped draws under "waiting for a shader". For finding the shader behind a GPU hang that the pass marks put in one pass of draws. | Whatever the skipped draws write is missing, so objects, effects or whole passes can be gone or black; remove the line once the test is done. | Risky |
 | `skip_vs` | As `skip_fs`, for the vertex shader: the 16 hex digits after `vs` in a pass-mark line. | As `skip_fs`. | Risky |
 | `speed_probe` | `1` adds the player's position and ground speed to the frame-rate line that `TOTK_TRACE=perf` prints every 120 presents. | Only adds log text; has no effect without `TOTK_TRACE=perf`. | Safe |
-| `ssr_debug` | `1` paints what the reflections act on over the picture (smooth surfaces cyan by their weight); `2` shows the reflected colour alone wherever a ray hits. Read at each present. | The frame shows a debug image while it is set; has no effect when surface reflections are off. | Caution |
+| `ssr_debug` | `1` paints what the reflections act on over the picture (water magenta, smooth surfaces cyan by their weight); `2` shows the reflected colour alone wherever a ray hits. Read at each present. | The frame shows a debug image while it is set; has no effect when both reflection toggles are off. | Caution |
 
 ## Profiling and measurement
 
