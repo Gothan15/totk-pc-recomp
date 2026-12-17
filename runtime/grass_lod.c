@@ -33,11 +33,10 @@
 // them, flagging the clamp pattern other ports found: a mov/movk pair building 0x3e7b5003 (0.2454224), an
 // fmax, an fmov from a general register, or a literal load of the constant. One log from a real 1.4.3 main
 // pins each clamp site's address, length and registers, which is what a bypass patch needs. Nothing on
-// screen changes; the scan runs once and only while the toggle is on. The 2026-12-17 logs pinned 22 of
-// 23 load sites (set grassclamp in patches-v143.txt); the window runs to +192, and to +1024 for
-// main+0xe75aa8 alone: that site loads scaled f into callee-saved s8, calls through a singleton and
-// builds an object with no fcmp/fcsel in +192, so its clamp (if any) is later in the function or in a
-// callee that receives the stored value. Chunked lines keep each log line inside the buffer.
+// screen changes; the scan runs once and only while the toggle is on. The 2026-12-17 logs pinned all 23
+// load sites (set grassclamp in patches-v143.txt); the window runs to +192, and to +1024 for
+// main+0xe75aa8 alone, whose clamp sits at +0x118 after a singleton call and object build (s8 held the
+// scaled factor meanwhile). Chunked lines keep each log line inside the buffer.
 static const uint32_t grass_load_sites[] = {
     0xe6a388, 0xe6c43c, 0xe6ea8c, 0xe7109c, 0xe73748, 0xe73fe0, 0xe7577c, 0xe75aa8,
     0xe75d24, 0xe77284, 0xe77988, 0xe797a0, 0x1f06158, 0x1f062ec, 0x1f06dec, 0x1f06f84,
@@ -59,9 +58,9 @@ static void grass_clamp_probe(void) {
 #ifdef MOD_MAIN_BASE
     for (size_t i = 0; i < sizeof grass_load_sites / sizeof *grass_load_sites; i++) {
         uint32_t site = grass_load_sites[i];
-        // Solo main+0xe75aa8 sigue sin clamp localizado: su s8 es callee-saved y la ventana +192 solo
-        // ve la llamada virtual y la construcción del objeto, así que ese sitio se registra hasta +1024
-        // en trozos del tamaño de la ventana normal para no truncar la línea del log.
+        // Solo main+0xe75aa8 necesita la ventana larga: su clamp está en +0x118, tras la llamada virtual
+        // y la construcción del objeto, así que ese sitio se registra hasta +1024 en trozos del tamaño
+        // de la ventana normal para no truncar la línea del log.
         int last = site == 0xe75aa8 ? 1024 : 192;
         for (int start = -16; start <= last; start += 208) {
             char line[2048];
@@ -96,7 +95,7 @@ static void host_grass_lod(Cpu *c) {
         rt_log("grass: view LOD factor f=%.4f observed, page factor %.3f, product %.4f (clamp %.4f); blade reach "
                "x%.2f effective of x%.2f requested%s",
                view, page, product, GRASS_LOD_CLAMP, effective, 1.0f / page,
-               bypass ? " (grass_clamp_bypass on: 22 of 23 clamp sites removed, one builder still floors)"
+               bypass ? " (grass_clamp_bypass on: all 23 clamp sites removed)"
                : product > GRASS_LOD_CLAMP ? "" : ", the clamp is capping the requested reach "
                "(grass_range 240 % asks exactly this reach for 36 % of the 400 % map area)");
     }
