@@ -428,6 +428,9 @@
 # about 1.56x/2.25x/4.00x the blade area. Map, textures and heap stay at grass_range, so 200 can thin out
 # at the map edge or open a bare band. Legacy 0 = off and 1 = 125 still read. Read at start.
 # grass_blade_boost = off
+# Experimental phase 1 probe for a future host far-grass ring: logs camera/scene/depth every 600 frames,
+# draws nothing, reads no tiles, patches nothing. Off + restart leaves no trace but this key. Read at start.
+# grass_far_ring = 0
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
 # load radius at least 20 m beyond display and capped at 1050 m. To avoid Panic Blood Moons with high grass range
