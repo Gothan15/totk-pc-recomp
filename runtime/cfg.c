@@ -853,7 +853,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
     {"GRASS_RANGE", "100", "50..400", RESTART},
-    {"GRASS_BLADE_BOOST", "0", "0|1", RESTART},    // resolution.c: blade/far-ring distances x1.25 past grass_range (needs bypass)
+    {"GRASS_BLADE_BOOST", "off", "off|125|150|200|0|1", RESTART}, // resolution.c: blade/far-ring distance boost; legacy 0=off, 1=125
     {"GRASS_CLAMP_BYPASS", "0", "0|1", RESTART},   // patches-v143 set grassclamp: blades past the 0.2454 LOD floor
     {"GRASS_CLAMP_PROBE", "0", "0|1", RESTART},   // grass_lod.c: log the clamp words after each grass load
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
