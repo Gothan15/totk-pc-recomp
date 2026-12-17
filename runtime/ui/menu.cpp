@@ -1051,7 +1051,15 @@ static void tab_graphics(float scale) {
     opt_choice_list("TOTK_ANISO", UI_MENU_ANISO, aniso, aniso_names, 5, UI_MENU_ANISO_DESC);
     row_grass_range();
     opt_toggle("TOTK_GRASS_CLAMP_BYPASS", UI_MENU_GRASS_CLAMP_BYPASS, UI_MENU_GRASS_CLAMP_BYPASS_DESC);
-    opt_toggle("TOTK_GRASS_BLADE_BOOST", UI_MENU_GRASS_BLADE_BOOST, UI_MENU_GRASS_BLADE_BOOST_DESC);
+    {
+        static const char *const boost_vals[] = {"off", "125", "150", "200"};
+        const char *boost_names[] = {menu_text(UI_MENU_OFF), "x1.25", "x1.50", "x2.00"};
+        const char *boost_cur = cfg_value("TOTK_GRASS_BLADE_BOOST");
+        int boost_idx = !strcmp(boost_cur, "125") || !strcmp(boost_cur, "1") ? 1
+                        : !strcmp(boost_cur, "150") ? 2 : !strcmp(boost_cur, "200") ? 3 : 0;
+        opt_choice_list("TOTK_GRASS_BLADE_BOOST", UI_MENU_GRASS_BLADE_BOOST, boost_vals, boost_names, 4,
+                        UI_MENU_GRASS_BLADE_BOOST_DESC, boost_idx);
+    }
     opt_toggle("TOTK_GRASS_CLAMP_PROBE", UI_MENU_GRASS_CLAMP_PROBE, UI_MENU_GRASS_CLAMP_PROBE_DESC);
     row_draw_distance();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
