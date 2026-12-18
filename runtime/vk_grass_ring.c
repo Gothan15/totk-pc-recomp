@@ -1,8 +1,8 @@
-// Hierba lejana host, fase 2: lector de tiles reales + geometria debug (experimental, reinicio).
-// Solo con grass_far_ring encendido lee TerrainArc/MainField de la instalacion del usuario via RomFS;
-// apagado no crea nada ni lee tiles. Genera instancias debug 120-200 m desde altura/material/
-// grass.extm, cacheadas alrededor de la camara. Dibujo bloqueado en esta fase: sin glslc en el
-// sandbox no se puede generar el SPIR-V que exige tools/build_shaders.py; no se inventa pipeline.
+// Hierba lejana host, fase 3: lector de tiles reales + dibujo debug (experimental, reinicio).
+// Solo con grass_far_ring encendido lee TerrainArc/MainField de la instalacion del usuario via RomFS
+// y crea pipeline/buffers; apagado no crea nada ni lee tiles. Genera instancias 120-200 m desde
+// altura/material/grass.extm y las dibuja como mechones cruzados en compute sobre la escena
+// pre-tonemap, con test contra la profundidad lineal.
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,7 +12,10 @@
 #include "cfg.h"
 #include "fs.h"
 #include "host.h"
+#include "grass_ring_spv.h"
+#include "vk.h"
 #include "vk_grass_ring.h"
+#include "vk_rec.h"
 #define RING_IN 120.0f
 #define RING_OUT 200.0f
 #define TILE_LADO 125.0f
@@ -20,7 +23,10 @@
 #define MAX_INST 20000
 typedef struct { char nombre[11]; float cx, cz; uint32_t indice; int tiene[4];
     float *altura; uint8_t *mate; uint8_t *grass; float *agua; } Tile;
-typedef struct { float x, y, z, r, g, b, a; } Inst;
+typedef struct { float x, y, z, a, r, g, b, pad; } Inst;
+static struct { int ok; PFN_vkCmdPushDescriptorSetKHR push; VkSampler sampler;
+    VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkPipeline pipe;
+    VkBuffer buf[2]; VmaAllocation mem[2]; void *mapped[2]; int flip, dirty; uint64_t draws; } G = {.ok = -1};
 static Tile tiles[MAX_TILES]; static int n_tiles;
 static Inst inst[MAX_INST]; static int n_inst;
 static float cache_x = 1e9f, cache_z = 1e9f; static int lector_fallo;
@@ -127,8 +133,8 @@ static void generar(float camx, float camz) {
             float y = t->altura[hr * 260 + hc];
             if (t->agua && y < t->agua[gr * 68 + gc]) continue;
             if (t->mate && sin_vege(t->mate[hr * 260 + hc]) && sin_vege(t->mate[67600 + hr * 260 + hc])) continue;
-            Inst *in = &inst[n_inst++]; in->x = x; in->y = y; in->z = z;
-            in->r = rgba[0] / 255.0f; in->g = rgba[1] / 255.0f; in->b = rgba[2] / 255.0f; in->a = rgba[3] / 255.0f;
+            Inst *in = &inst[n_inst++]; in->x = x; in->y = y; in->z = z; in->a = rgba[3] / 255.0f;
+            in->r = rgba[0] / 255.0f; in->g = rgba[1] / 255.0f; in->b = rgba[2] / 255.0f; in->pad = 0;
         }
 }
 static void cargar(float camx, float camz) {
@@ -160,7 +166,8 @@ static void cargar(float camx, float camz) {
         decodificar(t); n_tiles++;
     }
     free(tscb); generar(camx, camz); cache_x = camx; cache_z = camz;
-    rt_log("grass_far_ring phase2: tiles %d instancias debug %d anillo %.0f-%.0fm cam %.1f,%.1f; geometria preparada, dibujo bloqueado sin SPIR-V (glslc)",
+    G.dirty = 1;
+    rt_log("grass_far_ring phase3: tiles %d instancias debug %d anillo %.0f-%.0fm cam %.1f,%.1f; dibujo debug compute",
            n_tiles, n_inst, RING_IN, RING_OUT, camx, camz);
     for (int i = 0; i < n_tiles && i < 4; i++)
         rt_log("grass_far_ring tile %s centro %.1f,%.1f hght %d mate %d grass %d water %d",
@@ -174,10 +181,109 @@ void vk_grass_ring_probe(const VkExecJob *j) {
     const float *v = j->cam_view; float cam[3] = {0, 0, 0}; int have_cam = 0;
     for (int i = 0; i < 12; i++) if (v[i] != 0.0f && isfinite(v[i])) have_cam = 1;
     if (have_cam) for (int k = 0; k < 3; k++) cam[k] = -(v[k] * v[3] + v[4 + k] * v[7] + v[8 + k] * v[11]);
-    rt_log("grass_far_ring probe: run %llu scene %ux%u depth %ux%u znear %.3f zfar %.1f fx_fade %.2f enclosure %s camera %s%.1f,%.1f,%.1f ring 120-200m phase2 tiles",
+    rt_log("grass_far_ring probe: run %llu scene %ux%u depth %ux%u znear %.3f zfar %.1f fx_fade %.2f enclosure %s camera %s%.1f,%.1f,%.1f ring 120-200m phase3 draw",
            (unsigned long long)runs, j->scene.width, j->scene.height, j->depth.width, j->depth.height,
            j->znear, j->pc[2], j->fx_fade, j->encl.use_seq ? "yes" : "no",
            have_cam ? "" : "unknown ", cam[0], cam[1], cam[2]);
     if (have_cam && j->fx_fade >= 0.5f && (fabsf(cam[0] - cache_x) > 31.0f || fabsf(cam[2] - cache_z) > 31.0f))
         cargar(cam[0], cam[2]);
+}
+
+static int dibujo_init(void) {
+    if (G.ok >= 0) return G.ok;
+    G.ok = 0;
+    const VkCtx *c = vk_ctx(); if (!c) return 0;
+    G.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
+    VkDescriptorSetLayoutBinding b[3] = {
+        {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};
+    VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 3, .pBindings = b};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 80};
+    VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+        .pSetLayouts = &G.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
+    VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
+        .minFilter = VK_FILTER_NEAREST, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
+    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = sizeof grass_ring_spv, .pCode = grass_ring_spv};
+    VkShaderModule m = VK_NULL_HANDLE;
+    if (!G.push || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &G.dsl) != VK_SUCCESS ||
+        vkCreatePipelineLayout(c->device, &li, NULL, &G.layout) != VK_SUCCESS ||
+        vkCreateSampler(c->device, &si, NULL, &G.sampler) != VK_SUCCESS ||
+        vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS) {
+        rt_log("grass_far_ring phase3: pipeline no creado; sin dibujo"); return 0; }
+    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                  .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = G.layout};
+    VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &G.pipe);
+    vkDestroyShaderModule(c->device, m, NULL);
+    if (r != VK_SUCCESS) { rt_log("grass_far_ring phase3: compute pipeline fallo %d; sin dibujo", (int)r); return 0; }
+    for (int i = 0; i < 2; i++) {
+        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = MAX_INST * sizeof(Inst), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO,
+            .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+        VmaAllocationInfo info;
+        if (vmaCreateBuffer(c->vma, &bi, &ai, &G.buf[i], &G.mem[i], &info) != VK_SUCCESS || !info.pMappedData) {
+            rt_log("grass_far_ring phase3: buffer instancias no creado; sin dibujo"); return 0; }
+        G.mapped[i] = info.pMappedData;
+    }
+    return G.ok = 1;
+}
+void vk_grass_ring_exec(VkExec *ex, const VkExecJob *j) {
+    if (!vk_grass_ring_wanted() || !ex || !j || j->fx_fade < 0.5f || !n_inst) return;
+    if (!vk_exec_scene_in_place(&j->scene) || !j->depth.img) {
+        static int avisado;
+        if (!avisado) { avisado = 1; rt_log("grass_far_ring phase3: escena sin storage; reinicia con la opcion encendida para dibujar"); }
+        return;
+    }
+    if (!dibujo_init()) return;
+    VkImageView sv = vk_exec_target_view(j->scene.img, j->scene.format, VK_IMAGE_VIEW_TYPE_2D,
+                                         VK_IMAGE_ASPECT_COLOR_BIT, 0, j->scene.base_layer, 1, 0);
+    VkImageView dv = vk_exec_target_view(j->depth.img, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                         VK_IMAGE_ASPECT_COLOR_BIT, 0, j->depth.base_layer, 1, 0);
+    if (!sv || !dv) { rt_log("grass_far_ring phase3: vistas escena/depth no creadas; sin dibujo"); return; }
+    G.flip ^= 1;
+    if (G.dirty) { memcpy(G.mapped[G.flip], inst, (size_t)n_inst * sizeof(Inst)); G.dirty = 0; }
+    vk_exec_barrier(ex);
+    VkDescriptorImageInfo ii[2] = {{VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL},
+                                   {G.sampler, dv, VK_IMAGE_LAYOUT_GENERAL}};
+    VkDescriptorBufferInfo bi = {G.buf[G.flip], 0, (VkDeviceSize)n_inst * sizeof(Inst)};
+    VkWriteDescriptorSet w[3] = {
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii[0]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[1]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi}};
+    float pc[20] = {j->pc[0], j->pc[1], j->pc[2], j->znear,
+                    (float)j->scene.width, (float)j->scene.height, (float)n_inst, j->fx_fade};
+    memcpy(pc + 8, j->cam_view, sizeof j->cam_view);
+    vkCmdBindPipeline(ex->cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.pipe);
+    rec_push(G.push, ex->cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.layout, 0, 3, w);
+    vkCmdPushConstants(ex->cb, G.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+    vkCmdDispatch(ex->cb, ((uint32_t)n_inst + 63) / 64, 1, 1);
+    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
+    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
+    vkCmdPipelineBarrier2(ex->cb, &di);
+    vk_texture_storage_written(j->scene.img);
+    ex->recorded += 5;
+    vk_exec_draw_new_cb(ex);
+    if (!G.draws++ || G.draws % 600 == 0)
+        rt_log("grass_far_ring phase3 draw: instancias %d tiles %d escena %ux%u", n_inst, n_tiles,
+               j->scene.width, j->scene.height);
+}
+void vk_grass_ring_release(void) {
+    const VkCtx *c = vk_ctx(); if (!c || G.ok < 0) return;
+    for (int i = 0; i < 2; i++) if (G.buf[i]) vmaDestroyBuffer(c->vma, G.buf[i], G.mem[i]);
+    if (G.pipe) vkDestroyPipeline(c->device, G.pipe, NULL);
+    if (G.sampler) vkDestroySampler(c->device, G.sampler, NULL);
+    if (G.layout) vkDestroyPipelineLayout(c->device, G.layout, NULL);
+    if (G.dsl) vkDestroyDescriptorSetLayout(c->device, G.dsl, NULL);
+    memset(&G, 0, sizeof G); G.ok = -1;
 }
