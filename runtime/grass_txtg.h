@@ -20,3 +20,9 @@ typedef struct {
 // Parsea cabecera, tabla de superficies y descomprime mip 0 para validar formato y alfa.
 // Devuelve 0 si la estructura cuadra; -1 con motivo en err si no.
 int grass_txtg_parse(const uint8_t *b, size_t n, GrassTxtg *out, char *err, size_t err_n);
+
+// Decodifica la superficie capa 0 / mip 0 BC3 a RGBA8 lineal (ancho*alto*4, malloc del
+// llamador con free): deswizzle block-linear Tegra (tex_bl_copy, bloque th=4 verificado
+// con la muestra GrassCrossAlb: la silueta sale coherente en todo el atlas)
+// y bloques BC3 en CPU. Solo BC3 (0x505); NULL con motivo en err si no cuadra.
+uint8_t *grass_txtg_bc3_rgba(const uint8_t *b, size_t n, GrassTxtg *out, char *err, size_t err_n);

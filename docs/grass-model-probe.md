@@ -92,10 +92,18 @@ block-linear Tegra. Verificado con las muestras originales:
 
 La sonda loguea formato, capas, mips y estadísticas de alfa BC3.
 
-## Siguiente bloqueo
+## Dibujo de mechones (fase 5)
 
-Falta el dibujo: deswizzle Tegra de las superficies (ya existe
-`tex_bl_copy`/`nvn_deswizzle` en el repo), subida de la textura BC3/ASTC
-y un pipeline host que instancie planos cruzados con la textura original,
-escala por instancia, tinte `grass.extm`, depth, niebla y viento suave.
-Instanciar el cubo tal cual pintaría cubos; los pinchos debug no vuelven.
+`grass_txtg_bc3_rgba` decodifica GrassCrossAlb a RGBA8 en CPU: deswizzle
+block-linear Tegra con `tex_bl_copy` (th=4, verificado con la muestra: la
+silueta sale coherente en todo el atlas 256x128) y bloques BC3. La textura
+se sube una vez a un buffer y `runtime/shaders/grass_ring.comp` rasteriza
+dos planos cruzados por instancia 120-200 m con alpha test de esa silueta,
+tinte `grass.extm`, AO raíz-punta, test contra la profundidad lineal,
+niebla aproximada y viento suave capado (sin MV por objeto, para que
+framegen no desdoble las puntas). Jitter estable rompe la cuadrícula de
+instancias. Sin textura legible no se dibuja nada. Apagado no lee modelos
+ni texturas ni crea pipeline o buffers.
+
+Pendiente tras la prueba en Legion: extender a 90-320 m con LOD
+Cross→Cover (ASTC), niebla EnvPalette en vivo y culling si el coste lo pide.
