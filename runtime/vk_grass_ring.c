@@ -1,8 +1,8 @@
 // Hierba lejana host, fase 4: sonda de modelos originales; pinchos debug retirados, sin dibujo.
-// Solo con grass_far_ring encendido lee TerrainArc/MainField de la instalacion del usuario via RomFS
-// y crea pipeline/buffers; apagado no crea nada ni lee tiles. Genera instancias 120-200 m desde
-// altura/material/grass.extm y las dibuja como mechones cruzados en compute sobre la escena
-// pre-tonemap, con test contra la profundidad lineal.
+// Solo con grass_far_ring encendido lee TerrainArc/MainField y los modelos de hierba de la
+// instalacion del usuario via RomFS; apagado no crea nada ni lee tiles ni modelos. Genera
+// instancias 120-200 m desde altura/material/grass.extm y decodifica la geometria FMSH de
+// GrassCross/GrassCover/TurfCross (grass_fmsh.c) para loguear bounds y primeros vertices.
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,6 +14,7 @@
 #include "host.h"
 #include "vk.h"
 #include "vk_grass_ring.h"
+#include "grass_fmsh.h"
 #define RING_IN 120.0f
 #define RING_OUT 200.0f
 #define TILE_LADO 125.0f
@@ -170,12 +171,11 @@ static void cargar(float camx, float camz) {
 }
 
 // Sonda de modelos originales (sin dibujar). Contenedor MCPK: cabecera de
-// 12 bytes + frame zstd sin magic; al descomprimir sale el BFRES con la
-// seccion FMSH de geometria aun codificada (codec tipo 2 de Nintendo).
-// Formato MCPK/BFRES contrastado con la documentacion publica de McSharp
-// (Bladesaw Studios, MIT); este parser es propio, sin codigo de ese proyecto
-// ni del decodificador C++ GPL. El codec FMSH completo sigue bloqueado:
-// sin el no hay vertices/UV/bounds reales y no se inventa malla sustituta.
+// 12 bytes + frame zstd sin magic; al descomprimir sale el BFRES y tras el
+// frame va la seccion FMSH con la geometria codificada (codec tipo 2).
+// La decodifica grass_fmsh.c, port acotado de McSharp (Bladesaw Studios,
+// MIT, con atribucion en ese archivo y en docs/grass-model-probe.md).
+// Sin codigo del decodificador C++ GPL ni malla sustituta inventada.
 static uint64_t rd64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 static const char *nombre_bfres(const uint8_t *b, size_t n, uint64_t off) {
     // Cadenas BFRES: u16 longitud + texto + NUL.
@@ -183,6 +183,16 @@ static const char *nombre_bfres(const uint8_t *b, size_t n, uint64_t off) {
     uint16_t len; memcpy(&len, b + off, 2);
     if (!len || len > 64 || off + 2 + len > n) return "?";
     return (const char *)b + off + 2;
+}
+static float half_a_float(uint16_t h) {
+    uint32_t sign = (h & 0x8000u) << 16, exp = (h >> 10) & 0x1f, frac = h & 0x3ff;
+    uint32_t bits;
+    if (!exp && frac) { int e = 113; while (!(frac & 0x400)) { frac <<= 1; e--; }
+        bits = sign | ((uint32_t)e << 23) | ((frac & 0x3ff) << 13); }
+    else if (!exp) bits = sign;
+    else if (exp == 31) bits = sign | 0x7f800000u | (frac << 13);
+    else bits = sign | ((exp + 112) << 23) | (frac << 13);
+    float f; memcpy(&f, &bits, 4); return f;
 }
 static void sonda_modelo(const char *rel) {
     size_t n = 0; uint8_t *b = leer_romfs(rel, &n);
@@ -193,7 +203,7 @@ static void sonda_modelo(const char *rel) {
     size_t desc = (size_t)(flags >> 5) << (flags & 0xF);
     // Frame zstd sin magic: se antepone el magic estandar y se descomprime.
     uint8_t *frame = malloc(n - 12 + 4), *bf = malloc(desc ? desc : 1);
-    size_t got = 0;
+    size_t got = 0, frame_usado = 0;
     if (frame && bf) {
         memcpy(frame, "\x28\xb5\x2f\xfd", 4); memcpy(frame + 4, b + 12, n - 12);
         // El frame no declara tamano: descompresion en streaming.
@@ -205,7 +215,7 @@ static void sonda_modelo(const char *rel) {
             r = ZSTD_decompressStream(dc, &out, &in);
             if (ZSTD_isError(r) || r == 0) break;
         }
-        if (dc && out.pos && (r == 0 || !ZSTD_isError(r))) got = out.pos;
+        if (dc && out.pos && (r == 0 || !ZSTD_isError(r))) { got = out.pos; frame_usado = in.pos - 4; }
         ZSTD_freeDCtx(dc);
     }
     free(frame);
@@ -222,9 +232,11 @@ static void sonda_modelo(const char *rel) {
     uint32_t verts = rd32(bf + fvtx + 0x50), datos = rd32(bf + fvtx + 0x48);
     uint64_t at = rd64(bf + fvtx + 8), strides = rd64(bf + fvtx + 0x38);
     char attrs[128] = ""; size_t usado = 0;
+    int attr_off[4] = {0, 0, 0, 0};
     for (int i = 0; i < n_attr && at + (uint64_t)i * 16 + 16 <= got; i++) {
         const uint8_t *a = bf + at + (size_t)i * 16;
         uint16_t off; memcpy(&off, a + 12, 2);
+        if (i < 4) attr_off[i] = off;
         usado += (size_t)snprintf(attrs + usado, sizeof attrs - usado, "%s%s fmt %04x off %u buf %u",
                                   i ? ", " : "", nombre_bfres(bf, got, rd64(a)),
                                   rd32(a + 8), off, a[14]);
@@ -241,13 +253,48 @@ static void sonda_modelo(const char *rel) {
             indices = rd32(bf + mesh + 0x2C);
         }
     }
-    // FMSH: seccion de geometria codificada, cruda tras el frame zstd.
-    size_t fmsh = 0;
-    for (size_t i = 12; i + 4 <= n; i++) if (!memcmp(b + i, "FMSH", 4)) fmsh = i;
-    rt_log("grass_far_ring model probe: %s MCPK v%u.%u.%u BFRES %zu/%zu shape %s verts %u indices %u prim %u ifmt %u buffers %d stride %u datos %u attrs [%s] FMSH %zu bytes codec pendiente; sin dibujo",
+    // FMSH: tras el frame zstd, alineada a 4. Se decodifica y se loguean
+    // bounds y primeros vertices/normales (half floats, _p0/_n0).
+    size_t fmsh = (12 + frame_usado + 3) & ~(size_t)3;
+    uint8_t *idx = NULL, *vtx = NULL; uint32_t idx_n = 0, vtx_n = 0;
+    char err[96] = "";
+    int dec = fmsh < n && grass_fmsh_decode(b + fmsh, n - fmsh, &idx, &idx_n, &vtx, &vtx_n, err, sizeof err);
+    if (!dec) {
+        rt_log("grass_far_ring model probe: %s MCPK v%u.%u.%u BFRES %zu/%zu shape %s verts %u indices %u prim %u ifmt %u buffers %d stride %u datos %u attrs [%s] FMSH %zu bytes no decodifica: %s; sin dibujo",
+               rel, (unsigned)(b[6] | b[7] << 8), b[5], b[4], got, desc, shape,
+               verts, indices, prim, ifmt, n_buf, stride, datos, attrs,
+               fmsh < n ? n - fmsh : 0, err[0] ? err : "offset FMSH fuera de rango");
+        free(b); free(bf); return;
+    }
+    float mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
+    float primero[3] = {0, 0, 0}, normal[3] = {0, 0, 0};
+    if (stride >= 6) for (uint32_t i = 0; i < verts; i++) {
+        const uint8_t *v = vtx + (size_t)i * stride + attr_off[0];
+        if (v + 6 > vtx + vtx_n) break;
+        for (int k = 0; k < 3; k++) {
+            uint16_t h; memcpy(&h, v + k * 2, 2);
+            float f = half_a_float(h);
+            if (!i) primero[k] = f;
+            if (f < mn[k]) mn[k] = f;
+            if (f > mx[k]) mx[k] = f;
+        }
+        if (!i && n_attr > 1) {
+            const uint8_t *nv = vtx + attr_off[1];
+            if (nv + 6 <= vtx + vtx_n) for (int k = 0; k < 3; k++) {
+                uint16_t h; memcpy(&h, nv + k * 2, 2);
+                normal[k] = half_a_float(h);
+            }
+        }
+    }
+    uint16_t idx0[3] = {0, 0, 0};
+    if (idx_n >= 6) memcpy(idx0, idx, 6);
+    rt_log("grass_far_ring model probe: %s MCPK v%u.%u.%u BFRES %zu/%zu shape %s verts %u indices %u prim %u ifmt %u buffers %d stride %u datos %u attrs [%s] FMSH decodificado idx %u vtx %u bounds %.2f,%.2f,%.2f..%.2f,%.2f,%.2f v0 %.2f,%.2f,%.2f n0 %.2f,%.2f,%.2f idx0 %u,%u,%u; sin dibujo",
            rel, (unsigned)(b[6] | b[7] << 8), b[5], b[4], got, desc, shape,
-           verts, indices, prim, ifmt, n_buf, stride, datos, attrs,
-           fmsh ? n - fmsh : 0);
+           verts, indices, prim, ifmt, n_buf, stride, datos, attrs, idx_n, vtx_n,
+           mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
+           primero[0], primero[1], primero[2], normal[0], normal[1], normal[2],
+           idx0[0], idx0[1], idx0[2]);
+    free(idx); free(vtx);
     free(b); free(bf);
 }
 static void sonda_modelos(void) {
