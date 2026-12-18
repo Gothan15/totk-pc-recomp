@@ -1,44 +1,183 @@
-// Hierba lejana host, fase 1: sonda sin dibujar (TOTK_GRASS_FAR_RING, experimental, reinicio).
-//
-// Objetivo final: anillo host 90-320 m con mechones desde tiles originales de la instalacion del
-// usuario (altura .hght, material .mate, tinte/presencia grass.extm, agua .water.extm; fase 0
-// verifico formatos). Esta fase NO lee tiles ni dibuja: solo confirma en runtime lo que el host ya
-// expone en el job de contacto (camara mundo desde cam_view, escena/depth, enclosure, znear/zfar,
-// fx_fade) y loguea como desconocido lo que aun no esta expuesto (escena activa TSCB, offset Y,
-// paleta/niebla en vivo, tiles candidatos). Con el toggle apagado no se crea nada: ni buffers, ni
-// pipelines, ni lectura de tiles, ni parches guest; desactivar y reiniciar deja solo la clave ini.
+// Hierba lejana host, fase 2: lector de tiles reales + geometria debug (experimental, reinicio).
+// Solo con grass_far_ring encendido lee TerrainArc/MainField de la instalacion del usuario via RomFS;
+// apagado no crea nada ni lee tiles. Genera instancias debug 120-200 m desde altura/material/
+// grass.extm, cacheadas alrededor de la camara. Dibujo bloqueado en esta fase: sin glslc en el
+// sandbox no se puede generar el SPIR-V que exige tools/build_shaders.py; no se inventa pipeline.
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-
+#include <zstd.h>
 #include "cfg.h"
+#include "fs.h"
 #include "host.h"
 #include "vk_grass_ring.h"
-
-int vk_grass_ring_wanted(void) {
-    static int wanted = -1;
-    if (wanted < 0) wanted = cfg_int("TOTK_GRASS_FAR_RING") ? 1 : 0;
-    return wanted;
+#define RING_IN 120.0f
+#define RING_OUT 200.0f
+#define TILE_LADO 125.0f
+#define MAX_TILES 25
+#define MAX_INST 20000
+typedef struct { char nombre[11]; float cx, cz; uint32_t indice; int tiene[4];
+    float *altura; uint8_t *mate; uint8_t *grass; float *agua; } Tile;
+typedef struct { float x, y, z, r, g, b, a; } Inst;
+static Tile tiles[MAX_TILES]; static int n_tiles;
+static Inst inst[MAX_INST]; static int n_inst;
+static float cache_x = 1e9f, cache_z = 1e9f; static int lector_fallo;
+int vk_grass_ring_wanted(void) { static int w = -1; if (w < 0) w = cfg_int("TOTK_GRASS_FAR_RING") ? 1 : 0; return w; }
+static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static float rdf(const uint8_t *p) { float v; memcpy(&v, p, 4); return v; }
+static uint8_t *leer_romfs(const char *rel, size_t *out_n) {
+    char path[256]; snprintf(path, sizeof path, "content:/%s", rel);
+    uint64_t h = 0, got = 0; int64_t size = 0;
+    if (romfs_open(&h, path, FS_OPEN_READ) || romfs_size(&size, h) || size <= 0 || size > (64 << 20)) {
+        if (h) romfs_close(h); return NULL; }
+    uint8_t *buf = malloc((size_t)size);
+    if (!buf || romfs_read(&got, h, 0, buf, (uint64_t)size) || got != (uint64_t)size) {
+        free(buf); romfs_close(h); return NULL; }
+    romfs_close(h); *out_n = (size_t)size; return buf;
 }
-
+static uint8_t *descomprimir(const uint8_t *z, size_t n, size_t *out_n) {
+    unsigned long long raw = ZSTD_getFrameContentSize(z, n);
+    if (raw == ZSTD_CONTENTSIZE_UNKNOWN || raw == ZSTD_CONTENTSIZE_ERROR || raw > (64u << 20)) return NULL;
+    uint8_t *d = malloc(raw ? (size_t)raw : 1);
+    size_t got = d ? ZSTD_decompress(d, (size_t)raw, z, n) : 0;
+    if (!d || ZSTD_isError(got) || got != raw) { free(d); return NULL; }
+    *out_n = (size_t)raw; return d;
+}
+static const uint8_t *sarc_miembro(const uint8_t *s, size_t n, const char *nombre, size_t *out_n) {
+    if (n < 0x20 || memcmp(s, "SARC", 4) || memcmp(s + 0x14, "SFAT", 4)) return NULL;
+    uint32_t data_off = rd32(s + 12); uint16_t nodos; memcpy(&nodos, s + 0x1A, 2);
+    size_t sfnt = 0x20 + (size_t)nodos * 16;
+    if (sfnt + 8 > n || memcmp(s + sfnt, "SFNT", 4)) return NULL;
+    const char *nombres = (const char *)s + sfnt + 8;
+    for (int i = 0; i < nodos; i++) {
+        const uint8_t *nd = s + 0x20 + (size_t)i * 16;
+        uint32_t attr = rd32(nd + 4), begin = rd32(nd + 8), end = rd32(nd + 12);
+        if (!strcmp(nombres + (attr & 0xFFFFFFu) * 4, nombre) && data_off + end <= n && end >= begin) {
+            *out_n = end - begin; return s + data_off + begin; }
+    }
+    return NULL;
+}
+static void liberar_tiles(void) {
+    for (int i = 0; i < n_tiles; i++) { free(tiles[i].altura); free(tiles[i].mate); free(tiles[i].grass); free(tiles[i].agua); }
+    memset(tiles, 0, sizeof tiles); n_tiles = 0; n_inst = 0;
+}
+static const uint8_t *bundle_miembro(Tile *t, const char *ext, size_t *out_n, uint8_t **keep) {
+    char rel[256], miembro[64];
+    snprintf(rel, sizeof rel, "TerrainArc/MainField/7%08X.%s.ta.zs", t->indice & ~3u, ext);
+    snprintf(miembro, sizeof miembro, "%s.%s", t->nombre, ext);
+    size_t zn = 0, rn = 0; uint8_t *z = leer_romfs(rel, &zn);
+    uint8_t *raw = z ? descomprimir(z, zn, &rn) : NULL; free(z);
+    if (!raw) return NULL;
+    const uint8_t *m = sarc_miembro(raw, rn, miembro, out_n);
+    if (!m) { free(raw); return NULL; }
+    *keep = raw; return m;
+}
+static void decodificar(Tile *t) {
+    size_t n = 0; uint8_t *keep = NULL; const uint8_t *m;
+    if (t->tiene[0] && (m = bundle_miembro(t, "hght", &n, &keep)) && n >= 135200) {
+        t->altura = malloc(260 * 260 * sizeof(float));
+        if (t->altura) for (int y = 0; y < 260; y++) { int hi = 0; float cum = 0;
+            for (int x = 0; x < 260; x++) { int b = m[67600 + y * 260 + x];
+                hi = x ? hi + (int8_t)b : b; int lo = m[y * 260 + x];
+                int raw = (int)lrintf((float)((hi << 8) | (lo & 0xFF)) + cum);
+                raw = raw < 0 ? 0 : raw > 65535 ? 65535 : raw;
+                t->altura[y * 260 + x] = raw / 65535.0f * 800.0f;
+                cum += ((lo >> 4) & 15) - 7.5f; } }
+        free(keep); keep = NULL; }
+    if (t->tiene[1] && (m = bundle_miembro(t, "mate", &n, &keep)) && n >= 270400) {
+        t->mate = malloc(3 * 260 * 260);
+        if (t->mate) for (int p = 0; p < 3; p++) for (int y = 0; y < 260; y++) { int v = 0;
+            for (int x = 0; x < 260; x++) { int b = m[p * 67600 + y * 260 + x];
+                v = x ? (v + (int8_t)b) & 0xFF : b; t->mate[p * 67600 + y * 260 + x] = (uint8_t)v; } }
+        free(keep); keep = NULL; }
+    if (t->tiene[2] && (m = bundle_miembro(t, "grass.extm", &n, &keep)) && n >= 18496) {
+        t->grass = malloc(18496); if (t->grass) memcpy(t->grass, m, 18496); free(keep); keep = NULL; }
+    if (t->tiene[3] && (m = bundle_miembro(t, "water.extm", &n, &keep)) && n >= 36992) {
+        t->agua = malloc(68 * 68 * sizeof(float));
+        if (t->agua) for (int i = 0; i < 68 * 68; i++) { uint16_t raw; memcpy(&raw, m + i * 8, 2);
+            t->agua[i] = raw > 1 ? raw / 65535.0f * 800.0f : -1e9f; }
+        free(keep); }
+}
+static int sin_vege(int id) {
+    static const uint8_t no[] = {1,2,4,9,10,12,15,16,17,18,19,20,21,22,23,25,26,27,29,30,31,33,34,35,36,44,48,49,50,51,55,57,60,61,63,64,65,66,68,70,72,74,75,76,84,86,87,88,89,90,92,93,94,95,96,97,98,102,103,105,107,109,112,113,114,115,116,117,118,119,120,121,122,123,124,125};
+    for (size_t i = 0; i < sizeof no; i++) if (no[i] == id) return 1;
+    return id < 0 || id > 125;
+}
+static Tile *tile_en(float x, float z) {
+    for (int i = 0; i < n_tiles; i++)
+        if (fabsf(x - tiles[i].cx) <= TILE_LADO / 2 && fabsf(z - tiles[i].cz) <= TILE_LADO / 2) return &tiles[i];
+    return NULL;
+}
+static void generar(float camx, float camz) {
+    n_inst = 0;
+    for (float dz = -RING_OUT; dz <= RING_OUT && n_inst < MAX_INST; dz += 2.0f)
+        for (float dx = -RING_OUT; dx <= RING_OUT && n_inst < MAX_INST; dx += 2.0f) {
+            float d = sqrtf(dx * dx + dz * dz); if (d < RING_IN || d > RING_OUT) continue;
+            float x = camx + dx, z = camz + dz; Tile *t = tile_en(x, z);
+            if (!t || !t->altura || !t->grass) continue;
+            int gc = (int)(2 + (x - (t->cx - TILE_LADO / 2)) / TILE_LADO * 64);
+            int gr = (int)(2 + (z - (t->cz - TILE_LADO / 2)) / TILE_LADO * 64);
+            if (gc < 0 || gc > 67 || gr < 0 || gr > 67) continue;
+            const uint8_t *rgba = t->grass + (gr * 68 + gc) * 4; if (rgba[3] < 16) continue;
+            int hc = (int)(2 + (x - (t->cx - TILE_LADO / 2)) / TILE_LADO * 256);
+            int hr = (int)(2 + (z - (t->cz - TILE_LADO / 2)) / TILE_LADO * 256);
+            if (hc < 0 || hc > 259 || hr < 0 || hr > 259) continue;
+            float y = t->altura[hr * 260 + hc];
+            if (t->agua && y < t->agua[gr * 68 + gc]) continue;
+            if (t->mate && sin_vege(t->mate[hr * 260 + hc]) && sin_vege(t->mate[67600 + hr * 260 + hc])) continue;
+            Inst *in = &inst[n_inst++]; in->x = x; in->y = y; in->z = z;
+            in->r = rgba[0] / 255.0f; in->g = rgba[1] / 255.0f; in->b = rgba[2] / 255.0f; in->a = rgba[3] / 255.0f;
+        }
+}
+static void cargar(float camx, float camz) {
+    liberar_tiles(); size_t n = 0;
+    uint8_t *tscb = leer_romfs("TerrainArc/MainField.tscb", &n);
+    if (!tscb || n < 1024 || memcmp(tscb, "TSCB", 4)) {
+        if (!lector_fallo) rt_log("grass_far_ring phase2: MainField.tscb no legible via content:/ (%zu bytes); sin anillo", n);
+        lector_fallo = 1; free(tscb); return; }
+    uint32_t n_mat = rd32(tscb + 0x34), n_tile = rd32(tscb + 0x38), nombres = rd32(tscb + 0x0C) + 256;
+    size_t tile_ptr = 916 + 4u * n_mat + 64u * n_mat;
+    for (uint32_t i = 0; i < n_tile && n_tiles < MAX_TILES; i++) {
+        if (tile_ptr + 4u * i + 4 > n) break;
+        size_t off = tile_ptr + rd32(tscb + tile_ptr + 4u * i) + 4u * i;
+        if (off + 104 > n) continue;
+        float cx = rdf(tscb + off) * 500.0f, cz = rdf(tscb + off + 4) * 500.0f;
+        float lado = rdf(tscb + off + 8) * 500.0f; if (lado != TILE_LADO) continue;
+        float dx = fmaxf(fabsf(camx - cx) - lado / 2, 0), dz = fmaxf(fabsf(camz - cz) - lado / 2, 0);
+        float dmin = sqrtf(dx * dx + dz * dz);
+        float dmax = sqrtf(powf(fabsf(camx - cx) + lado / 2, 2) + powf(fabsf(camz - cz) + lado / 2, 2));
+        if (dmin > RING_OUT || dmax < RING_IN) continue;
+        Tile *t = &tiles[n_tiles]; memset(t, 0, sizeof *t); t->cx = cx; t->cz = cz;
+        if (nombres + 12u * i + 10 <= n) memcpy(t->nombre, tscb + nombres + 12u * i, 10);
+        t->indice = (uint32_t)strtoul(t->nombre + 2, NULL, 16);
+        uint32_t n_res = rd32(tscb + off + 32); size_t res = off + 104 + 4u * n_res;
+        for (uint32_t r = 0; r < n_res && res + 64u * r + 4 <= n; r++) {
+            uint32_t clave = rd32(tscb + res + 64u * r);
+            if (clave == 0) t->tiene[0] = 1; else if (clave == 8192) t->tiene[1] = 1;
+            else if (clave == 16384) t->tiene[2] = 1; else if (clave == 16640) t->tiene[3] = 1; }
+        decodificar(t); n_tiles++;
+    }
+    free(tscb); generar(camx, camz); cache_x = camx; cache_z = camz;
+    rt_log("grass_far_ring phase2: tiles %d instancias debug %d anillo %.0f-%.0fm cam %.1f,%.1f; geometria preparada, dibujo bloqueado sin SPIR-V (glslc)",
+           n_tiles, n_inst, RING_IN, RING_OUT, camx, camz);
+    for (int i = 0; i < n_tiles && i < 4; i++)
+        rt_log("grass_far_ring tile %s centro %.1f,%.1f hght %d mate %d grass %d water %d",
+               tiles[i].nombre, tiles[i].cx, tiles[i].cz,
+               tiles[i].altura != NULL, tiles[i].mate != NULL, tiles[i].grass != NULL, tiles[i].agua != NULL);
+}
 void vk_grass_ring_probe(const VkExecJob *j) {
     if (!vk_grass_ring_wanted() || !j) return;
-    static uint64_t runs;
-    runs++;
+    static uint64_t runs; runs++;
     if (runs != 1 && runs % 600 != 0) return;
-    // Posicion mundo de camara desde filas view 3x4 (world->view): pos = -R^T * t.
-    const float *v = j->cam_view;
-    float cam[3] = {0, 0, 0};
-    int have_cam = 0;
+    const float *v = j->cam_view; float cam[3] = {0, 0, 0}; int have_cam = 0;
     for (int i = 0; i < 12; i++) if (v[i] != 0.0f && isfinite(v[i])) have_cam = 1;
-    if (have_cam) {
-        for (int k = 0; k < 3; k++)
-            cam[k] = -(v[k] * v[3] + v[4 + k] * v[7] + v[8 + k] * v[11]);
-    }
-    rt_log("grass_far_ring probe: run %llu scene %ux%u depth %ux%u znear %.3f zfar %.1f fx_fade %.2f "
-           "enclosure %s camera %s%.1f,%.1f,%.1f ring 120-200m debug not drawn (phase1 probe only); "
-           "unknown: active scene/TSCB, Y offset, live EnvPalette/fog, candidate tiles",
+    if (have_cam) for (int k = 0; k < 3; k++) cam[k] = -(v[k] * v[3] + v[4 + k] * v[7] + v[8 + k] * v[11]);
+    rt_log("grass_far_ring probe: run %llu scene %ux%u depth %ux%u znear %.3f zfar %.1f fx_fade %.2f enclosure %s camera %s%.1f,%.1f,%.1f ring 120-200m phase2 tiles",
            (unsigned long long)runs, j->scene.width, j->scene.height, j->depth.width, j->depth.height,
            j->znear, j->pc[2], j->fx_fade, j->encl.use_seq ? "yes" : "no",
            have_cam ? "" : "unknown ", cam[0], cam[1], cam[2]);
+    if (have_cam && j->fx_fade >= 0.5f && (fabsf(cam[0] - cache_x) > 31.0f || fabsf(cam[2] - cache_z) > 31.0f))
+        cargar(cam[0], cam[2]);
 }
