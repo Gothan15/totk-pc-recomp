@@ -169,26 +169,92 @@ static void cargar(float camx, float camz) {
                tiles[i].altura != NULL, tiles[i].mate != NULL, tiles[i].grass != NULL, tiles[i].agua != NULL);
 }
 
-// Sonda de modelos originales (sin dibujar). Cabecera MCPK segun McSharp (MIT,
-// Bladesaw Studios): magic, version y tamano descomprimido en flags. El port
-// completo del decodificador MeshCodec queda bloqueado: son ~8.200 lineas C#
-// con codec de indices/vertices/atributos; aqui no se inventa malla sustituta.
+// Sonda de modelos originales (sin dibujar). Contenedor MCPK: cabecera de
+// 12 bytes + frame zstd sin magic; al descomprimir sale el BFRES con la
+// seccion FMSH de geometria aun codificada (codec tipo 2 de Nintendo).
+// Formato MCPK/BFRES contrastado con la documentacion publica de McSharp
+// (Bladesaw Studios, MIT); este parser es propio, sin codigo de ese proyecto
+// ni del decodificador C++ GPL. El codec FMSH completo sigue bloqueado:
+// sin el no hay vertices/UV/bounds reales y no se inventa malla sustituta.
+static uint64_t rd64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
+static const char *nombre_bfres(const uint8_t *b, size_t n, uint64_t off) {
+    // Cadenas BFRES: u16 longitud + texto + NUL.
+    if (off + 2 > n) return "?";
+    uint16_t len; memcpy(&len, b + off, 2);
+    if (!len || len > 64 || off + 2 + len > n) return "?";
+    return (const char *)b + off + 2;
+}
+static void sonda_modelo(const char *rel) {
+    size_t n = 0; uint8_t *b = leer_romfs(rel, &n);
+    if (!b || n < 13 || memcmp(b, "MCPK", 4)) {
+        rt_log("grass_far_ring model probe: %s no legible/MCPK (%zu bytes); sin dibujo", rel, n);
+        free(b); return; }
+    uint32_t flags = rd32(b + 8);
+    size_t desc = (size_t)(flags >> 5) << (flags & 0xF);
+    // Frame zstd sin magic: se antepone el magic estandar y se descomprime.
+    uint8_t *frame = malloc(n - 12 + 4), *bf = malloc(desc ? desc : 1);
+    size_t got = 0;
+    if (frame && bf) {
+        memcpy(frame, "\x28\xb5\x2f\xfd", 4); memcpy(frame + 4, b + 12, n - 12);
+        // El frame no declara tamano: descompresion en streaming.
+        ZSTD_DCtx *dc = ZSTD_createDCtx();
+        ZSTD_inBuffer in = {frame, n - 12 + 4, 0};
+        ZSTD_outBuffer out = {bf, desc, 0};
+        size_t r = 1;
+        while (dc && in.pos < in.size && out.pos < out.size) {
+            r = ZSTD_decompressStream(dc, &out, &in);
+            if (ZSTD_isError(r) || r == 0) break;
+        }
+        if (dc && out.pos && (r == 0 || !ZSTD_isError(r))) got = out.pos;
+        ZSTD_freeDCtx(dc);
+    }
+    free(frame);
+    if (!got || got < 0x100 || memcmp(bf, "FRES", 4)) {
+        rt_log("grass_far_ring model probe: %s MCPK v%u.%u.%u desc %zu; BFRES no descomprimido; sin dibujo",
+               rel, (unsigned)(b[6] | b[7] << 8), b[5], b[4], desc);
+        free(b); free(bf); return; }
+    uint64_t fmdl = rd64(bf + 0x28), fvtx = 0, fshp = 0;
+    if (fmdl + 0x70 <= got) { fvtx = rd64(bf + fmdl + 0x20); fshp = rd64(bf + fmdl + 0x28); }
+    if (!fvtx || fvtx + 0x58 > got || memcmp(bf + fvtx, "FVTX", 4)) {
+        rt_log("grass_far_ring model probe: %s BFRES %zu/%zu sin FVTX legible; sin dibujo", rel, got, desc);
+        free(b); free(bf); return; }
+    int n_attr = bf[fvtx + 0x4C], n_buf = bf[fvtx + 0x4D];
+    uint32_t verts = rd32(bf + fvtx + 0x50), datos = rd32(bf + fvtx + 0x48);
+    uint64_t at = rd64(bf + fvtx + 8), strides = rd64(bf + fvtx + 0x38);
+    char attrs[128] = ""; size_t usado = 0;
+    for (int i = 0; i < n_attr && at + (uint64_t)i * 16 + 16 <= got; i++) {
+        const uint8_t *a = bf + at + (size_t)i * 16;
+        uint16_t off; memcpy(&off, a + 12, 2);
+        usado += (size_t)snprintf(attrs + usado, sizeof attrs - usado, "%s%s fmt %04x off %u buf %u",
+                                  i ? ", " : "", nombre_bfres(bf, got, rd64(a)),
+                                  rd32(a + 8), off, a[14]);
+        if (usado >= sizeof attrs) break;
+    }
+    uint32_t stride = (strides + 4 <= got) ? rd32(bf + strides) : 0;
+    uint32_t indices = 0, prim = 0, ifmt = 0;
+    const char *shape = "?";
+    if (fshp && fshp + 0x20 <= got && !memcmp(bf + fshp, "FSHP", 4)) {
+        shape = nombre_bfres(bf, got, rd64(bf + fshp + 8));
+        uint64_t mesh = rd64(bf + fshp + 0x18);
+        if (mesh + 0x34 <= got) {
+            prim = rd32(bf + mesh + 0x24); ifmt = rd32(bf + mesh + 0x28);
+            indices = rd32(bf + mesh + 0x2C);
+        }
+    }
+    // FMSH: seccion de geometria codificada, cruda tras el frame zstd.
+    size_t fmsh = 0;
+    for (size_t i = 12; i + 4 <= n; i++) if (!memcmp(b + i, "FMSH", 4)) fmsh = i;
+    rt_log("grass_far_ring model probe: %s MCPK v%u.%u.%u BFRES %zu/%zu shape %s verts %u indices %u prim %u ifmt %u buffers %d stride %u datos %u attrs [%s] FMSH %zu bytes codec pendiente; sin dibujo",
+           rel, (unsigned)(b[6] | b[7] << 8), b[5], b[4], got, desc, shape,
+           verts, indices, prim, ifmt, n_buf, stride, datos, attrs,
+           fmsh ? n - fmsh : 0);
+    free(b); free(bf);
+}
 static void sonda_modelos(void) {
     static int hecho; if (hecho) return; hecho = 1;
     static const char *modelos[] = {"Model/Grass.GrassCross.bfres.mc",
         "Model/Grass.GrassCover.bfres.mc", "Model/Grass.TurfCross.bfres.mc"};
-    for (size_t i = 0; i < sizeof modelos / sizeof *modelos; i++) {
-        size_t n = 0; uint8_t *b = leer_romfs(modelos[i], &n);
-        if (!b || n < 12 || memcmp(b, "MCPK", 4)) {
-            rt_log("grass_far_ring model probe: %s no legible/MCPK (%zu bytes); sin dibujo", modelos[i], n);
-            free(b); continue; }
-        uint32_t flags = rd32(b + 8);
-        unsigned long long desc = (unsigned long long)(flags >> 5) << (flags & 0xF);
-        rt_log("grass_far_ring model probe: %s %zu bytes MCPK v%u.%u.%u descomprimido %llu; "
-               "vertices/indices/UV/bounds pendientes del port MeshCodec MIT completo",
-               modelos[i], n, (unsigned)(b[6] | b[7] << 8), b[5], b[4], desc);
-        free(b);
-    }
+    for (size_t i = 0; i < sizeof modelos / sizeof *modelos; i++) sonda_modelo(modelos[i]);
     static const char *tex[] = {"TexToGo/GrassCrossAlb.txtg", "TexToGo/GrassCoverAlb.txtg",
         "TexToGo/GrassBladeAlb.txtg", "TexToGo/Grass01.txtg"};
     for (size_t i = 0; i < sizeof tex / sizeof *tex; i++) {
