@@ -335,7 +335,7 @@ int vk_scene_storage_wanted(void) {
         wanted = vk_contact_enabled() || cfg_bool("TOTK_GI") || cfg_bool("TOTK_GLAMARYE_SHARPEN") || cfg_bool("TOTK_WATER_REFLECTIONS") ||
                  cfg_bool("TOTK_SURFACE_REFLECTIONS") ||
                  strcmp(cfg_value("TOTK_GOD_RAYS"), "off") ||
-                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla") || cfg_bool("TOTK_GRASS_FAR_RING");
+                 strcmp(cfg_value("TOTK_VOL_FOG"), "vanilla");
         read = vk_ctx() != NULL;
     }
     return wanted;
@@ -1242,8 +1242,7 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
     if (j->fx_fade >= 0.5f)
         vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
-    vk_grass_ring_probe(j);   // fase 3: sonda/tiles y dibujo debug, solo con el toggle encendido
-    vk_grass_ring_exec(ex, j);
+    vk_grass_ring_probe(j);   // fase 4: sonda modelos/tiles/instancias, sin dibujo
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed
 }
 

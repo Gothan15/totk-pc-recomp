@@ -32,7 +32,6 @@
 #include "ui/menu.h"
 #include "ui_text.h"
 #include "vk.h"
-#include "vk_grass_ring.h"
 #ifdef _WIN32
 #include <vulkan/vulkan_win32.h>   // VK_EXT_full_screen_exclusive types
 #endif
@@ -1675,7 +1674,6 @@ void gfx_window_release_vk(void) {
         vk_ssr_release();
         vk_godrays_release();
         vk_fog_release();
-        vk_grass_ring_release();
         vk_fx_times_release();   // the device is idle above: its last summary, then the query pool goes
         if (g_reflex_sem) {
             vkDestroySemaphore(c->device, g_reflex_sem, NULL);
