@@ -1242,7 +1242,8 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
         vk_ssr_exec(ex, j);   // the reflections see the contact shadows, as they see every other shadow
     if (j->fx_fade >= 0.5f)
         vk_fog_exec(ex, j);   // the fog over the composed scene, replacing the native fog the palette turned off
-    vk_grass_ring_probe(j);   // fase 4: sonda modelos/tiles/instancias, sin dibujo
+    vk_grass_ring_probe(j);   // sonda modelos/tiles/instancias
+    vk_grass_ring_exec(ex, j);   // mechones con textura original, solo con el toggle encendido
     vk_godrays_exec(ex, j);   // the shafts add light over everything this point has composed
 }
 

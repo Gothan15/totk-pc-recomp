@@ -32,6 +32,7 @@
 #include "ui/menu.h"
 #include "ui_text.h"
 #include "vk.h"
+#include "vk_grass_ring.h"
 #ifdef _WIN32
 #include <vulkan/vulkan_win32.h>   // VK_EXT_full_screen_exclusive types
 #endif
@@ -1671,6 +1672,7 @@ void gfx_window_release_vk(void) {
         vk_hdr_release();
         vk_reshade_release();
         vk_contact_release();
+        vk_grass_ring_release();
         vk_ssr_release();
         vk_godrays_release();
         vk_fog_release();
