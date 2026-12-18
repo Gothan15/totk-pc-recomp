@@ -15,6 +15,7 @@
 #include "vk.h"
 #include "vk_grass_ring.h"
 #include "grass_fmsh.h"
+#include "grass_txtg.h"
 #define RING_IN 120.0f
 #define RING_OUT 200.0f
 #define TILE_LADO 125.0f
@@ -306,8 +307,13 @@ static void sonda_modelos(void) {
         "TexToGo/GrassBladeAlb.txtg", "TexToGo/Grass01.txtg"};
     for (size_t i = 0; i < sizeof tex / sizeof *tex; i++) {
         size_t n = 0; uint8_t *b = leer_romfs(tex[i], &n);
-        rt_log("grass_far_ring texture probe: %s %zu bytes magic %.4s; formato TXTG pendiente",
-               tex[i], n, b && n >= 4 ? (const char *)b : "????");
+        GrassTxtg t; char err[96] = "";
+        if (grass_txtg_parse(b, n, &t, err, sizeof err))
+            rt_log("grass_far_ring texture probe: %s %zu bytes TXTG no parsea: %s; sin dibujo", tex[i], n, err);
+        else
+            rt_log("grass_far_ring texture probe: %s %ux%u capas %u mips %u fmt 0x%x %s mip0 %zu bytes capas_iguales %d alfa_media %.1f alfa_cero %.3f; sin dibujo",
+                   tex[i], t.ancho, t.alto, t.capas, t.mips, t.formato, t.nombre, t.mip0_desc,
+                   t.capas_iguales, t.alfa_media, t.alfa_cero);
         free(b);
     }
 }

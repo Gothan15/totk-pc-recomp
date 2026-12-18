@@ -63,9 +63,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Shader guest (GrassShader.sharcb)
+
+Descomprimido con el diccionario `zs.zsdic` de `Pack/ZsDic.pack.zs`, el
+`grass.Product.140` trae los tipos `grass_render_grass_cross`,
+`grass_render_grass_cover`, `grass_render_turf_cross`,
+`grass_render_grass_blade` y `grass_render_turf_blade`, atributos de
+instancia `aGrassVtxAttr0..2`, texturas `cTexGrassField`, `cTexTeraGrass`,
+`cTexGrassLie`, `cTexGrassMow` y `cTexWindLUT`, y parámetros
+`p_grass_wind_swell_*`, `p_grass_wind_detail_*` y `p_grass_lod_color`.
+Es decir: el cubo se escala por instancia, se recorta con el alfa de la
+textura `TexToGo`, se tiñe con el campo de hierba del terreno y se mueve
+con viento swell + detalle. Sin UV en la malla: el shader deriva las
+coordenadas de la posición del cubo.
+
+## TXTG decodificado (grass_txtg.c)
+
+Cabecera 0x50 con magic `6PK0`, tabla de superficies (capa, mip) y
+tamaños; cada superficie es un frame zstd con bloques en orden
+block-linear Tegra. Verificado con las muestras originales:
+
+- `GrassCrossAlb` 256x128, BC3 sRGB, 2 capas idénticas, 9 mips.
+  Alfa media 70/255 y 67 % de texels casi transparentes: es la silueta
+  del mechón cruzado, no una textura opaca.
+- `GrassCoverAlb` 256x256, ASTC 8x8, 1 capa, 9 mips, canales RRRR.
+- `GrassBladeAlb` 32x128, BC1, 2 capas distintas, 8 mips.
+- `Grass01` 64x64, BC4, 1 capa, 7 mips, canales RRRR.
+
+La sonda loguea formato, capas, mips y estadísticas de alfa BC3.
+
 ## Siguiente bloqueo
 
-Ya hay geometría real, pero es un cubo: pintar la hierba del juego exige
-replicar lo que hace su shader con ese cubo (escala por instancia, textura
-alpha `TexToGo`, tinte y viento), no solo instanciar la malla. Eso y el
-formato TXTG son la siguiente fase.
+Falta el dibujo: deswizzle Tegra de las superficies (ya existe
+`tex_bl_copy`/`nvn_deswizzle` en el repo), subida de la textura BC3/ASTC
+y un pipeline host que instancie planos cruzados con la textura original,
+escala por instancia, tinte `grass.extm`, depth, niebla y viento suave.
+Instanciar el cubo tal cual pintaría cubos; los pinchos debug no vuelven.
