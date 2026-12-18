@@ -858,7 +858,7 @@ static const CfgMeta metas[] = {
     {"GRASS_BLADE_BOOST", "off", "off|125|150|200|0|1", RESTART}, // resolution.c: blade/far-ring distance boost; legacy 0=off, 1=125
     {"GRASS_CLAMP_BYPASS", "0", "0|1", RESTART},   // patches-v143 set grassclamp: blades past the 0.2454 LOD floor
     {"GRASS_CLAMP_PROBE", "0", "0|1", RESTART},   // grass_lod.c: log the clamp words after each grass load
-    {"GRASS_FAR_RING", "0", "0|1", RESTART},      // vk_grass_ring.c: phase1 probe, no draw, no tile reads
+    {"GRASS_FAR_RING", "0", "0|1", RESTART},      // vk_grass_ring.c: phase3 debug draw from real tiles
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c

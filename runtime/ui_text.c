@@ -248,7 +248,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_BLADE_BOOST] = "Grass blade boost (experimental)",
     [UI_MENU_GRASS_BLADE_BOOST_DESC] = "Experimental. Pushes every blade and far-ring distance past the grass map range by x1.25, x1.50 or x2.00. At 400 % with the clamp bypass above, blades reach about 156/188/250 m and the flat far carpet starts near 77/92/123 m instead of 62 m. Needs the bypass on, or the game's LOD floor eats it. Restart to apply.\nPerformance: about 1.56x/2.25x/4.00x the blade area. The map, textures and heap do not grow, so x2.00 can thin out at the map edge or open a bare band where the carpet used to start; lower it if that happens.",
     [UI_MENU_GRASS_FAR_RING] = "Far grass host ring (experimental)",
-    [UI_MENU_GRASS_FAR_RING_DESC] = "Experimental phase 1 probe for a future host far-grass ring (90-320 m). On restart it only logs camera/scene/depth data the host already has, every 600 frames; it draws nothing, reads no game tiles and patches nothing. Off and restart leaves no trace but this setting. Send the log back, then turn it off.\nPerformance: one log line every 600 frames.",
+    [UI_MENU_GRASS_FAR_RING_DESC] = "Experimental phase 3 host far-grass ring. On restart it reads terrain tiles from your installation and draws debug crossed tufts at 120-200 m with real height, material and tint. Off and restart leaves no trace but this setting.\nPerformance: debug compute pass; not final quality.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
                                    "Higher scales the display and load radii (1.20x, 1.35x, 1.50x, 2.00x) and widens the LOD middle "
@@ -5574,7 +5574,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
 
     [UI_MENU_GRASS_FAR_RING] = "Hierba lejana host (experimental)",
-    [UI_MENU_GRASS_FAR_RING_DESC] = "Sonda experimental fase 1 para un futuro anillo host de hierba lejana (90-320 m). Al reiniciar solo escribe en el log, cada 600 fotogramas, datos de camara/escena/profundidad que el host ya tiene; no dibuja nada, no lee tiles del juego y no parchea nada. Apagar y reiniciar no deja resto salvo este ajuste. Manda el log de vuelta y luego apagalo.\nRendimiento: una linea de log cada 600 fotogramas.",
+    [UI_MENU_GRASS_FAR_RING_DESC] = "Experimental fase 3: anillo host de hierba lejana. Al reiniciar lee tiles de terreno de tu instalacion y dibuja mechones cruzados debug a 120-200 m con altura, material y tinte reales. Apagado y reinicio no deja resto salvo este ajuste.\nRendimiento: pase compute debug; no es calidad final.",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hasta dónde el juego mantiene el escenario estático (objetos de terreno, árboles, rocas, ruinas, cuevas). "
                                    "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x, 2,00x) y ensancha la "

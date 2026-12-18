@@ -428,7 +428,7 @@
 # about 1.56x/2.25x/4.00x the blade area. Map, textures and heap stay at grass_range, so 200 can thin out
 # at the map edge or open a bare band. Legacy 0 = off and 1 = 125 still read. Read at start.
 # grass_blade_boost = off
-# Experimental phase 2 host far-grass ring: reads MainField terrain tiles around the camera and builds debug instances 120-200 m (drawing pending SPIR-V),
+# Experimental phase 3 host far-grass ring: reads MainField terrain tiles around the camera and draws debug crossed tufts 120-200 m,
 # Off reads no tiles and patches nothing; off + restart leaves no trace but this key. Read at start.
 # grass_far_ring = 0
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
