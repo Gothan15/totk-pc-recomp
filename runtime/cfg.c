@@ -222,6 +222,7 @@ static const char *const known[] = {
     "GPU_NAME",
     "GRASS_BLADE_BOOST",
     "GRASS_CLAMP_BYPASS",
+    "GRASS_GUEST_PROBE",
     "GRASS_RANGE",
     "GYRO_AUTO_BIAS",
     "GYRO_BIAS_PAD",
@@ -591,6 +592,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
     {"GRASS_BLADE_BOOST", "display"},
+    {"GRASS_GUEST_PROBE", "display"},
     {"GRASS_CLAMP_BYPASS", "display"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
@@ -857,6 +859,7 @@ static const CfgMeta metas[] = {
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"GRASS_BLADE_BOOST", "off", "off|125|150|200|0|1", RESTART}, // resolution.c: blade/far-ring distance boost; legacy 0=off, 1=125
     {"GRASS_CLAMP_BYPASS", "0", "0|1", RESTART},   // patches-v143 set grassclamp: blades past the 0.2454 LOD floor
+    {"GRASS_GUEST_PROBE", "0", "0|1", RESTART},   // grass_lod.c: read-only guest Near/Far grass instrumentation
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
