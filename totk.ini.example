@@ -420,9 +420,6 @@
 # the recommended point: blades ask x1.55, exactly the cap, for 36 % of the 400 map area. Past 240 the extra
 # area buys map detail and the far ring, not blades; the log says so at start. Read at start.
 # grass_range = 100
-# Experimental: 1 logs the instruction words after every grass load site once at start, to locate the
-# game's grass LOD clamp (0.2454) for a future bypass patch. Changes nothing on screen. Read at start.
-# grass_clamp_probe = 0
 # Experimental: 1 removes the game's 0.2454 grass LOD floor at all 23 clamp sites, so grass_range 400
 # can reach blades x2 (about 125 m) at 16:9 instead of x1.55. Read at start.
 # grass_clamp_bypass = 0
@@ -432,9 +429,6 @@
 # about 1.56x/2.25x/4.00x the blade area. Map, textures and heap stay at grass_range, so 200 can thin out
 # at the map edge or open a bare band. Legacy 0 = off and 1 = 125 still read. Read at start.
 # grass_blade_boost = off
-# Experimental phase 3 host far-grass ring: reads MainField terrain tiles around the camera and draws debug crossed tufts 120-200 m,
-# Off reads no tiles and patches nothing; off + restart leaves no trace but this key. Read at start.
-# grass_far_ring = 0
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
 # load radius at least 20 m beyond display and capped at 1050 m. To avoid Panic Blood Moons with high grass range
