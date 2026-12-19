@@ -1473,3 +1473,8 @@ site sprintcost main 23f62f0 52a872c8 52800008
 site sprintcost main 23f6350 1e269000 1e2703e0
 site sprintcost main 23f6374 52a84908 52800008
 site sprintcost main cdc858 943bd212 d503201f
+# Cubemap/IBL probe update divider at 30 Hz (runtime/frame_rate.c cubemap_hook, page +0xf40).
+# f_70000bf340 checks [x8 + 0x530] at main+0xbf360 before calling f_70000c04b0 and queueing probe jobs;
+# x0 holds mgr, x30 is already saved in the prologue, and NZCV is dead around the site.
+set cubemap_div TOTK_CUBEMAP_DIV 0
+site cubemap_div main bf360 3954c108 94e882f8   # ldrb w8, [x8, #0x530] -> bl page+0xf40

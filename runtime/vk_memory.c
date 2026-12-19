@@ -279,7 +279,7 @@ static int alloc_physical(VkCtx *c, PoolRec *r) {
     }
     if (vk_fix_zero()) {   // Switch pool memory starts zeroed; once per pool, not per image placed in it
         VkCommandBuffer cb = vk_upload_begin();
-        vkCmdFillBuffer(cb, r->buf, 0, VK_WHOLE_SIZE, 0);
+        vk_cmd_fill(cb, r->buf, 0, r->size & ~3ull, 0);
         VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                                .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
@@ -1248,22 +1248,64 @@ static void stamp_range(uint64_t lo, uint64_t hi, uint32_t g) {
     for (uint64_t a = lo; a < hi; a += 1ull << GEN_PAGE_SHIFT) stamp_page(a, g);
 }
 
+typedef struct { uint64_t lo, hi; } GStamp;
+static GStamp *gstamp, *gdrain;
+static int ngstamp, cgstamp, cgdrain;
+static volatile int32_t gstamp_n;
+static PlatMutex gstamp_lock = PLAT_MUTEX_INIT;   // taken after gen_lock
+
+static void gen_drain(void) {   // gen_lock held exclusively
+    if (!__atomic_load_n(&gstamp_n, __ATOMIC_ACQUIRE)) return;
+    // Double-buffered swap under gstamp_lock so vk_guest_written never waits behind stamp_range loops.
+    plat_mutex_lock(&gstamp_lock);
+    GStamp *a = gstamp;
+    int n = ngstamp, cap = cgstamp;
+    gstamp = gdrain, cgstamp = cgdrain, ngstamp = 0;
+    gdrain = a, cgdrain = cap;
+    __atomic_store_n(&gstamp_n, 0, __ATOMIC_RELEASE);
+    plat_mutex_unlock(&gstamp_lock);
+    for (int i = 0; i < n; i++) stamp_range(a[i].lo, a[i].hi, ++gen_now);
+}
+
+static void gen_lock_x(void) {
+    plat_mutex_lock(&gen_lock);
+    gen_drain();
+}
+
+static void gen_lock_s(void) {
+    for (;;) {
+        plat_mutex_lock_shared(&gen_lock);
+        if (!__atomic_load_n(&gstamp_n, __ATOMIC_ACQUIRE)) return;
+        plat_mutex_unlock_shared(&gen_lock);
+        gen_lock_x();
+        plat_mutex_unlock(&gen_lock);
+    }
+}
+
 void vk_guest_written(uint64_t addr, uint64_t size) {
     if (!size || nvn_gpu_only(addr)) return;
     uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
-    if (!plat_mutex_trylock(&gen_lock)) {
-        uint64_t t0 = plat_now_ns();
-        plat_mutex_lock(&gen_lock);
-        vk_wait_note(VKW_GENLOCK, plat_now_ns() - t0);
+    if (plat_mutex_trylock(&gen_lock)) {
+        gen_drain();
+        stamp_range(lo, hi, ++gen_now);
+        plat_mutex_unlock(&gen_lock);
+        return;
     }
-    stamp_range(lo, hi, ++gen_now);
-    plat_mutex_unlock(&gen_lock);
+    plat_mutex_lock(&gstamp_lock);
+    if (ngstamp && gstamp[ngstamp - 1].lo == lo && gstamp[ngstamp - 1].hi == hi) {
+        plat_mutex_unlock(&gstamp_lock);
+        return;
+    }
+    if (ngstamp == cgstamp) grow((void **)&gstamp, &cgstamp, sizeof *gstamp);
+    gstamp[ngstamp++] = (GStamp){lo, hi};
+    __atomic_store_n(&gstamp_n, ngstamp, __ATOMIC_RELEASE);
+    plat_mutex_unlock(&gstamp_lock);
 }
 
 int vk_mem_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now) {
     if (!size) { *now = since; return 0; }
     uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     uint32_t g = ++gen_now;
     int tracked = 1, frozen = 1;
     for (uint64_t a = lo & ~((1ull << REG_SHIFT) - 1); a < hi && frozen; a += 1ull << REG_SHIFT)
@@ -1341,12 +1383,12 @@ int vk_mem_changed_snap(uint64_t addr, uint64_t size, uint32_t since, uint32_t e
     uint64_t r0 = lo >> SNAP_SHIFT, r1 = (hi - 1) >> SNAP_SHIFT;
     if (!epoch || r1 >= SNAP_REGIONS) return vk_mem_changed(addr, size, since, now);
     int excl = 0;
-    plat_mutex_lock_shared(&gen_lock);
+    gen_lock_s();
     for (uint64_t r = r0; r <= r1; r++)
         if (snap_at[r] != epoch) { excl = 1; break; }
     if (excl) {
         plat_mutex_unlock_shared(&gen_lock);
-        plat_mutex_lock(&gen_lock);
+        gen_lock_x();
         n_snap_calls += snap_regions(r0, r1, epoch);
         // Remember active unfrozen texture regions so vk_mem_mirror_begin pre-snaps them outside tex_lock.
         if (tex_presnap > 0)
@@ -1381,6 +1423,7 @@ int vk_mem_changed_snap(uint64_t addr, uint64_t size, uint32_t since, uint32_t e
 // Returns VK_SNAP_CLEAN or the first reason a check is needed.
 int vk_mem_snap_clean(uint32_t r0, uint32_t n, uint32_t since, uint32_t epoch) {
     if ((uint64_t)r0 + n > SNAP_REGIONS) return VK_SNAP_UNSNAPPED;
+    if (__atomic_load_n(&gstamp_n, __ATOMIC_ACQUIRE)) return VK_SNAP_WRITTEN;
     for (uint32_t r = r0; r < r0 + n; r++) {
         if (__atomic_load_n(&snap_at[r], __ATOMIC_ACQUIRE) != epoch) {
             // A frozen-and-clean region is watched and had no CPU write since its post-freeze stamp, so answer
@@ -1400,7 +1443,7 @@ uint32_t vk_mem_gen_now(void) { return __atomic_load_n(&gen_now, __ATOMIC_ACQUIR
 uint32_t vk_mem_newest(uint64_t addr, uint64_t size) {
     uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
     uint32_t m = 0;
-    plat_mutex_lock_shared(&gen_lock);
+    gen_lock_s();
     for (uint64_t a = lo; a < hi && a < RT_ADDRESS_LIMIT; a += 1ull << GEN_PAGE_SHIFT) {
         const uint32_t *s = gen_slot(a, 0);
         if (s && *s > m) m = *s;
@@ -1479,7 +1522,7 @@ int vk_mem_span_inplace(const VkMemSpan *sp) {
 }
 
 uint32_t vk_mem_ahead_observe(const uint64_t (*iv)[2], int n, uint8_t *untracked) {
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     uint32_t g = ++gen_now;
     for (int i = 0; i < n; i++) {
         uint64_t lo = iv[i][0] & ~0xfffull, hi = (iv[i][1] + 0xfff) & ~0xfffull;
@@ -1497,7 +1540,7 @@ uint64_t vk_mem_ahead_written(uint64_t lo, uint64_t hi, uint32_t since, void (*f
                               void *arg) {
     uint64_t bytes = 0;
     if (hi <= lo || hi > RT_ADDRESS_LIMIT) return 0;
-    plat_mutex_lock_shared(&gen_lock);
+    gen_lock_s();
     for (uint64_t r = lo >> REG_SHIFT; r <= (hi - 1) >> REG_SHIFT; r++) {
         if (reg_max[r] <= since) continue;
         uint64_t a = r << REG_SHIFT > lo ? r << REG_SHIFT : lo & ~0xfffull;
@@ -1581,7 +1624,7 @@ static int shadow_pool(VkCtx *c, PoolRec *r, uint64_t addr, uint64_t size) {
         return 0;
     }
     r->smap = info.pMappedData;
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     r->sgen = gen_now;   // the copy below holds every write stamped so far; later stamps are copied again
     plat_mutex_unlock(&gen_lock);
     memcpy(r->smap, (const void *)(uintptr_t)r->import_lo, n);
@@ -2163,7 +2206,7 @@ void vk_mem_shadow_sync(uint64_t fence) {
     if (!defer_on && nstouch) shadow_wait_guard(fence, &g, &done);
     uint64_t t0 = qpc();
     if (nstouch) {
-        plat_mutex_lock(&gen_lock);
+        gen_lock_x();
         for (int i = 0; i < nstouch; i++) {
             PoolRec *r = stouch[i];
             sdefer_now = defer_on && fence && shadow_defers(r, g, done);
@@ -2302,7 +2345,7 @@ void vk_mem_dirty_submit(void) {
         PoolRec *r = pool_index.e[i].buf;
         if (r->kind == POOL_IMPORT && r->bufbound) dlist[n++] = r;
     }
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     uint32_t g = ++gen_now, since = dirty_gen;
     dirty_gen = g;
     for (int i = 0; i < n;) {   // one query per run of pools (sorted by address)
@@ -2568,9 +2611,9 @@ static void mirror_mode(int discrete, int host_import) {
 #else
     shadow_on = !sh || !*sh || strcmp(sh, "0");
 #endif
-    // Without VK_EXT_external_memory_host (Qualcomm Adreno's Windows driver, some mobile and older drivers, or
-    // TOTK_VK_NO_HOST_IMPORT=1) guest memory cannot be imported: every CPU-visible pool gets shadow storage, the path
-    // Wine already takes (import_pool -> shadow_pool), whatever TOTK_SHADOW says.
+    // Without VK_EXT_external_memory_host (some mobile and older drivers), with it disabled (Qualcomm's Windows driver,
+    // vk_device.c create_device) or with TOTK_VK_NO_HOST_IMPORT=1, guest memory is not imported: every CPU-visible pool
+    // gets shadow storage, the path Wine already takes (import_pool -> shadow_pool), whatever TOTK_SHADOW says.
     if (!host_import) {
         if (!shadow_on) rt_log("mem: no host import (VK_EXT_external_memory_host): shadow storage%s",
                                sh && *sh ? ", TOTK_SHADOW=0 overridden" : "");
@@ -2582,7 +2625,8 @@ static void mirror_mode(int discrete, int host_import) {
     if (shadow_on) rt_log("mem: shadow storage: CPU-visible pools are host-visible copies of guest memory, not imports%s",
                           sh && *sh ? " (TOTK_SHADOW)" : "");
     rt_log("mem: mode %s (%s): %s", mode == 2 ? "verify" : mode ? "mirror" : "import", why,
-           mode ? "pools used as buffers get a device-local mirror" : "every CPU-visible pool is imported host memory");
+           mode ? "pools used as buffers get a device-local mirror" :
+           shadow_on ? "every CPU-visible pool uses shadow storage" : "every CPU-visible pool is imported host memory");
     vk_ahead_init();
     // Import is the integrated-GPU mode. On a discrete card every draw reads the pools over PCIe (the comment above
     // this section has the measurements), which is the difference between playable and 5 fps when it is not intended.
@@ -2644,6 +2688,53 @@ static void mbarrier(VkCommandBuffer cb, VkPipelineStageFlags2 ss, VkAccessFlags
                            .dstStageMask = ds, .dstAccessMask = da};
     VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
     vkCmdPipelineBarrier2(cb, &di);
+}
+
+// ---- fills past vk_caps.fill_limit (vk_caps.c vk_caps_driver says which drivers have one)
+// The part of a fill at or past the limit is copied from fill_src, which a fill below the limit sets to the value first.
+// fill_src serves every command buffer of the one queue the runtime submits to: the barrier before its refill waits
+// for the copies out of it that earlier commands in submission order made, from this command buffer or another.
+#define FILL_SRC_SIZE ((VkDeviceSize)16 << 20)
+static VkBuffer fill_src;
+static VmaAllocation fill_src_alloc;
+static PlatOnce fill_once = PLAT_ONCE_INIT;
+
+static void fill_src_init(void *arg) {
+    (void)arg;
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = FILL_SRC_SIZE,
+                             .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    VkResult r = vmaCreateBuffer(vk_ctx()->vma, &bi, &ai, &fill_src, &fill_src_alloc, NULL);
+    if (r != VK_SUCCESS) rt_fatal("vk: fill source buffer of %llu MiB: vmaCreateBuffer failed (%d)",
+                                  (unsigned long long)(FILL_SRC_SIZE >> 20), (int)r);
+    rt_log("vk: fills past %llu MiB of a buffer are copies from a %llu MiB source (TOTK_VK_FILL_LIMIT_MIB)",
+           (unsigned long long)(vk_caps.fill_limit >> 20), (unsigned long long)(FILL_SRC_SIZE >> 20));
+}
+
+void vk_cmd_fill(VkCommandBuffer cb, VkBuffer b, VkDeviceSize off, VkDeviceSize size, uint32_t value) {
+    VkDeviceSize lim = vk_caps.fill_limit;
+    if (!lim || off + size <= lim) {
+        vkCmdFillBuffer(cb, b, off, size, value);
+        return;
+    }
+    if (off < lim) {
+        vkCmdFillBuffer(cb, b, off, lim - off, value);
+        size -= lim - off;
+        off = lim;
+    }
+    plat_once(&fill_once, fill_src_init, NULL);
+    mbarrier(cb, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+             VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    vkCmdFillBuffer(cb, fill_src, 0, size < FILL_SRC_SIZE ? size : FILL_SRC_SIZE, value);
+    mbarrier(cb, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+             VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkBufferCopy rg[64];
+    uint32_t k = 0;
+    for (VkDeviceSize o = 0; o < size; o += FILL_SRC_SIZE) {
+        rg[k++] = (VkBufferCopy){0, off + o, size - o < FILL_SRC_SIZE ? size - o : FILL_SRC_SIZE};
+        if (k == sizeof rg / sizeof *rg) vkCmdCopyBuffer(cb, fill_src, b, k, rg), k = 0;
+    }
+    if (k) vkCmdCopyBuffer(cb, fill_src, b, k, rg);
 }
 
 // pool_lock: r's position in pool_index, -1 when it is not there (finalized).
@@ -2843,7 +2934,7 @@ static void mirror_create(PoolRec *r) {
     mirror_room(&room);
     char why[256];
     if (!mirror_fits(c, &room, n, 0, 1, why, sizeof why)) return refuse(r, MR_BUDGET, why);
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     mrep.sync_queries += snap_regions(r0, r1, mepoch);
     int untracked = 0;
     for (uint64_t k = r0; k <= r1; k++) untracked |= snap_untracked[k];
@@ -3009,12 +3100,12 @@ static void mirror_sync(PoolRec *r) {
     uint64_t lo = r->import_lo, hi = r->import_hi;
     uint64_t r0 = lo >> SNAP_SHIFT, r1 = (hi - 1) >> SNAP_SHIFT;
     int excl = 0;
-    plat_mutex_lock_shared(&gen_lock);
+    gen_lock_s();
     for (uint64_t k = r0; k <= r1; k++)
         if (snap_at[k] != mepoch) { excl = 1; break; }
     if (excl) {
         plat_mutex_unlock_shared(&gen_lock);
-        plat_mutex_lock(&gen_lock);
+        gen_lock_x();
         mrep.sync_queries += snap_regions(r0, r1, mepoch);
     }
     uint32_t since = r->mgen;
@@ -3154,6 +3245,15 @@ static struct {
     VkPipeline pipe;
 } WM;
 
+// The write-back merge and staged mirror sync share this pipeline. Only destroy
+// handles created successfully, then forget the device entry point as well.
+static void merge_release(VkCtx *c) {
+    if (WM.pipe) vkDestroyPipeline(c->device, WM.pipe, NULL);
+    if (WM.layout) vkDestroyPipelineLayout(c->device, WM.layout, NULL);
+    if (WM.dsl) vkDestroyDescriptorSetLayout(c->device, WM.dsl, NULL);
+    memset(&WM, 0, sizeof WM);
+}
+
 static int merge_init(VkCtx *c) {
     WM.tried = 1;
     WM.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
@@ -3168,21 +3268,28 @@ static int merge_init(VkCtx *c) {
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof wb_merge_spv,
                                    .pCode = wb_merge_spv};
     VkShaderModule m = VK_NULL_HANDLE;
-    if (!WM.push || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &WM.dsl) != VK_SUCCESS) goto fail;
+    VkDescriptorSetLayout dsl;
+    VkPipelineLayout layout;
+    if (!WM.push || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &dsl) != VK_SUCCESS) goto fail;
+    WM.dsl = dsl;
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &WM.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
-    if (vkCreatePipelineLayout(c->device, &li, NULL, &WM.layout) != VK_SUCCESS ||
-        vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS)
-        goto fail;
+    if (vkCreatePipelineLayout(c->device, &li, NULL, &layout) != VK_SUCCESS) goto fail;
+    WM.layout = layout;
+    if (vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS) goto fail;
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
                                       .layout = WM.layout};
-    VkResult res = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &WM.pipe);
+    VkPipeline pipe;
+    VkResult res = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &pipe);
     vkDestroyShaderModule(c->device, m, NULL);
     if (res != VK_SUCCESS) goto fail;
+    WM.pipe = pipe;
     return WM.ok = 1;
 fail:
+    merge_release(c);
+    WM.tried = 1;   // keep the fallback for this device
     rt_log("mem: write-back merge off: its pipeline could not be created");
     return 0;
 }
@@ -3317,7 +3424,7 @@ static int mask_take(VkCommandBuffer cb, PoolRec *r, uint64_t fence) {
     }
     int k = (int)(fence % MASK_SLOTS);
     if (r->kstamp[k] != fence) {
-        vkCmdFillBuffer(cb, r->kbuf, r->kslot * (uint64_t)k, r->kslot, 0);
+        vk_cmd_fill(cb, r->kbuf, r->kslot * (uint64_t)k, r->kslot, 0);
         r->kstamp[k] = fence;
     }
     return 1;
@@ -3362,7 +3469,7 @@ int vk_mem_merge_selftest(void) {
     memcpy(r2, l2, sizeof l2);
     vmaFlushAllocation(c->vma, a, 0, VK_WHOLE_SIZE);
     VkCommandBuffer cb = vk_upload_begin();
-    vkCmdFillBuffer(cb, b, off[MASK], sec, 0);
+    vk_cmd_fill(cb, b, off[MASK], sec, 0);
     mbarrier(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
              VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, WM.pipe);
@@ -3873,7 +3980,7 @@ void vk_mem_mirror_begin(void) {
         if (!freeze_idle) return;
         int async_on = freeze_async_on();
         int have_cand = 0;
-        plat_mutex_lock(&gen_lock);
+        gen_lock_x();
         ww_ep++;
         if (async_on) have_cand = nfcand > 0;
         else freeze_pass();
@@ -3897,7 +4004,7 @@ void vk_mem_mirror_begin(void) {
     uint64_t q = 0, run0 = 0, run1 = 0, snap_b = 0;
     int have = 0;
     plat_mutex_lock_shared(&pool_lock);
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     ww_ep++;
     for (int i = 0; i < nm; i++) {
         const PoolRec *r = mlist[i];
@@ -4234,7 +4341,8 @@ void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
                  (staged ? VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : 0));
     // TOTK_MIRROR_LAZY=poison: the fills go before every copy into these mirrors, which are sealed with them or later
     if (pois_seal) {
-        for (int i = 0; i < pois_seal; i++) vkCmdFillBuffer(cb, pois[i]->mbuf, 0, VK_WHOLE_SIZE, MIRROR_POISON);
+        for (int i = 0; i < pois_seal; i++)
+            vk_cmd_fill(cb, pois[i]->mbuf, 0, (pois[i]->import_hi - pois[i]->import_lo) & ~3ull, MIRROR_POISON);
         mbarrier(cb, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
         memmove(pois, pois + pois_seal, sizeof *pois * (size_t)(npois - pois_seal));
@@ -4282,7 +4390,7 @@ static int page_dirty(uint64_t a, uint32_t mgen) {
 // reads of page_dirty, unlocked, makes a page the CPU wrote look clean. No fence wait happens under gen_lock, so the
 // completion thread may take it.
 static int page_dirty_locked(uint64_t a, uint32_t mgen) {
-    plat_mutex_lock_shared(&gen_lock);
+    gen_lock_s();
     int d = page_dirty(a, mgen);
     plat_mutex_unlock_shared(&gen_lock);
     return d;
@@ -4472,7 +4580,7 @@ int vk_mem_mirror_part_end(VkCommandBuffer cb, uint64_t fence) {
 // One summary line: with TOTK_TRACE=perf every 60 frames, else at frames 600 and 1800.
 static void mirror_log(uint64_t frame) {
     static uint64_t last, ww_last;
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     uint64_t wc = ww_calls, wb = ww_bytes, wt = ww_ticks, dc = ww_dirty_calls, dt = ww_dirty_ticks, wp = ww_pages;
     ww_pages = 0;
     uint64_t nr = n_frz_refused;
@@ -5034,6 +5142,7 @@ uint64_t vk_upload_flush(int wait) {
     plat_rmutex_lock(&cmd_lock);
     VkCtx *c = vk_ctx();
     uint64_t seq = next_seq;
+    if (open_active) vk_texture_jobs_wait();
     if (c && open_active) {
         for (int i = 0; i < open_b.nstg; i++) vmaFlushAllocation(c->vma, open_b.stg[i].alloc, 0, VK_WHOLE_SIZE);
         vk_crumb(open_b.cb, VK_CRUMB_UPLOAD_END, open_b.seq);
@@ -5268,6 +5377,7 @@ void vk_mem_shutdown(void) {
     vk_queue_lock();
     vkDeviceWaitIdle(c->device);
     vk_queue_unlock();
+    merge_release(c);
     vk_texture_shutdown();
     plat_mutex_lock(&reap_lock);   // no completion-thread destroy in flight from here on (vk_mem_reap)
     plat_rmutex_lock(&cmd_lock);
@@ -5294,6 +5404,9 @@ void vk_mem_shutdown(void) {
     if (tex_pool) vmaDestroyPool(c->vma, tex_pool);   // textures went with vk_texture_shutdown, deferred ones above
     tex_pool = NULL;
     tex_pool_tried = 0;
+    if (fill_src) vmaDestroyBuffer(c->vma, fill_src, fill_src_alloc);   // the device is idle: no copy reads it
+    fill_src = VK_NULL_HANDLE, fill_src_alloc = NULL;
+    fill_once = (PlatOnce)PLAT_ONCE_INIT;   // a device made again (probes) makes its own on first use
     plat_rmutex_unlock(&cmd_lock);
     plat_mutex_unlock(&reap_lock);
     plat_mutex_lock(&pool_lock);
@@ -5317,7 +5430,13 @@ void vk_mem_shutdown(void) {
     GEN_BUMP(4);
     nphys = 0;
     plat_mutex_unlock(&pool_lock);
-    plat_mutex_lock(&gen_lock);
+    gen_lock_x();
     for (uint64_t i = 0; i < GEN_CHUNKS; i++) free(gen_chunk[i]), gen_chunk[i] = NULL;
+    plat_mutex_lock(&gstamp_lock);
+    free(gstamp), free(gdrain);
+    gstamp = gdrain = NULL;
+    ngstamp = cgstamp = cgdrain = 0;
+    __atomic_store_n(&gstamp_n, 0, __ATOMIC_RELEASE);
+    plat_mutex_unlock(&gstamp_lock);
     plat_mutex_unlock(&gen_lock);
 }
