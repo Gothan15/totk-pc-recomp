@@ -119,6 +119,7 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
+    "CUBEMAP_DIV",
     "DEBUG_ALL",
     "DEFER_COMPLETION_FREE",
     "DEMOTE",
@@ -221,8 +222,6 @@ static const char *const known[] = {
     "GPU_NAME",
     "GRASS_BLADE_BOOST",
     "GRASS_CLAMP_BYPASS",
-    "GRASS_CLAMP_PROBE",
-    "GRASS_FAR_RING",
     "GRASS_GUEST_PROBE",
     "GRASS_RANGE",
     "GYRO_AUTO_BIAS",
@@ -368,6 +367,7 @@ static const char *const known[] = {
     "QUICKSAVE",
     "QUICKSAVE_IN_LIST",
     "QUICKSAVE_KEY",
+    "QUICKSAVE_POLL",
     "RDOC",
     "RDOC_DIR",
     "RDOC_DLL",
@@ -473,6 +473,7 @@ static const char *const known[] = {
     "VIDEO_RECORD_SECONDS",
     "VK_DYN_A2C",
     "VK_DYN_VERTEX",
+    "VK_FILL_LIMIT_MIB",
     "VK_NO_FLOAT64",
     "VK_NO_HOST_IMPORT",
     "VK_PRESENT",
@@ -591,10 +592,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
     {"GRASS_BLADE_BOOST", "display"},
-    {"GRASS_FAR_RING", "display"},
     {"GRASS_GUEST_PROBE", "display"},
     {"GRASS_CLAMP_BYPASS", "display"},
-    {"GRASS_CLAMP_PROBE", "display"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
@@ -719,6 +718,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"ASTC", "performance"},
     {"MEMORY", "performance"},
     {"MIRROR_LAZY", "performance"},
+    {"CUBEMAP_DIV", "performance"},
     {"TEX_ALIAS", "performance"},
     {"VRAM_HEADROOM", "performance"},
     {"TEX_VRAM_PRESSURE", "performance"},
@@ -859,8 +859,6 @@ static const CfgMeta metas[] = {
     {"GRASS_RANGE", "100", "50..400", RESTART},
     {"GRASS_BLADE_BOOST", "off", "off|125|150|200|0|1", RESTART}, // resolution.c: blade/far-ring distance boost; legacy 0=off, 1=125
     {"GRASS_CLAMP_BYPASS", "0", "0|1", RESTART},   // patches-v143 set grassclamp: blades past the 0.2454 LOD floor
-    {"GRASS_CLAMP_PROBE", "0", "0|1", RESTART},   // grass_lod.c: log the clamp words after each grass load
-    {"GRASS_FAR_RING", "0", "0|1", RESTART},      // vk_grass_ring.c: far grass tufts, original texture
     {"GRASS_GUEST_PROBE", "0", "0|1", RESTART},   // grass_lod.c: read-only guest Near/Far grass instrumentation
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
@@ -1024,6 +1022,7 @@ static const CfgMeta metas[] = {
     {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
     // vk_memory.c lazy granules: 1 copies only the 64 KiB granules of a mirror the replay uses; count and poison test it
     {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
+    {"CUBEMAP_DIV", "0", "0|1|ab", RESTART},   // frame_rate.c: throttle 1.4.3 cubemap/IBL probe updates to 30 Hz
     {"TEX_ALIAS", "1", "0|1", RESTART},
     {"SCENE_STORAGE_ALWAYS", "1", "0|1", RESTART},   // vk_contact.c: 1 = storage permanente en la escena (defecto); 0 = solo si AO/contacto lo pide al arrancar (A/B)
     {"VRAM_HEADROOM", "1", "0|1", RESTART},   // vk_headroom.c: spare half-block per memory type
