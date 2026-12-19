@@ -622,6 +622,7 @@ uint32_t res_grass_cut_px(void) { return grass_cut_px; }
 static void res_grass_range(void) {
     int pct = grass_pct(), set = rt_patch_set("grass");
     float blade = grass_blade_pct(pct);
+    if (pct == 100 && !cfg_int("TOTK_GRASS_GUEST_PROBE") && !cfg_int("TOTK_GRASS_CLAMP_BYPASS") &&
     if (pct == 100 && !cfg_int("TOTK_GRASS_CLAMP_BYPASS") &&
         grass_blade_boost_factor() <= 1.0f) return;
     if (set < 0) {
