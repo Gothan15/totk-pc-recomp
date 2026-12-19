@@ -624,7 +624,7 @@ static void res_grass_range(void) {
     float blade = grass_blade_pct(pct);
     // The clamp probe (grass_lod.c) rides the far-ring host call, so the set stays on for it even at
     // 100 %, where every factor written below is the game's own 1.
-    if (pct == 100 && !cfg_int("TOTK_GRASS_CLAMP_PROBE") && !cfg_int("TOTK_GRASS_CLAMP_BYPASS") &&
+    if (pct == 100 && !cfg_int("TOTK_GRASS_CLAMP_PROBE") && !cfg_int("TOTK_GRASS_GUEST_PROBE") && !cfg_int("TOTK_GRASS_CLAMP_BYPASS") &&
         grass_blade_boost_factor() <= 1.0f) return;
     if (set < 0) {
         rt_log("resolution: this game version has no grass patch set; grass_range stays at the game's reach");

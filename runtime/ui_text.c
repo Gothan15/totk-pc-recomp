@@ -249,6 +249,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_BLADE_BOOST_DESC] = "Experimental. Pushes every blade and far-ring distance past the grass map range by x1.25, x1.50 or x2.00. At 400 % with the clamp bypass above, blades reach about 156/188/250 m and the flat far carpet starts near 77/92/123 m instead of 62 m. Needs the bypass on, or the game's LOD floor eats it. Restart to apply.\nPerformance: about 1.56x/2.25x/4.00x the blade area. The map, textures and heap do not grow, so x2.00 can thin out at the map edge or open a bare band where the carpet used to start; lower it if that happens.",
     [UI_MENU_GRASS_FAR_RING] = "Far grass host ring (experimental)",
     [UI_MENU_GRASS_FAR_RING_DESC] = "Experimental phase 4 host far-grass ring. Debug spikes removed: on restart it probes the original grass models and textures from your installation and logs them, drawing nothing until the MeshCodec decoder port lands. Off and restart leaves no trace but this setting.",
+    [UI_MENU_GRASS_GUEST_PROBE] = "Guest grass probe (experimental)",
+    [UI_MENU_GRASS_GUEST_PROBE_DESC] = "Experimental. Read-only log of the game grass system: Near/Far densities if found, far-ring fade pairs, view LOD factor, bounded BSS dump and candidate instanced cube draws. Changes nothing on screen. Send the log back, then turn it off. Restart to apply.\nPerformance: periodic log writes only.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
                                    "Higher scales the display and load radii (1.20x, 1.35x, 1.50x, 2.00x) and widens the LOD middle "
@@ -5575,6 +5577,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
 
     [UI_MENU_GRASS_FAR_RING] = "Hierba lejana host (experimental)",
     [UI_MENU_GRASS_FAR_RING_DESC] = "Experimental fase 4: anillo host de hierba lejana. Pinchos debug retirados: al reiniciar sonda los modelos y texturas originales de hierba de tu instalacion y los loguea, sin dibujar hasta completar el port del decodificador MeshCodec. Apagado y reinicio no deja resto salvo este ajuste.",
+    [UI_MENU_GRASS_GUEST_PROBE] = "Sonda hierba guest (experimental)",
+    [UI_MENU_GRASS_GUEST_PROBE_DESC] = "Experimental. Log de solo lectura del sistema de hierba del juego: densidades Near/Far si se localizan, pares fade del anillo lejano, factor LOD de vista, volcado BSS acotado y draws candidatos de cubo instanciado. No cambia nada en pantalla. Manda el log y apagala. Reiniciar para aplicar.\nRendimiento: solo escrituras periodicas en el log.",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hasta dónde el juego mantiene el escenario estático (objetos de terreno, árboles, rocas, ruinas, cuevas). "
                                    "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x, 2,00x) y ensancha la "

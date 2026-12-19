@@ -431,6 +431,9 @@
 # Experimental phase 3 host far-grass ring: reads MainField terrain tiles around the camera and draws debug crossed tufts 120-200 m,
 # Off reads no tiles and patches nothing; off + restart leaves no trace but this key. Read at start.
 # grass_far_ring = 0
+# Experimental: 1 logs the game grass system read-only (Near/Far densities if found, far-ring fade pairs,
+# view LOD factor, bounded BSS dump, candidate instanced cube draws). Changes nothing on screen. Read at start.
+# grass_guest_probe = 0
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
 # load radius at least 20 m beyond display and capped at 1050 m. To avoid Panic Blood Moons with high grass range

@@ -107,3 +107,27 @@ ni texturas ni crea pipeline o buffers.
 
 Pendiente tras la prueba en Legion: extender a 90-320 m con LOD
 Cross→Cover (ASTC), niebla EnvPalette en vivo y culling si el coste lo pide.
+
+## Instrumentación guest Near/Far (grass_guest_probe)
+
+Pivote a hierba guest literal: antes de parchear generación hay que medir el
+sistema del juego. `grass_guest_probe` (Gráficos, apagado por defecto,
+reinicio) es solo lectura y log; no toca generación, shader ni anillo host,
+y apagado no deja restos salvo la clave ini.
+
+Cabalga el host call del anillo lejano (`main+0xe77284`): loguea índice,
+pares fade de la entrada global `main+0x3a200b70+índice*0x40`, factor LOD de
+vista, factor de página, efectivo tras clamp/bypass y distancia derivada
+`fade/efectivo`. Cada 600 llamadas vuelca la tabla fade acotada (32
+entradas), BSS `main+0x3a6c260..+0x3a6c300` en floats y el censo de draws
+candidatos de cubo instanciado (`count=36`, instancias>1: draws, instancias,
+máximo e histograma por potencias de dos para ver caps repetidos; candidato,
+no confirmado como hierba).
+
+Densidades Near/Far: la función debug `main+0x202dd20` lee 12 tipos por
+bando en `this+0x268`/`this+0x388`, stride `0x18`, densidad `+0xc`, pero el
+`this` aún no está localizado. La sonda prueba punteros candidatos de
+registros y de la cadena global que el constructor usa para la cámara, y
+solo loguea si las 24 densidades son finitas y plausibles, marcadas como
+candidatas. Sin línea de densidades, el siguiente paso es localizar ese
+`this`, no inventarlo.
