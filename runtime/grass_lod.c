@@ -9,6 +9,7 @@
 // frame while the grass set is on, and after the first log it is a load, a multiply and an atomic test.
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cfg.h"
