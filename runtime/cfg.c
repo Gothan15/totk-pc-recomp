@@ -119,6 +119,7 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
+    "CUBEMAP_DIV",
     "DEBUG_ALL",
     "DEFER_COMPLETION_FREE",
     "DEMOTE",
@@ -367,6 +368,7 @@ static const char *const known[] = {
     "QUICKSAVE",
     "QUICKSAVE_IN_LIST",
     "QUICKSAVE_KEY",
+    "QUICKSAVE_POLL",
     "RDOC",
     "RDOC_DIR",
     "RDOC_DLL",
@@ -472,6 +474,7 @@ static const char *const known[] = {
     "VIDEO_RECORD_SECONDS",
     "VK_DYN_A2C",
     "VK_DYN_VERTEX",
+    "VK_FILL_LIMIT_MIB",
     "VK_NO_FLOAT64",
     "VK_NO_HOST_IMPORT",
     "VK_PRESENT",
@@ -717,6 +720,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"ASTC", "performance"},
     {"MEMORY", "performance"},
     {"MIRROR_LAZY", "performance"},
+    {"CUBEMAP_DIV", "performance"},
     {"TEX_ALIAS", "performance"},
     {"VRAM_HEADROOM", "performance"},
     {"TEX_VRAM_PRESSURE", "performance"},
@@ -1021,6 +1025,7 @@ static const CfgMeta metas[] = {
     {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
     // vk_memory.c lazy granules: 1 copies only the 64 KiB granules of a mirror the replay uses; count and poison test it
     {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
+    {"CUBEMAP_DIV", "0", "0|1|ab", RESTART},   // frame_rate.c: throttle 1.4.3 cubemap/IBL probe updates to 30 Hz
     {"TEX_ALIAS", "1", "0|1", RESTART},
     {"SCENE_STORAGE_ALWAYS", "1", "0|1", RESTART},   // vk_contact.c: 1 = storage permanente en la escena (defecto); 0 = solo si AO/contacto lo pide al arrancar (A/B)
     {"VRAM_HEADROOM", "1", "0|1", RESTART},   // vk_headroom.c: spare half-block per memory type

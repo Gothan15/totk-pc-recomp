@@ -67,6 +67,8 @@ TESTS = {
     'fase4_visual_check':       ('.venv', None, [], 'source guards for the phase 4 visual items'),
     'fase3_guard_check':        ('.venv', None, [], 'source guards for the phase 3 switches and defaults'),
     'ao_natural_check': ('.venv', None, [], 'source guards for the natural AO composite'),
+    'audio_reverb_check':       ('.venv', None, [], '5.1 reverb routing checks'),
+    'gfx_fixes_test':           ('.venv', None, [], 'graphics fixes source checks'),
     'source_guards_check':      ('.venv-py314', None, [], 'the single definitions: channels, ini parser, shapes, ImGui'),
     'pack_shader_cache_test':   ('.venv', None, [], ''),
     'spin_waits_test':          ('.venv', None, [], ''),

@@ -606,8 +606,8 @@ static void res_shadow_range(void) {
 // half extent main+0x206340c picks instead of the extent. On 1.1.0, +148 holds the reciprocal blade scale; on 1.4.3,
 // +168 holds the factor the blade and far-grass sites multiply the view's LOD factor by, and +172.. the first far
 // ring's extra fade-out factor (the other rings stay at 1). Texture sizes stay multiples of 32.
-// grass_cut_px: the side of the smaller texture, the cut map the game's CPU code reads, once the set made it larger
-// than the game's 128; 0 otherwise (res_grass_cut_px).
+// grass_cut_px: the side of the smaller texture, the cut map the game's CPU code reads. In-place replay needs
+// the actual side even below 128 to keep the previous frame's copy; 0 means the game's 128.
 static uint32_t grass_cut_px;
 // grass_blade_boost levels: off, x1.25, x1.50, x2.00. The first release was a bool, so legacy
 // 0 reads as off and 1 as x1.25; the menu writes the new values from then on.
@@ -661,7 +661,7 @@ static void res_grass_range(void) {
     float lodv[5] = {lod, ring, 1.0f, 1.0f, 1.0f};
     if (RT_V143) memcpy(page + 168, lodv, sizeof lodv);
     rt_patch_switch(set, 1);
-    if (t[1] > 128) grass_cut_px = t[1];
+    if (t[1] != 128) grass_cut_px = t[1];
     if (RT_V143)
         rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
                "LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the game clamps the view "
