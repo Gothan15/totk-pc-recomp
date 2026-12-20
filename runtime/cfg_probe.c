@@ -58,6 +58,62 @@ int probe_cfg(void) {
     CHECK(cfg_load(path) == 0, "missing file is not an error");
     CHECK(cfg_get("TOTK_FPS60") == NULL, "missing file leaves no keys");
 
+    // startup cleanup: dead keys go with a verified backup, everything else stays byte for byte, clean = untouched
+    static const char dirty[] =
+        "\xEF\xBB\xBF# my settings\r\n"
+        "[graphics]\r\n"
+        "grass_range = 240\r\n"
+        "grass_far_ring = 1\r\n"
+        "TOTK_GRASS_CLAMP_PROBE = 1\r\n"
+        "shader_key = 1\r\n"
+        "cheat_no_fall_damage = 1\r\n"
+        "; grass_far_ring = 0 (a comment stays)\r\n"
+        "a note without equals\r\n"
+        "[frame rate]\r\n"
+        "cubemap_div = 1\r\n"
+        "ao_adaptive =\r\n";
+    static const char cleaned[] =
+        "\xEF\xBB\xBF# my settings\r\n"
+        "[graphics]\r\n"
+        "grass_range = 240\r\n"
+        "cheat_no_fall_damage = 1\r\n"
+        "; grass_far_ring = 0 (a comment stays)\r\n"
+        "a note without equals\r\n"
+        "[frame rate]\r\n"
+        "cubemap_div = 1\r\n";
+    char backup[1200];
+    uint64_t got_n = 0;
+    uint8_t *got = NULL;
+    CHECK(plat_file_write(path, dirty, sizeof dirty - 1), "cleanup: write the dirty ini");
+    CHECK(cfg_cleanup_unknown(path, backup, sizeof backup) == 4, "cleanup: four dead keys removed");
+    CHECK(backup[0] && strstr(backup, ".bak-"), "cleanup: a timestamped backup path comes back");
+    got = plat_file_read(path, &got_n);
+    CHECK(got && got_n == sizeof cleaned - 1 && !memcmp(got, cleaned, got_n),
+          "cleanup: comments, sections, order, BOM, CRLF and known keys stay byte for byte");
+    free(got);
+    got = plat_file_read(backup, &got_n);
+    CHECK(got && got_n == sizeof dirty - 1 && !memcmp(got, dirty, got_n), "cleanup: the backup is the whole old file");
+    free(got);
+    char backup2[1200];
+    CHECK(cfg_cleanup_unknown(path, backup2, sizeof backup2) == 0 && !backup2[0],
+          "cleanup: a clean file is not rewritten and gets no second backup");
+    got = plat_file_read(path, &got_n);
+    CHECK(got && got_n == sizeof cleaned - 1 && !memcmp(got, cleaned, got_n), "cleanup: the clean file is untouched");
+    free(got);
+    plat_file_delete(backup);
+    // a read-only ini: the cleanup fails and the original stands, values and all
+    CHECK(plat_file_write(path, dirty, sizeof dirty - 1) && plat_file_set_readonly(path, 1),
+          "cleanup: write the read-only dirty ini");
+    CHECK(cfg_cleanup_unknown(path, backup, sizeof backup) == -1, "cleanup: a read-only ini fails the cleanup");
+    plat_file_set_readonly(path, 0);
+    got = plat_file_read(path, &got_n);
+    CHECK(got && got_n == sizeof dirty - 1 && !memcmp(got, dirty, got_n),
+          "cleanup: the failed cleanup left the original unchanged");
+    free(got);
+    if (backup[0]) plat_file_delete(backup);
+    plat_file_delete(path);
+    CHECK(cfg_cleanup_unknown(path, backup, sizeof backup) == 0, "cleanup: a missing file is clean, not an error");
+
     // cfg_set / cfg_save: only changed lines move, comments stay, a missing key goes under its section
     static const char before[] =
         "\xEF\xBB\xBF# my settings\r\n"
@@ -105,8 +161,7 @@ int probe_cfg(void) {
     CHECK(cfg_version() == v0 + 4, "cfg_set bumps the version");
     CHECK(EQ(cfg_get("TOTK_FPS60"), "0") && EQ(cfg_get("TOTK_VOLUME"), "40"), "cfg_set values are read back at once");
     CHECK(cfg_save_to(path) == 1, "cfg_save_to writes");
-    uint64_t got_n = 0;
-    uint8_t *got = plat_file_read(path, &got_n);
+    got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof after - 1 && !memcmp(got, after, got_n),
           "saved file: changed line replaced, comments kept, missing keys under their sections");
     if (got && (got_n != sizeof after - 1 || memcmp(got, after, got_n))) fprintf(stderr, "---- saved:\n%s\n----\n", got);
