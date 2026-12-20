@@ -9,6 +9,7 @@ layout(binding = 0) uniform sampler2D lin_depth;                // the game's li
 layout(binding = 1, r11f_g11f_b10f) uniform image2D scene;       // the lit scene colour, darkened in place
 layout(binding = 2) uniform sampler2D sun_vis;                  // half-resolution lighting: alpha is sun visibility
 layout(binding = 3) uniform sampler2D up_face;                  // the game's enclosure cube, upward face (layer 2 as a 2D view)
+layout(binding = 8) uniform sampler2D scene_snapshot;           // pre-pass scene colour copy with blurred mips: GI/sharpening read this, never the image being written
 #ifdef XE_GTAO
 layout(binding = 4, r32f) uniform image2D depth_mip_out;         // XeGTAO depth prefilter: the mip level being written
 layout(binding = 5) uniform sampler2D depth_mips;               // that chain, level 0 of the image at half the scene size, in metres
@@ -22,7 +23,7 @@ layout(push_constant) uniform Params {
     vec4 size;    // width, height, 1/width, 1/height (of the prefilter's destination level while it runs)
     vec4 opt;     // debug view (1 contact, 2 sun visibility, 3 overhead cover, 4 AO/GI on white), sun visibility bound, AO strength (0..3), AO radius in metres
     vec4 depth;   // near plane in metres (0: the linear depth is read as z / far), 1 with the enclosure cube's up face bound, scene size over the depth chain image's size (it only grows, the scene sits in its top left)
-    vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level) or the a-trous stride; z: 1 while the prefilter source is the game's raw depth; w: chain levels the main pass may sample (0: none, the footprint fallback)
+    vec4 mip;     // mode in x: 0 main pass in place, 1..4 depth chain level being written, 5 main pass into the AO buffer, 6 a-trous denoise stage, 7 composite the AO buffer onto the scene; y: prefilter source lod (its view holds one level), the a-trous stride, or scene/snapshot width in the main and composite passes; z: 1 while the prefilter source is the game's raw depth, or scene/snapshot height in the main and composite passes; w: chain levels the main pass may sample (0: none, the footprint fallback)
     vec4 env;     // AO environment (vk_contact.c march): x: strength by main-light elevation (the hour), y: sun-visibility ramp, z: Glamarye GI strength (0 off, 1 default), w: Glamarye sharpening strength (0 off, 1 default)
 } pc;
 
@@ -69,49 +70,103 @@ vec3 ao_bounce(vec3 scene_rgb, float v) {
     return v / (1.0 - 0.7 * albedo * (1.0 - v));
 }
 
+float ign(vec2 px) {   // interleaved gradient noise: a per-pixel start offset that hides the step pattern
+    return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
 float metres(float d);
+vec3 view_pos(vec2 uv, float z);
+vec3 normal_at(ivec2 px, vec3 p);
 // Glamarye Fast Effects' Fake GI only (rj200, MIT; see THIRD_PARTY_NOTICES.md), ported from the ReShade
 // shader's wide-area equations to this pass: the scene colour here is pre-tonemap linear, so the port
-// clamps its gather instead of undoing a tonemap, and the blurred area light ReShade builds in a 192x108
-// chain is gathered here in two depth-weighted rings (near for the local bounce, wide for the area light),
-// offset along the surface normal as the original offsets by its depth slope. Defaults are the original's:
-// strength 0.5, saturation 0.5, contrast 0.25, local bounce 1, offset 0.05 of the screen. pc.env.z scales
-// the strength (1 = the original default). occ is this pixel's AO occlusion: the local bounce lands where
-// the AO darkened, as in the original.
-vec4 gi_gather(ivec2 px, float z, float radius_px, int taps) {
+// clamps its gather instead of undoing a tonemap. The blurred area light ReShade builds in a 192x108
+// chain is the host's scene snapshot here (vk_contact.c copies the scene before this pass and blits
+// three blurred mips): the gather reads that snapshot, never the image this pass is writing, so a
+// neighbour another invocation already darkened or sharpened cannot feed back into this pixel. That
+// feedback, over two fixed rings of single texels, is what drew thin yellow streaks over Link's face
+// and body: a tap on blond hair or lit grass repeated as an arc wherever the ring crossed it, and
+// whether it had already been rewritten depended on workgroup order. The taps now spiral over the
+// disc with a per-pixel jitter, read a blurred mip instead of one texel, and weigh by geometry: a
+// tap behind the receiver's plane, across a depth step, facing away from the receiver or outside
+// its hemisphere contributes little, and the local bounce's chroma and size are capped. Defaults
+// are the original's: strength 0.5, saturation 0.5, contrast 0.25, local bounce 1, offset 0.05 of
+// the screen. pc.env.z scales the strength (1 = the original default). occ is this pixel's AO
+// occlusion: the local bounce lands where the AO darkened, as in the original.
+vec3 snapshot_sample(vec2 px_pos, float lod) {
+    vec2 uv = (px_pos + 0.5) * pc.size.zw * pc.mip.yz;   // the scene sits in the snapshot's top left
+    return clamp(textureLod(scene_snapshot, uv, lod).rgb, 0.0, 1.5);
+}
+// local: the near bounce gather (strict rejection, no sky); otherwise the wide area light, which
+// keeps a softer depth weight and grey sky light. lod is the snapshot mip the taps read: the near
+// disc is about 19 px at 1080p (mip 2, a 4x blur) and the wide disc about 119 px (mip 3, 8x, near
+// the original chain's tenth-size blur), so one bright strand cannot dominate a tap.
+vec4 gi_gather(ivec2 px, vec3 p, vec3 normal, float radius_px, int taps, float lod, bool local) {
     vec4 sum = vec4(0.0);
     float wsum = 0.0;
+    float jitter = ign(vec2(px) + (local ? 17.0 : 0.0));
     for (int i = 0; i < taps; i++) {
-        float a = float(i) * 2.399963;   // golden angle: an even ring without a visible pattern
-        ivec2 q = px + ivec2(round(vec2(cos(a), sin(a)) * radius_px));
+        float a = (float(i) + jitter) * 2.399963;   // golden angle, rotated per pixel
+        float r = radius_px * sqrt((float(i) + 0.5) / float(taps));
+        r *= 0.85 + 0.3 * fract(jitter * 7.31 + float(i) * 0.6180339);   // and jittered in radius
+        ivec2 q = px + ivec2(round(vec2(cos(a), sin(a)) * r));
         q = clamp(q, ivec2(0), ivec2(pc.size.xy) - 1);
         float d = texelFetch(lin_depth, q, 0).x;
-        vec3 c = clamp(imageLoad(scene, q).rgb, 0.0, 1.5);
-        float tz = d > 0.0 && d < 0.999 ? metres(d) : pc.proj.z;
-        if (!(d > 0.0 && d < 0.999)) c = vec3(length(c) * 0.7071);   // sky light is grey, not blue (startGI)
-        float w = 1.0 / (1.0 + 2.0 * abs(log(max(tz, 0.1) / max(z, 0.1))));
+        bool surface = d > 0.0 && d < 0.999;
+        if (!surface && local) continue;   // the sky does not bounce onto a face at arm's length
+        vec3 c = snapshot_sample(vec2(q), lod);
+        float tz = surface ? metres(d) : pc.proj.z;
+        if (!surface) c = vec3(length(c) * 0.7071);   // sky light is grey, not blue (startGI)
+        float w = exp(-(local ? 5.0 : 1.5) * abs(log(max(tz, 0.1) / max(-p.z, 0.1))));
+        if (surface) {
+            vec3 qp = view_pos((vec2(q) + 0.5) * pc.size.zw, tz);
+            vec3 to_tap = qp - p;
+            float dist = length(to_tap);
+            if (dist > 1e-4) {
+                vec3 dir = to_tap / dist;
+                float hemi = clamp(dot(normal, dir), 0.0, 1.0);
+                w *= local ? hemi * hemi : mix(0.2, 1.0, hemi);
+                // Behind the receiver's own plane is another surface occluding it, not light for it.
+                float plane = dot(normal, to_tap);
+                if (plane < 0.0) w *= exp(plane / (0.05 + 0.02 * -p.z));
+                float facing = clamp(dot(normal_at(q, qp), -dir), 0.0, 1.0);
+                w *= local ? 0.15 + 0.85 * facing : 0.4 + 0.6 * facing;
+            }
+        } else {
+            w *= 0.35;
+        }
         sum += vec4(c, tz) * w;
         wsum += w;
     }
-    return sum / max(wsum, 1e-4);
+    if (wsum <= 1e-4) return vec4(snapshot_sample(vec2(px), lod), -p.z);
+    return sum / wsum;
 }
 vec3 glamarye_gi(ivec2 px, vec3 c, float z, vec3 normal, float occ) {
     float s = pc.env.z;
     float gi_strength = 0.5 * s, gi_saturation = 0.5, gi_contrast = 0.25;
+    vec3 p = view_pos((vec2(px) + 0.5) * pc.size.zw, z);
     ivec2 at = px + ivec2(round(normal.xy * vec2(1.0, -1.0) * 0.05 * pc.size.y));
     at = clamp(at, ivec2(0), ivec2(pc.size.xy) - 1);
-    vec4 gi = gi_gather(at, z, 0.11 * pc.size.y, 12);          // the wide area light
-    vec4 bounce_area = gi_gather(px, z, 0.018 * pc.size.y, 8); // the near area, for the local bounce
+    vec4 gi = gi_gather(at, p, normal, 0.11 * pc.size.y, 12, 3.0, false);       // the wide area light
+    vec4 bounce_area = gi_gather(px, p, normal, 0.018 * pc.size.y, 8, 2.0, true); // the near area, for the local bounce
     vec3 cc = clamp(c, 0.0, 1.5);
+    // The area light's chroma is softened toward its luma before it can tint the receiver: a blurred
+    // gather still carries a saturated field's colour whole, and the equations below multiply by it.
+    const vec3 luma_w = vec3(0.2126, 0.7152, 0.0722);
+    gi.rgb = mix(vec3(dot(luma_w, gi.rgb)), gi.rgb, 0.75);
+    bounce_area.rgb = mix(vec3(dot(luma_w, bounce_area.rgb)), bounce_area.rgb, 0.65);
     // Local bounce: the near area's light on this surface's estimated unlit colour, where the AO darkened.
     float gi_bright = max(gi.r, max(gi.g, gi.b)) + min(gi.r, min(gi.g, gi.b));
     vec3 unlit = cc / (gi_bright + 0.005);
     vec3 bounce = unlit * max(vec3(0.0), 2.0 * bounce_area.rgb - cc);
-    float contrast = dot(vec3(0.2126, 0.7152, 0.0722), max(vec3(0.0), cc) / max(bounce_area.rgb + gi.rgb, vec3(1e-5)));
+    // Capped as a lift, never a coloured streak: at most a quarter of the receiver's brightest
+    // channel (plus a floor for dark cloth), scaled by the strength the player asked for.
+    bounce = min(bounce, vec3(0.25 * max(cc.r, max(cc.g, cc.b)) + 0.01) * max(s, 0.0));
+    float contrast = dot(luma_w, max(vec3(0.0), cc) / max(bounce_area.rgb + gi.rgb, vec3(1e-5)));
     contrast = mix(1.0, contrast / (1.0 + contrast) + 0.6666667, gi_contrast);
     vec3 avg_light = vec3(length((2.0 * gi_strength) * cc + gi.rgb) / (1.0 + 2.0 * gi_strength));
     vec3 ambient = min(avg_light, mix(vec3(1.0), vec3(1.0) + length(gi.rgb / (cc + gi.rgb)), gi_saturation * gi_strength) * gi.rgb);
     vec3 gi_bounce = (1.0 + 0.5 * gi_saturation * gi_strength) * cc * gi.rgb / max(ambient, vec3(1e-4));
+    gi_bounce = clamp(gi_bounce, cc * 0.5, cc * 1.5);   // the wide term recolours, it does not repaint
     float gi_ratio = min(1.0, (gi.w + 1e-5) / (z + 1e-5));       // near light does not colour far surfaces
     gi_ratio *= 1.0 - smoothstep(150.0, 600.0, z);               // and it fades into the fog and the sky
     vec3 out_c = mix(cc, gi_bounce, 0.6 * gi_ratio) * contrast;
@@ -127,18 +182,11 @@ vec3 glamarye_gi(ivec2 px, vec3 c, float z, vec3 normal, float occ) {
 // anti-aliasing. Defaults are the original's: strength 0.75, fxaa_bias 0.0312, edge easing on, small
 // area. pc.env.w scales the strength (1 = the original default). The scene colour here is pre-tonemap
 // linear, so the equations run on it clamped as the GI port clamps its gather, and the difference is
-// added back to the unclamped colour. Neighbours are read from the image being written, as the GI
-// gather already reads them: a neighbour another invocation already sharpened shifts the result by a
-// fraction of its own capped change, which the cap keeps invisible.
-vec3 sharp_sample(ivec2 px, vec2 off) {   // bilinear at a half-pixel offset, from texel loads
-    ivec2 base = px + ivec2(floor(off));
-    vec2 fr = off - floor(off);
-    ivec2 last = ivec2(pc.size.xy) - 1;
-    vec3 a = clamp(imageLoad(scene, clamp(base, ivec2(0), last)).rgb, 0.0, 1.5);
-    vec3 b = clamp(imageLoad(scene, clamp(base + ivec2(1, 0), ivec2(0), last)).rgb, 0.0, 1.5);
-    vec3 c2 = clamp(imageLoad(scene, clamp(base + ivec2(0, 1), ivec2(0), last)).rgb, 0.0, 1.5);
-    vec3 d = clamp(imageLoad(scene, clamp(base + ivec2(1, 1), ivec2(0), last)).rgb, 0.0, 1.5);
-    return mix(mix(a, b, fr.x), mix(c2, d, fr.x), fr.y);
+// added back to the unclamped colour. Neighbours are read from the host's pre-pass snapshot, as the
+// GI gather reads it: a neighbour another invocation already sharpened or darkened must not shift
+// this pixel, however small the capped change.
+vec3 sharp_sample(ivec2 px, vec2 off) {   // bilinear at a half-pixel offset, from the snapshot
+    return snapshot_sample(vec2(px) + off, 0.0);
 }
 vec3 glamarye_sharpen(ivec2 px, vec3 c) {
     float sharp_strength = 0.75 * pc.env.w;
@@ -188,10 +236,6 @@ vec3 view_pos(vec2 uv, float z) {   // z: distance in front of the camera
 vec2 to_uv(vec3 p) {
     float z = -p.z;
     return vec2(0.5 + 0.5 * p.x * pc.proj.x / z, 0.5 - 0.5 * p.y * pc.proj.y / z);
-}
-
-float ign(vec2 px) {   // interleaved gradient noise: a per-pixel start offset that hides the step pattern
-    return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
 // The four neighbours' raw depths, in left, right, up, down order. The normal below and XeGTAO's edge weights
