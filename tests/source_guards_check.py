@@ -89,6 +89,14 @@ for path in sorted((ROOT / 'runtime').rglob('*')):
                             path.read_text(encoding='utf-8', errors='replace')),
               f'{path.relative_to(ROOT)} calls an ImGui demo/debug window')
 
+# ---- host slots: cada callback en la patch page tiene offset unico; registrar dos en el mismo
+# aborta en un constructor antes de main y de crear log (cubemap_div contra grass_lod en +0xf40)
+slots = {}
+for path in sorted((ROOT / 'runtime').glob('*.c')):
+    for name, off in re.findall(r'#define (HOST_\w+) \(RT_PATCH_PAGE \+ (0x[0-9a-fA-F]+)\)', path.read_text(encoding='utf-8')):
+        check(off.lower() not in slots, f'host slot {off} duplicado: {slots.get(off.lower())} y {name}')
+        slots[off.lower()] = name
+
 # ---- run_all: every script below tests/ is registered there or named manual, never silently absent
 spec = importlib.util.spec_from_file_location('run_all', ROOT / 'tests' / 'run_all.py')
 run_all = importlib.util.module_from_spec(spec)
