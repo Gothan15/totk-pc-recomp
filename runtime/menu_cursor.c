@@ -436,6 +436,16 @@ static void log_screen(const Focus *f, const char *nm, int n, float lw, float lh
 // of up to 100 ms later. The locals are still swapped and marked dirty, so a calculation that does run
 // lands on the same slots and the direct shift becomes a no-op.
 //
+// Returning from the save or load list broke that repair in a second way: the re-check ran while the
+// pouch was covered and animating back, centred an overlapped pair on its own midpoint (moving the
+// button that was already in its slot half a step), and then accepted any separation with the right
+// order, so To Title Screen stayed a full step too high, drawn over Actions, with Exit to Desktop in
+// its slot below an empty one. The re-check therefore runs only while both buttons are shown, keeps
+// the locals swapped itself (a fresh layout rewrites them while another screen has the focus), and
+// anchors each drawn place to its slot: the parent pane's global Y plus the swapped local and the
+// locals below it, animation panes included. A pair displaced but in the right order is put back,
+// not just an unswapped or overlapped one.
+//
 // The pair is chosen by the slide list both buttons hang from, not by name alone: the pouch holds every
 // tab's buttons and another tab's list can reuse Pa_Button_04/05, so candidates are paired by their common
 // Pa_SlideList_00 ancestor. A button need not be usable (active and enabled) to be moved: during a tab
@@ -506,27 +516,74 @@ static void exit_log_state(int state, const char *what, float cy0, float cy1, fl
            "step %.1f (TOTK_EXIT_BUTTONS)",
            what, cy0, cy1, y0, y1, exit_step);
 }
-// Put the cached pair in its slots by their drawn places alone: To Title Screen one step above Exit to
-// Desktop, centred on where the pair sits now, so an overlap separates around its own slot and an
-// unswapped pair trades places. Already right: nothing is written.
+// Where a cached button belongs, from its slot rather than from where it is drawn now: its parent
+// pane's global Y, the swapped local at the level the scan chose, and every local below that level
+// down to the root (an animation pane between wrapper and root keeps its offset). The root's base
+// adjustment, the gap between its box centre and its matrix translation, is added back. 0 when the
+// chain cannot be read or is scaled, and the caller falls back to the other button's anchor.
+static int exit_want_cy(int k, float cy, float *want) {
+    uint64_t at = exit_at[k], root = exit_root[k];
+    if (!ok_at(at, 0x38) || !ok_at(root, PANE_MTX + 0x20)) return 0;
+    uint64_t parent = rd64(at + PANE_PARENT);
+    if (!parent || !ok_at(parent, PANE_MTX + 0x20)) return 0;
+    if (fabsf(rdf(parent + PANE_MTX + 0x14) - 1) > 0.01f) return 0;   // scaled: locals are not layout units
+    float y = rdf(parent + PANE_MTX + 0x1c) + rdf(at + 0x34);
+    int depth = 0;
+    for (uint64_t p = root; p != at;) {
+        if (!p || !ok_at(p, 0x38) || ++depth > 16) return 0;
+        y += rdf(p + 0x34);
+        p = rd64(p + PANE_PARENT);
+        if (!p) return 0;
+    }
+    y += cy - rdf(root + PANE_MTX + 0x1c);
+    if (!isfinite(y) || fabsf(y) > 2000) return 0;
+    *want = y;
+    return 1;
+}
+// Put the cached pair in its slots: the locals kept swapped (a fresh layout rewrites them while the
+// save or load list has the focus, and the scan that swaps them runs only in the pouch), then each
+// drawn place shifted to its anchored slot. Already right: nothing is written. While either button
+// is not shown (the pouch covered by the save or load list, or animating back from it) nothing is
+// touched: those places are stale or mid-animation, and shifting matrices there is what left the
+// pair displaced on return.
 static void exit_button_enforce(void) {
     if (!exit_cached) return;
     if (!pane_is_named(exit_root[0], "Pa_Button_04") || !pane_is_named(exit_root[1], "Pa_Button_05")) {
         exit_cached = 0;   // the screens were rebuilt (a load): the next scan chooses the pair again
         return;
     }
+    if (!pane_shown(exit_root[0]) || !pane_shown(exit_root[1])) return;
     float cx[2], cy[2], hw[2], hh[2];
     for (int k = 0; k < 2; k++) pane_box(exit_root[k], &cx[k], &cy[k], &hw[k], &hh[k]);
     if (!isfinite(cy[0]) || !isfinite(cy[1]) || fabsf(cx[1] - cx[0]) > fmaxf(hw[0], hw[1]) * 2) return;
+    if (!ok_at(exit_at[0], 0x38) || !ok_at(exit_at[1], 0x38)) return;
     float y[2] = {rdf(exit_at[0] + 0x34), rdf(exit_at[1] + 0x34)};
-    if (cy[1] < cy[0] - 4) {
-        exit_log_state(0, "right, Exit below To Title", cy[0], cy[1], y[0], y[1]);
-        return;
+    if (!isfinite(y[0]) || !isfinite(y[1]) || fabsf(y[0]) > 2000 || fabsf(y[1]) > 2000) return;
+    float hi = fmaxf(y[0], y[1]), lo = fminf(y[0], y[1]);
+    if (hi - lo >= 10 && hi - lo <= 400) {
+        exit_step = hi - lo;
+        float want_y[2] = {hi, lo};
+        for (int k = 0; k < 2; k++) {
+            if (fabsf(y[k] - want_y[k]) >= 0.5f) memcpy((void *)(uintptr_t)(exit_at[k] + 0x34), &want_y[k], 4);
+            pane_mtx_dirty(exit_at[k]);
+            pane_mtx_dirty(exit_root[k]);
+            if (ok_at(exit_btn[k], BTN_HIT_PANE + 8)) pane_mtx_dirty(rd64(exit_btn[k] + BTN_HIT_PANE));
+        }
     }
-    float mid = (cy[0] + cy[1]) * 0.5f, want[2] = {mid + exit_step * 0.5f, mid - exit_step * 0.5f};
+    float want[2];
+    int anchored[2] = {exit_want_cy(0, cy[0], &want[0]), exit_want_cy(1, cy[1], &want[1])};
+    if (anchored[0] && !anchored[1]) want[1] = want[0] - exit_step;
+    if (anchored[1] && !anchored[0]) want[0] = want[1] + exit_step;
+    if (!anchored[0] && !anchored[1]) {
+        if (cy[1] < cy[0] - 4) return;   // ordered but displaced, with no anchor to say where the slots are
+        float mid = (cy[0] + cy[1]) * 0.5f;
+        want[0] = mid + exit_step * 0.5f, want[1] = mid - exit_step * 0.5f;
+    }
+    int shifted = 0;
     for (int k = 0; k < 2; k++) {
         float dy = want[k] - cy[k];
         if (fabsf(dy) < 0.5f) continue;
+        shifted = 1;
         int budget = 256;
         pane_shift_subtree(exit_at[k], dy, 0, &budget);
         uint64_t hit = ok_at(exit_btn[k], BTN_HIT_PANE + 8) ? rd64(exit_btn[k] + BTN_HIT_PANE) : 0;
@@ -535,7 +592,14 @@ static void exit_button_enforce(void) {
             pane_shift_subtree(hit, dy, 0, &budget);
         }
     }
-    exit_log_state(1, cy[1] > cy[0] + 4 ? "was unswapped, matrices shifted" : "was overlapped, matrices shifted",
+    if (!shifted) {
+        exit_log_state(0, "right, Exit below To Title", cy[0], cy[1], y[0], y[1]);
+        return;
+    }
+    exit_log_state(1,
+                   cy[1] > cy[0] + 4 ? "was unswapped, matrices shifted"
+                   : fabsf(cy[0] - cy[1]) <= 4 ? "was overlapped, matrices shifted"
+                                                : "was displaced, matrices shifted",
                    cy[0], cy[1], y[0], y[1]);
 }
 static void exit_button_order(const Focus *f) {
