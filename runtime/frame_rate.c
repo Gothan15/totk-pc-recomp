@@ -245,7 +245,7 @@ static int player_pos(float xyz[3]) {
     return actor && read_guest(actor + 0x2b4, xyz, 12) && isfinite(xyz[0]) && isfinite(xyz[2]);
 }
 #ifdef RT_PATCH_PAGE
-#define HOST_CUBEMAP_DIV (RT_PATCH_PAGE + 0xf40)
+#define HOST_CUBEMAP_DIV (RT_PATCH_PAGE + 0xe40) // 0xf40 ya es HOST_GRASS_LOD: registrar dos veces aborta antes de main
 static int cubemap_mode = -1;
 static _Atomic uint64_t cm_allowed, cm_skipped;
 #endif
