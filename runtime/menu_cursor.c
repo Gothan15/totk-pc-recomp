@@ -446,6 +446,15 @@ static void log_screen(const Focus *f, const char *nm, int n, float lw, float lh
 // locals below it, animation panes included. A pair displaced but in the right order is put back,
 // not just an unswapped or overlapped one.
 //
+// That still trusted whatever locals it found as the two slots, and the return rewrites one of them
+// to another button's slot: in play To Title Screen's local came back as -133 (Actions' slot) instead
+// of -194, with Exit to Desktop still at -286, so the pair read as a 153 step, the anchor put To
+// Title Screen at drawn -145 over Actions, and the log called that right. The slots are therefore
+// remembered from the scan that chose the pair and restored, never re-derived from locals the game
+// has since rewritten. A scan that first meets the pair already rewritten checks the slide list's
+// other slots: the pair are consecutive entries with Exit to Desktop last, so To Title Screen's slot
+// is the one immediately above Exit's, not a higher slot with another button's slot in between.
+//
 // The pair is chosen by the slide list both buttons hang from, not by name alone: the pouch holds every
 // tab's buttons and another tab's list can reuse Pa_Button_04/05, so candidates are paired by their common
 // Pa_SlideList_00 ancestor. A button need not be usable (active and enabled) to be moved: during a tab
@@ -506,7 +515,8 @@ static void pane_shift_subtree(uint64_t pane, float dy, int depth, int *budget) 
 // reads every node of the pouch, which is too much per read, but the pair's own places are four reads.
 static uint64_t exit_root[2], exit_btn[2], exit_at[2];
 static float exit_step;
-static int exit_cached;
+static float exit_slot_y[2];   // the remembered local slots: To Title above, Exit below
+static int exit_cached, exit_slots_known;
 static int exit_log_lines;
 static void exit_log_state(int state, const char *what, float cy0, float cy1, float y0, float y1) {
     static int last = -1;
@@ -549,7 +559,7 @@ static int exit_want_cy(int k, float cy, float *want) {
 static void exit_button_enforce(void) {
     if (!exit_cached) return;
     if (!pane_is_named(exit_root[0], "Pa_Button_04") || !pane_is_named(exit_root[1], "Pa_Button_05")) {
-        exit_cached = 0;   // the screens were rebuilt (a load): the next scan chooses the pair again
+        exit_cached = 0, exit_slots_known = 0;   // screens rebuilt: the next scan chooses the pair again
         return;
     }
     if (!pane_shown(exit_root[0]) || !pane_shown(exit_root[1])) return;
@@ -559,16 +569,17 @@ static void exit_button_enforce(void) {
     if (!ok_at(exit_at[0], 0x38) || !ok_at(exit_at[1], 0x38)) return;
     float y[2] = {rdf(exit_at[0] + 0x34), rdf(exit_at[1] + 0x34)};
     if (!isfinite(y[0]) || !isfinite(y[1]) || fabsf(y[0]) > 2000 || fabsf(y[1]) > 2000) return;
-    float hi = fmaxf(y[0], y[1]), lo = fminf(y[0], y[1]);
-    if (hi - lo >= 10 && hi - lo <= 400) {
-        exit_step = hi - lo;
-        float want_y[2] = {hi, lo};
-        for (int k = 0; k < 2; k++) {
-            if (fabsf(y[k] - want_y[k]) >= 0.5f) memcpy((void *)(uintptr_t)(exit_at[k] + 0x34), &want_y[k], 4);
-            pane_mtx_dirty(exit_at[k]);
-            pane_mtx_dirty(exit_root[k]);
-            if (ok_at(exit_btn[k], BTN_HIT_PANE + 8)) pane_mtx_dirty(rd64(exit_btn[k] + BTN_HIT_PANE));
+    if (!exit_slots_known) return;   // no remembered slots: the scan sets them, enforce never invents them
+    exit_step = exit_slot_y[0] - exit_slot_y[1];
+    int locals_rewritten = 0;
+    for (int k = 0; k < 2; k++) {
+        if (fabsf(y[k] - exit_slot_y[k]) >= 0.5f) {
+            locals_rewritten = 1;
+            memcpy((void *)(uintptr_t)(exit_at[k] + 0x34), &exit_slot_y[k], 4);
         }
+        pane_mtx_dirty(exit_at[k]);
+        pane_mtx_dirty(exit_root[k]);
+        if (ok_at(exit_btn[k], BTN_HIT_PANE + 8)) pane_mtx_dirty(rd64(exit_btn[k] + BTN_HIT_PANE));
     }
     float want[2];
     int anchored[2] = {exit_want_cy(0, cy[0], &want[0]), exit_want_cy(1, cy[1], &want[1])};
@@ -592,15 +603,18 @@ static void exit_button_enforce(void) {
             pane_shift_subtree(hit, dy, 0, &budget);
         }
     }
-    if (!shifted) {
+    if (!shifted && !locals_rewritten) {
         exit_log_state(0, "right, Exit below To Title", cy[0], cy[1], y[0], y[1]);
         return;
     }
-    exit_log_state(1,
-                   cy[1] > cy[0] + 4 ? "was unswapped, matrices shifted"
-                   : fabsf(cy[0] - cy[1]) <= 4 ? "was overlapped, matrices shifted"
-                                                : "was displaced, matrices shifted",
-                   cy[0], cy[1], y[0], y[1]);
+    if (locals_rewritten)
+        exit_log_state(4, "locals rewritten by the game, remembered slots restored", cy[0], cy[1], y[0], y[1]);
+    else
+        exit_log_state(1,
+                       cy[1] > cy[0] + 4 ? "was unswapped, matrices shifted"
+                       : fabsf(cy[0] - cy[1]) <= 4 ? "was overlapped, matrices shifted"
+                                                    : "was displaced, matrices shifted",
+                       cy[0], cy[1], y[0], y[1]);
 }
 static void exit_button_order(const Focus *f) {
     static uint64_t node[MAX_NODES], btn[MAX_NODES];
@@ -664,19 +678,66 @@ static void exit_button_order(const Focus *f) {
     if (at[0] == at[1]) return;
     float y[2] = {rdf(at[0] + 0x34), rdf(at[1] + 0x34)};
     if (!isfinite(y[0]) || !isfinite(y[1]) || fabsf(y[0]) > 2000 || fabsf(y[1]) > 2000) return;
-    float step = fabsf(y[1] - y[0]);
+    float hi = fmaxf(y[0], y[1]), lo = fminf(y[0], y[1]);
+    int same_pair = exit_cached && exit_slots_known && exit_root[0] == root[0] && exit_root[1] == root[1] &&
+                    exit_at[0] == at[0] && exit_at[1] == at[1];
+    if (same_pair) {
+        hi = exit_slot_y[0], lo = exit_slot_y[1];   // remembered slots win over locals rewritten since
+    } else if (hi - lo >= 10 && cand_list[0][pick[0]] == cand_list[1][pick[1]]) {
+        // First sight of this pair, possibly already rewritten by a return from save/load: the pair are
+        // consecutive slide-list entries with Exit last, so To Title's slot is the list slot immediately
+        // above Exit's. A higher local with another button's slot between it and Exit's is that other
+        // button's slot (Actions' -133 over the pair's -194/-286 in play), not To Title's.
+        uint64_t list = cand_list[0][pick[0]];
+        float slots[MAX_NODES];
+        int slot_n = 0, hi_shared = 0;
+        for (int i = 0; i < n; i++) {
+            uint64_t pane = root_pane(btn[i]);
+            if (!pane || !pane_shown(pane) || !pane_under(pane, list)) continue;
+            char nm[25];
+            if (!ok_at(pane, 0xb0 + 24)) continue;
+            memcpy(nm, (const void *)(uintptr_t)(pane + 0xb0), 24);
+            nm[24] = 0;
+            if (strncmp(nm, "Pa_Button_", 10)) continue;
+            uint64_t slot_at = at[0] == root[0] ? pane : rd64(pane + PANE_PARENT);
+            if (!slot_at || !ok_at(slot_at, 0x38)) continue;
+            float slot_y = rdf(slot_at + 0x34);
+            if (!isfinite(slot_y) || fabsf(slot_y) > 2000) continue;
+            if (slot_n < MAX_NODES) slots[slot_n++] = slot_y;
+            if (pane != root[0] && pane != root[1] && fabsf(slot_y - hi) <= 0.5f) hi_shared = 1;
+        }
+        float above_lo = 0;
+        int have_above = 0;
+        for (int i = 0; i < slot_n; i++)
+            if (slots[i] > lo + 0.5f && (!have_above || slots[i] < above_lo)) above_lo = slots[i], have_above = 1;
+        if (have_above && above_lo < hi - 0.5f) {
+            hi = above_lo;   // a list slot sits between the found local and Exit's: that slot is To Title's
+        } else if (hi_shared) {
+            // No pane sits in To Title's slot because its local was rewritten onto the button above
+            // (Actions at -133, the -194 slot empty): one list pitch below the shared slot is its own.
+            float pitch = 0;
+            for (int i = 0; i < slot_n; i++)
+                for (int j = 0; j < slot_n; j++) {
+                    float d = slots[i] - slots[j];
+                    if (d >= 10 && d < hi - lo && (!pitch || d < pitch)) pitch = d;
+                }
+            if (pitch && hi - pitch > lo + 10) hi -= pitch;
+        }
+    }
+    float step = hi - lo;
     if (step < 10) step = hh[0] + hh[1];   // authored at one place: a button's height apart is the slot step
     if (step < 10 || step > 400) {
         exit_log_state(3, "refused, no list step", cy[0], cy[1], y[0], y[1]);
         return;
     }
-    for (int k = 0; k < 2; k++) exit_root[k] = root[k], exit_btn[k] = button[k], exit_at[k] = at[k];
-    exit_step = step, exit_cached = 1;
-    // The locals into their slots (To Title above, Exit below), marked dirty as SetPositionY would, so a
-    // layout calculation that runs keeps the swap; the drawn matrices follow at once in exit_button_enforce,
-    // whether or not that calculation reaches the pair before the list is laid out afresh.
-    float hi = fmaxf(y[0], y[1]), lo = fminf(y[0], y[1]);
     if (hi - lo < 10) hi = lo + step;   // one authored place: To Title takes the slot above it
+    for (int k = 0; k < 2; k++) exit_root[k] = root[k], exit_btn[k] = button[k], exit_at[k] = at[k];
+    exit_slot_y[0] = hi, exit_slot_y[1] = lo;
+    exit_step = step, exit_cached = 1, exit_slots_known = 1;
+    // The locals into their remembered slots (To Title above, Exit below), marked dirty as
+    // SetPositionY would, so a layout calculation that runs keeps the swap; the drawn matrices
+    // follow at once in exit_button_enforce, whether or not that calculation reaches the pair
+    // before the list is laid out afresh.
     float want_y[2] = {hi, lo};
     for (int k = 0; k < 2; k++) {
         if (fabsf(y[k] - want_y[k]) >= 0.5f) memcpy((void *)(uintptr_t)(at[k] + 0x34), &want_y[k], 4);
