@@ -1,0 +1,17 @@
+[
+ {
+  "name": "main",
+  "base": "0x7000000000",
+  "size": "0x3adf000"
+ },
+ {
+  "name": "subsdk0",
+  "base": "0x7003c00000",
+  "size": "0x66c000"
+ },
+ {
+  "name": "sdk",
+  "base": "0x7004400000",
+  "size": "0xc55000"
+ }
+]
