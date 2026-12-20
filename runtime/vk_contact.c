@@ -77,10 +77,17 @@
 // TOTK_GI=1 (Graphics: Glamarye GI, live, TOTK_GI_STRENGTH percent) adds Glamarye Fast Effects' Fake GI
 // -- the wide-area light, adaptive contrast and local bounce, none of its FXAA, AO or DOF -- ported
 // native into this pass (contact_shadow.comp glamarye_gi), so it needs no ReShade and runs in any AO
-// mode, the game's SSAO included, before the AO darkening and the reflections.
+// mode, the game's SSAO included, before the AO darkening and the reflections. Its gather and the
+// sharpening below read a snapshot of the scene taken before the march, with three blurred mips
+// (the original's 192x108 area-light chain, in this pass's terms): reading the image being written
+// fed already-darkened neighbours back into the gather and drew thin yellow streaks over Link where
+// a fixed ring tap crossed blond hair or lit grass. The snapshot image only grows, as the XeGTAO
+// chain does; without it (no memory, or a device that cannot filter/blit B10G11R11) the GI and the
+// sharpening sit out rather than read the scene in place.
 // TOTK_GLAMARYE_SHARPEN=1 (Graphics: Glamarye sharpening, live, TOTK_GLAMARYE_SHARPEN_STRENGTH percent)
 // adds its Intelligent Sharpen the same way (glamarye_sharpen): luma sharpening from the diagonal
-// neighbours, capped per pixel and eased off on jagged edges, before the GI and the AO darkening.
+// neighbours of that snapshot, capped per pixel and eased off on jagged edges, before the GI and
+// the AO darkening.
 // The screen-space reflections (vk_ssr.c) run at the same point, right after the march, and need the same inputs plus
 // two more G-buffer targets, so this file follows the frame for both: the plan is made when either is on, a job
 // carries the march's strength (0: none) and the reflections' targets, and vk_contact_exec calls vk_ssr_exec.
@@ -143,6 +150,13 @@ static struct {
         VkImageView level[4];          // one level each, written by the prefilter
         VkImageView src[4];            // one level each, read by the next prefilter level
     } mip;
+    struct {                           // the GI/sharpening scene snapshot and its blurred mips (contact_shadow.comp binding 8):
+        uint32_t w, h, mips, fresh;    // scene size covered (only grows), mip levels, layout barrier still due
+        VkImage img;
+        VmaAllocation mem;
+        VkImageView view;              // every level, sampled by the gather and the sharpening
+        int logged;                    // the snapshot could not be made: logged once, GI/sharpening sit out
+    } gi_snap;
     VkExecTarget scene, depth;         // the last G-buffer's scene colour and linear depth
     VkExecTarget sun;                  // this frame's half-resolution lighting target (is_lighting); no img: none seen
     uint64_t sun_frame;                // gfx_counters.frames when sun was taken: it serves that frame only
@@ -413,7 +427,7 @@ static int init(VkCtx *c) {
     const char *at = cfg_get("TOTK_XEGTAO_ATROUS");   // 0: no a-trous stages, for a comparison against the tile denoise alone
     C.atrous = !at || strcmp(at, "0");
     C.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[8] = {
+    VkDescriptorSetLayoutBinding b[9] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
@@ -429,10 +443,12 @@ static int init(VkCtx *c) {
         {.binding = 6, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 7, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 8, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
          .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT}};
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 8, .pBindings = b};
+                                           .bindingCount = 9, .pBindings = b};
     VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 112};   // seven vec4: the march's six plus pc.env (AO hour, ramp, GI, sharpening)
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
@@ -754,6 +770,94 @@ static int ao_buf_for(VkExec *ex, uint32_t w, uint32_t h) {
     return 1;
 }
 
+// The GI/sharpening scene snapshot, freed when the GPU is done with the submission that replaced it
+// (gi_snap_for).
+typedef struct {
+    VkImage img;
+    VmaAllocation mem;
+    VkImageView view;
+} GiSnapImage;
+
+static void gi_snap_free(void *arg) {
+    GiSnapImage *m = arg;
+    VkCtx *c = vk_ctx();
+    if (c) {
+        if (m->view) vkDestroyImageView(c->device, m->view, NULL);
+        if (m->img) vmaDestroyImage(c->vma, m->img, m->mem);
+    }
+    free(m);
+}
+
+// C.gi_snap large enough for a w x h scene: as it is, or a new B10G11R11 image covering both sizes
+// (the scene sits in its top left; the shader scales its snapshot uv by scene over covered size in
+// pc.mip.yz). Four levels: the scene copy and three blurred ones, the area-light chain the gather
+// reads at mip 2 (near bounce) and mip 3 (wide light). A new image still needs its layout barrier
+// recorded, which march does after its own full barrier (C.gi_snap.fresh). 0: no memory, or the
+// device cannot sample, filter and blit the scene format; the caller turns the GI and the
+// sharpening off for the frame rather than let them read the image being written.
+static int gi_snap_for(VkExec *ex, uint32_t w, uint32_t h) {
+    if (C.gi_snap.img && C.gi_snap.w >= w && C.gi_snap.h >= h) return 1;
+    VkCtx *c = vk_ctx();
+    VkFormatProperties r11;
+    vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_B10G11R11_UFLOAT_PACK32, &r11);
+    VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+                                VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    uint32_t nw = C.gi_snap.w > w ? C.gi_snap.w : w, nh = C.gi_snap.h > h ? C.gi_snap.h : h;
+    uint32_t mips = 4;
+    while (mips > 1 && ((nw >> (mips - 1)) == 0 || (nh >> (mips - 1)) == 0)) mips--;
+    GiSnapImage *n = calloc(1, sizeof *n);
+    int ok = n && (r11.optimalTilingFeatures & need) == need;
+    if (ok) {
+        VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                                .format = VK_FORMAT_B10G11R11_UFLOAT_PACK32, .extent = {nw, nh, 1},
+                                .mipLevels = mips, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                         VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        ok = vmaCreateImage(c->vma, &ii, &ai, &n->img, &n->mem, NULL) == VK_SUCCESS;
+    }
+    if (ok) {
+        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = n->img,
+                                    .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                    .format = VK_FORMAT_B10G11R11_UFLOAT_PACK32,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1}};
+        ok = vkCreateImageView(c->device, &vi, NULL, &n->view) == VK_SUCCESS;
+    }
+    if (!ok) {
+        if (n) gi_snap_free(n);
+        if (!C.gi_snap.logged) {
+            C.gi_snap.logged = 1;
+            rt_log("vk: Glamarye GI and sharpening off: the scene snapshot image could not be made");
+        }
+        return 0;
+    }
+    GiSnapImage *old = malloc(sizeof *old);
+    if (old) {
+        *old = (GiSnapImage){.img = C.gi_snap.img, .mem = C.gi_snap.mem, .view = C.gi_snap.view};
+        if (old->img) vk_completion_add(ex->fence, gi_snap_free, old);
+        else free(old);
+    }
+    C.gi_snap.w = nw, C.gi_snap.h = nh, C.gi_snap.mips = mips, C.gi_snap.fresh = 1;
+    C.gi_snap.img = n->img, C.gi_snap.mem = n->mem, C.gi_snap.view = n->view;
+    free(n);
+    return 1;
+}
+
+// One blit between snapshot levels (or the scene into level 0), both in GENERAL as the reflections'
+// copy blits are, with the full barrier after it so the next level reads what this one wrote.
+static void gi_snap_blit(VkCommandBuffer cb, VkImage src, uint32_t sl, uint32_t slayer, uint32_t sw, uint32_t sh,
+                         VkImage dst, uint32_t dl, uint32_t dw, uint32_t dh, VkFilter f) {
+    VkImageBlit b = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, sl, slayer, 1},
+                     .srcOffsets = {{0, 0, 0}, {(int32_t)sw, (int32_t)sh, 1}},
+                     .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1},
+                     .dstOffsets = {{0, 0, 0}, {(int32_t)dw, (int32_t)dh, 1}}};
+    vkCmdBlitImage(cb, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, 1, &b, f);
+    mem_barrier(cb);
+}
+
 // The half-resolution lighting pass after the G-buffer: eight targets at half the scene's size, the first RGBA8. In a
 // chunked replay the scan resolves the targets without creating entries (vk_exec.c resolve_target, peek), and the first
 // target's entry may not exist yet when the scan reaches the pass: it then carries its texture record with no image and
@@ -989,6 +1093,12 @@ static void march(VkExec *ex, const VkExecJob *j) {
     // horizon taps already average the plateaus away in the pixel, so it keeps the in-place main pass with the
     // tile denoise alone and pays neither a stage nor the composite. The debug views keep it in place too.
     int buffer = xegtao && debug_view != 1 && debug_view != 2 && debug_view != 3 && C.atrous && ex->ao.quality < 3;
+    // The GI gather and the sharpening read the pre-pass snapshot (gi_snap_for), never the scene
+    // being written. The contact debug views apply neither, so they pay no copy. Without a
+    // snapshot both sit out this frame (pc.env.z/w stay 0 below).
+    int gi_wanted = (cfg_bool("TOTK_GI") || cfg_bool("TOTK_GLAMARYE_SHARPEN")) &&
+                    debug_view != 1 && debug_view != 2 && debug_view != 3;
+    int gi_snap = gi_wanted && gi_snap_for(ex, j->scene.width, j->scene.height);
     int max_stride = j->pc[15] >= 2.0f ? 16 : j->pc[15] >= 1.0f ? 8 : j->pc[15] >= 0.5f ? 4 : 2;
     int stages = 0;
     if (buffer)
@@ -1061,6 +1171,30 @@ static void march(VkExec *ex, const VkExecJob *j) {
         vkCmdPipelineBarrier2(cb, &di);
         ex->recorded++;
     }
+    if (gi_snap && C.gi_snap.fresh) {
+        C.gi_snap.fresh = 0;
+        VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                                    .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                    .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = C.gi_snap.img,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, 1}};
+        VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1,
+                               .pImageMemoryBarriers = &ib};
+        vkCmdPipelineBarrier2(cb, &di);
+        ex->recorded++;
+    }
+    if (gi_snap) {
+        // The scene as the composite left it, then its blurred mips, before any dispatch writes it.
+        uint32_t w = j->scene.width, h = j->scene.height;
+        gi_snap_blit(cb, j->scene.image, 0, j->scene.base_layer, w, h, C.gi_snap.img, 0, w, h, VK_FILTER_NEAREST);
+        for (uint32_t l = 1; l < C.gi_snap.mips && (w >> l) && (h >> l); l++)
+            gi_snap_blit(cb, C.gi_snap.img, l - 1, 0, w >> (l - 1), h >> (l - 1), C.gi_snap.img, l, w >> l, h >> l,
+                         VK_FILTER_LINEAR);
+        ex->recorded += 2 * (int)C.gi_snap.mips;
+    }
     float pcv[28] = {0};
     memcpy(pcv, j->pc, sizeof j->pc);
     pcv[16] = j->znear;
@@ -1071,6 +1205,8 @@ static void march(VkExec *ex, const VkExecJob *j) {
     pcv[18] = xegtao ? (float)j->scene.width / (float)C.mip.w : 1.0f;   // the scene in the chain's top left
     pcv[19] = xegtao ? (float)j->scene.height / (float)C.mip.h : 1.0f;
     pcv[20] = buffer ? 5.0f : 0.0f;   // pc.mip.x: the main pass into the AO buffer, or in place on the scene
+    pcv[21] = gi_snap ? (float)j->scene.width / (float)C.gi_snap.w : 1.0f;    // pc.mip.yz: scene in the snapshot's top left
+    pcv[22] = gi_snap ? (float)j->scene.height / (float)C.gi_snap.h : 1.0f;
     pcv[23] = chain ? (float)C.mip.levels : 0.0f;   // chain levels the main pass may sample (pc.mip.w)
     // pc.env: the AO environment. x: strength by the hour, from the main light's world elevation -- the view
     // direction (pcv[4..6]) turned back to world by the camera view's transpose (column 1 is world up in view
@@ -1100,8 +1236,10 @@ static void march(VkExec *ex, const VkExecJob *j) {
         t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
         pcv[24] = known ? 0.65f + 0.35f * t * t * (3.0f - 2.0f * t) : 1.0f;
         pcv[25] = C.sun_ramp;
-        pcv[26] = cfg_bool("TOTK_GI") ? (float)cfg_int("TOTK_GI_STRENGTH") / 100.0f * j->fx_fade : 0.0f;
-        pcv[27] = cfg_bool("TOTK_GLAMARYE_SHARPEN") ? (float)cfg_int("TOTK_GLAMARYE_SHARPEN_STRENGTH") / 100.0f * j->fx_fade : 0.0f;
+        pcv[26] = gi_snap && cfg_bool("TOTK_GI") ? (float)cfg_int("TOTK_GI_STRENGTH") / 100.0f * j->fx_fade : 0.0f;
+        pcv[27] = gi_snap && cfg_bool("TOTK_GLAMARYE_SHARPEN")
+                      ? (float)cfg_int("TOTK_GLAMARYE_SHARPEN_STRENGTH") / 100.0f * j->fx_fade
+                      : 0.0f;
         int bucket = known ? (int)lrintf(elev * 10.0f) + 20 : 998;   // offset so the zeroed bucket logs the first march too
         if (pcv[14] > 0.0f && bucket != C.ao_hour_bucket) {
             C.ao_hour_bucket = bucket;
@@ -1127,8 +1265,9 @@ static void march(VkExec *ex, const VkExecJob *j) {
                           mi = {VK_NULL_HANDLE, xegtao ? C.mip.level[0] : out, VK_IMAGE_LAYOUT_GENERAL},
                           ci = {C.sampler_mip, xegtao ? C.mip.view : in, VK_IMAGE_LAYOUT_GENERAL},
                           ai_out = {VK_NULL_HANDLE, variant != 0 ? C.ao_buf.view[0] : out, VK_IMAGE_LAYOUT_GENERAL},
-                          ai_in = {C.sampler, variant != 0 ? C.ao_buf.view[1] : in, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[8] = {
+                          ai_in = {C.sampler, variant != 0 ? C.ao_buf.view[1] : in, VK_IMAGE_LAYOUT_GENERAL},
+                          gi = {C.sampler_mip, gi_snap ? C.gi_snap.view : in, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[9] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -1144,7 +1283,9 @@ static void march(VkExec *ex, const VkExecJob *j) {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ai_out},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 7, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ai_in}};
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ai_in},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 8, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &gi}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     if (chain) {
         // The chain, level by level: level 1 from the game's raw depth, each next from the level above it, a
@@ -1163,7 +1304,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             pre[22] = level == 1 ? 1.0f : 0.0f;         // pc.mip.z: the source is the game's raw depth
             ii.imageView = level == 1 ? in : C.mip.src[level - 2];
             mi.imageView = C.mip.level[level - 1];
-            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 9, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pre, pre);
             vkCmdDispatch(cb, (dw + 15) / 16, (dh + 7) / 8, 1);
             mem_barrier_compute(cb);
@@ -1172,7 +1313,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         ii.imageView = in;
         mi.imageView = C.mip.level[0];
     }
-    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+    rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 9, w);
     vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pcv, pcv);
     vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
     if (buffer) {
@@ -1189,7 +1330,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
             ai_out.imageView = C.ao_buf.view[1 - cur];
             ai_in.imageView = C.ao_buf.view[cur];
             mem_barrier_compute(cb);
-            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+            rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 9, w);
             vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den, den);
             vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
             ex->recorded += 4;
@@ -1204,7 +1345,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         ai_out.imageView = C.ao_buf.view[1 - cur];   // not written by the composite; bound for the declared binding
         ai_in.imageView = C.ao_buf.view[cur];
         mem_barrier_compute(cb);
-        rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 8, w);
+        rec_push(C.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.layout, 0, 9, w);
         vkCmdPushConstants(cb, C.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof comp, comp);
         vkCmdDispatch(cb, (j->scene.width + 15) / 16, (j->scene.height + 7) / 8, 1);
         ex->recorded += 4;
@@ -1275,6 +1416,13 @@ void vk_contact_release(void) {
                 memcpy(m->mem, C.ao_buf.mem, sizeof m->mem);
                 memcpy(m->view, C.ao_buf.view, sizeof m->view);
                 ao_buf_free(m);
+            }
+        }
+        if (C.gi_snap.img) {
+            GiSnapImage *m = malloc(sizeof *m);
+            if (m) {
+                *m = (GiSnapImage){.img = C.gi_snap.img, .mem = C.gi_snap.mem, .view = C.gi_snap.view};
+                gi_snap_free(m);
             }
         }
         if (C.mip.img) {
