@@ -3,6 +3,10 @@
 // variable name without "TOTK_" (an optional TOTK_ prefix is accepted), case-insensitive. A value is the rest of the
 // line, trimmed, optionally in double quotes; an empty value counts as unset. The environment wins over the file.
 //
+// At startup load_ini first removes active key lines this version no longer knows (known[] / CHEAT_*), after a
+// timestamped backup; comments, sections, order and known lines stay byte for byte, and a clean file is not touched.
+// Values of known keys are never judged here: migrations and aliases (pad_layout, water_reflections, ...) still work.
+//
 // Live settings: cfg_set changes a value in memory (readers see the new pointer; the old string is kept, so a pointer
 // cfg_get handed out stays valid) and cfg_save writes only the changed keys back, keeping the rest of the file.
 // Readers take no lock: an entry is complete before n_entries counts it, and value pointers are swapped atomically.
@@ -1793,6 +1797,124 @@ int cfg_save_to(const char *path) {
     return ok;
 }
 
+// ---- startup cleanup of keys this version no longer knows
+// Only an active "key = value" line can go. Blank lines, comments, sections and lines without '=' stay, even when
+// they mean nothing to the parser: they may be the player's notes, and deleting notes is not this cleanup's job.
+// A key is known exactly as cfg_load knows it (case and an optional TOTK_ prefix ignored, CHEAT_* always known);
+// sections only group, so a known key in the "wrong" section stays. Group members (GROUPS) are not in known[] and
+// do nothing from totk.ini, so their lines go like any other dead key.
+static int cleanup_line_dead(const char *line, size_t n, int first, char *key, size_t cap) {
+    const char *s = line, *e = line + n;
+    if (first && n >= 3 && !memcmp(s, "\xEF\xBB\xBF", 3)) s += 3;
+    while (e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) e--;
+    while (s < e && (*s == ' ' || *s == '\t')) s++;
+    if (s == e || *s == '#' || *s == ';' || *s == '[') return 0;
+    const char *eq = memchr(s, '=', (size_t)(e - s));
+    if (!eq) return 0;
+    const char *ke = eq;
+    while (ke > s && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+    if (ke == s) return 0;
+    size_t kn = (size_t)(ke - s);
+    if (kn >= cap) kn = cap - 1;
+    memcpy(key, s, kn);
+    key[kn] = 0;
+    for (size_t i = 0; i < (size_t)(ke - s); i++)
+        if (!isalnum((unsigned char)s[i]) && s[i] != '_') return 1;   // not a key name this parser can ever read
+    if ((size_t)(ke - s) >= cap) return 1;   // far longer than any known key
+    char norm[128];
+    memcpy(norm, key, kn + 1);
+    return !is_known(norm_key(norm));
+}
+
+static int cleanup_append(char **buf, size_t *n, size_t *cap, const char *s, size_t len) {
+    if (*n + len + 1 > *cap) {
+        size_t want = (*n + len + 1) * 2;
+        char *grown = realloc(*buf, want);
+        if (!grown) return 0;
+        *buf = grown;
+        *cap = want;
+    }
+    memcpy(*buf + *n, s, len);
+    *n += len;
+    (*buf)[*n] = 0;
+    return 1;
+}
+
+// Removes dead key lines from the ini at path. Returns how many went, 0 when the file was already clean (nothing
+// written, no backup), -1 when something failed and the original file was left exactly as it was. On a removal,
+// backup_out (when given) receives the backup's path: "<path>.bak-YYYYMMDD-HHMMSS", never overwriting an older
+// backup. The backup is written and read back byte for byte before the ini itself is replaced atomically, so a
+// failure at any step loses no value: either the old file stands, or the old file is in the backup.
+int cfg_cleanup_unknown(const char *path, char *backup_out, size_t backup_cap) {
+    if (backup_out && backup_cap) backup_out[0] = 0;
+    uint64_t size = 0;
+    uint8_t *data = plat_file_read(path, &size);
+    if (!data) return plat_file_exists(path) && plat_file_size(path) != 0 ? -1 : 0;
+    char *clean = NULL;
+    size_t clean_n = 0, clean_cap = 0;
+    int removed = 0, oom = 0;
+    for (uint64_t at = 0; at < size && !oom;) {
+        uint64_t start = at;
+        while (at < size && data[at] != '\n') at++;
+        if (at < size) at++;
+        char key[128];
+        if (cleanup_line_dead((const char *)data + start, (size_t)(at - start), start == 0, key, sizeof key)) {
+            removed++;
+            rt_log("cfg: totk.ini cleanup: removing unknown key '%s'", key);
+        } else {
+            oom = !cleanup_append(&clean, &clean_n, &clean_cap, (const char *)data + start, (size_t)(at - start));
+        }
+    }
+    if (oom) {
+        rt_log("cfg: totk.ini cleanup: out of memory, %s left unchanged", path);
+        free(clean);
+        free(data);
+        return -1;
+    }
+    if (!removed) {
+        free(clean);
+        free(data);
+        return 0;
+    }
+    struct tm now;
+    plat_local_time(&now);
+    char backup[1200];
+    int named = 0;
+    for (int suffix = 1; suffix < 100 && !named; suffix++) {
+        int len = suffix == 1
+                      ? snprintf(backup, sizeof backup, "%s.bak-%04d%02d%02d-%02d%02d%02d", path, now.tm_year + 1900,
+                                 now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec)
+                      : snprintf(backup, sizeof backup, "%s.bak-%04d%02d%02d-%02d%02d%02d-%d", path,
+                                 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec,
+                                 suffix);
+        named = len > 0 && len < (int)sizeof backup && !plat_file_exists(backup);
+    }
+    uint64_t back_n = 0;
+    uint8_t *back = NULL;
+    int backed = named && plat_file_write_atomic(backup, data, (size_t)size) &&
+                 (back = plat_file_read(backup, &back_n)) && back_n == size && !memcmp(back, data, (size_t)size);
+    free(back);
+    if (!backed) {
+        rt_log("cfg: totk.ini cleanup: cannot write a verified backup of %s, nothing removed", path);
+        free(clean);
+        free(data);
+        return -1;
+    }
+    if (!plat_file_write_atomic(path, clean ? clean : "", clean_n)) {
+        plat_file_delete(backup);   // the original stands; keeping this backup would add one more every start
+        rt_log("cfg: totk.ini cleanup: cannot rewrite %s; the original file stands unchanged", path);
+        free(clean);
+        free(data);
+        return -1;
+    }
+    rt_log("cfg: totk.ini cleanup: removed %d unknown key%s; the previous file is backed up at %s", removed,
+           removed == 1 ? "" : "s", backup);
+    if (backup_out && backup_cap) snprintf(backup_out, backup_cap, "%s", backup);
+    free(clean);
+    free(data);
+    return removed;
+}
+
 static char ini_path[1024];
 
 static int find_ini(void) {
@@ -1815,6 +1937,7 @@ int cfg_save(void) {
 
 static void load_ini(void) {
     if (!find_ini()) return;
+    cfg_cleanup_unknown(ini_path, NULL, 0);   // dead keys of older versions go, with a backup; failure keeps the file
     if (!cfg_load(ini_path)) {
         rt_log("cfg: no settings file at %s", ini_path);
         return;

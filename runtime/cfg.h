@@ -1,5 +1,6 @@
 // Settings: the TOTK_* environment variables, with totk.ini next to totk.exe behind them.
 #pragma once
+#include <stddef.h>
 
 // getenv for a setting: the environment variable when set, else the totk.ini key (the name without "TOTK_", any
 // case), else the device profile's default (cfg.c: the Steam Deck), else NULL. Same string semantics as getenv; the pointer stays valid for the process (a value cfg_set replaces
@@ -12,6 +13,13 @@ void cfg_init(void);
 // Replaces the loaded keys with those of the file at path (tests). 1 when the file was read, 0 when missing.
 // Not thread-safe: nothing else may call cfg_get meanwhile.
 int cfg_load(const char *path);
+
+// Startup cleanup (cfg_init runs it on totk.ini before cfg_load): removes active key lines this version no longer
+// knows, keeping comments, sections, order and known lines byte for byte. Returns how many keys went, 0 when the
+// file was already clean (nothing written, no backup), -1 on failure with the original file left unchanged. Before
+// any removal the whole file is backed up to "<path>.bak-YYYYMMDD-HHMMSS" (never overwriting an older backup) and
+// read back verified; backup_out, when given, receives that path. The ini itself is replaced atomically.
+int cfg_cleanup_unknown(const char *path, char *backup_out, size_t backup_cap);
 
 // Live settings (the in-game menu). cfg_set stores value as the totk.ini value of name (TOTK_ prefixed), marks it for
 // cfg_save and bumps cfg_version. cfg_get returns it unless the environment sets name. Any thread.

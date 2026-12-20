@@ -1,7 +1,9 @@
 # totk.ini: settings for totk.exe. Copy this file to totk.ini next to totk.exe and remove the '#' of a line to change it.
 # Each line shows the default; on a Steam Deck the device profile ([display]) changes a few of them. A TOTK_*
 # environment variable of the same name (TOTK_FPS_LIMIT for fps_limit) overrides the file. Keys are case-insensitive;
-# '#' and ';' start a comment; [sections] only group lines.
+# '#' and ';' start a comment; [sections] only group lines. At startup the game removes active lines whose key this
+# version no longer knows, after backing the whole file up next to it as totk.ini.bak-YYYYMMDD-HHMMSS; comments,
+# sections and known lines stay as they are, and a file with no dead keys is not touched.
 
 [frame rate]
 # Frame rate limit: 30, 40, 45, 60, 72, 80, 90, 120, 144, any integer from 30 to 240, or display (the refresh rate of the
