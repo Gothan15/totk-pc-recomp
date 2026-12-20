@@ -30,7 +30,6 @@
 #include "vk.h"
 #include "vk_exec.h"
 #include "platform/platform.h"
-#include "grass_lod.h"
 #include "vk_dlaa.h"
 #include "memx.h"
 
@@ -4942,8 +4941,9 @@ static void bind_vertex_buffers(VkExec *ex) {
 //   that was not counts as one-shot and waits.
 // any (1): also draws in a pass with at least one target rendered in the previous frame (a per-frame depth
 //   buffer or g-buffer with a colour target the frame before did not use: half-resolution effect buffers in fights).
-//   Passes with none (volumes, LUTs, shadow layers seen for the first time) still wait, and so do passes whose only
-//   recent target is the depth buffer while a colour target is rendered for the first time (item icon captures).
+//   Passes with none (volumes, LUTs, shadow layers seen for the first time) still wait. A recent depth buffer
+//   alone does not qualify new colour targets or, with pipe_icon_wait, square D32 passes with two or more
+//   colour targets (including item captures, see vk_exec.c vk_exec_targets_recent).
 // fullscreen (2, default): as any, and full-screen draws into such passes are skipped instead of waiting from their
 //   budget. A full-screen pass whose stage libraries are cold in the driver cache took 86 ms on average (up to 194 ms)
 //   in a fight on an RX 9070: three frames in a row each spent the 50 ms budget, and some of the draws were skipped
@@ -7297,25 +7297,11 @@ static void bind_index(VkExec *ex, const void *data, uint64_t bytes, VkIndexType
 }
 
 
-// Sonda hierba guest v2: identidad de shader (input id) para el censo por fotograma.
-static uint64_t gp_shader_id(const GfxShader *s) {
-    uint64_t id = 0;
-    if (s) memcpy(&id, gfx_shader_input_id(s), sizeof id);
-    return id;
-}
-static void gp_draw_probe(VkExec *ex, uint32_t count, uint32_t instances, uint32_t base_instance, uint64_t ibuf) {
-    if (!grass_guest_probe_wanted() || count != 36 || instances <= 1) return;
-    const GfxShader *vs, *fs;
-    vk_exec_draw_shaders(ex, &vs, &fs);
-    grass_guest_probe_draw(ex->fence, count, instances, base_instance, ibuf, gp_shader_id(vs), gp_shader_id(fs));
-}
-
 static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
     D->c0_binst = (uint32_t)d->base_instance;
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
     ex->fr.draws++;
-    gp_draw_probe(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, (uint32_t)d->base_instance, 0);
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1, first = (uint32_t)d->first, n = (uint32_t)d->count;
     if (d->prim == NVN_DRAW_PRIMITIVE_QUADS && n >= 4) {   // quads become two triangles each
         uint32_t q = n / 4;
@@ -7369,7 +7355,6 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     int restart = restart_for(ex, d->prim, d->itype);
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, restart)) return;
     ex->fr.draws++;
-    gp_draw_probe(ex, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, (uint32_t)d->base_instance, d->ibuf);
     uint64_t bytes = (uint64_t)d->count * isize[d->itype];
     VkMemSpan sp;
     if (!vk_mem_resolve(d->ibuf, bytes, &sp)) return warn_once(W_INDEX, "index buffer %#llx is not backed: draws with it are skipped", (unsigned long long)d->ibuf);

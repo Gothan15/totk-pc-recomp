@@ -299,9 +299,26 @@ uint64_t res_heap_extra_bytes(void) { return ((res_heap_extra_kib() << 10) + 0x1
 // (map 400 % is blades 200 %, about 125 m), on 1.1.0 at the map's own percentage. 1.2.1 has no blade-distance site
 // in its grass set, so there only the map moves.
 #define GRASS_HEAP_KIB 9318
-static int grass_pct(void) {
+// TOTK_GRASS_GRID (frame_rate.c grass_grid_init): the near grass grids' cells per side, 32 the game's own
+static uint64_t grass_grid_n(void) {
+    const char *e = cfg_get("TOTK_GRASS_GRID");
+    uint64_t n = e && *e ? (uint64_t)cfg_double("TOTK_GRASS_GRID") : 32;
+    return n > 32 ? 128 : 32;
+}
+static int grass_pct_asked(void) {
     int pct = cfg_int("TOTK_GRASS_RANGE");
     return pct < 50 ? 50 : pct > 400 ? 400 : pct;
+}
+// A big grid reaches past a small map and blades vanish at its border, so the map covers at least the grid.
+// Only the map grows: blade and far-ring distances follow the range the player asked for.
+static int grass_pct(void) {
+    int pct = grass_pct_asked(), grid = (int)(100 * grass_grid_n() / 32);
+    if (pct < grid) pct = grid;
+    return pct > 400 ? 400 : pct;
+}
+static uint64_t grass_grid_extra_kib(void) {
+    uint64_t n = grass_grid_n();
+    return (uint64_t)GRASS_HEAP_KIB * (n * n - 1024) / 1024;
 }
 // The blade percentage grass_range gives (see above).
 static float grass_blade_pct(int map_pct) {
@@ -309,7 +326,8 @@ static float grass_blade_pct(int map_pct) {
 }
 uint64_t res_grass_heap_extra_kib(void) {
     int pct = grass_pct();
-    return pct > 100 ? (uint64_t)GRASS_HEAP_KIB * (uint64_t)(pct * pct - 10000) / 10000 : 0;
+    uint64_t range = pct > 100 ? (uint64_t)GRASS_HEAP_KIB * (uint64_t)(pct * pct - 10000) / 10000 : 0;
+    return range + grass_grid_extra_kib();
 }
 uint64_t res_grass_heap_extra_bytes(void) { return ((res_grass_heap_extra_kib() << 10) + 0x1fffff) & ~0x1fffffull; }
 
@@ -609,21 +627,11 @@ static void res_shadow_range(void) {
 // grass_cut_px: the side of the smaller texture, the cut map the game's CPU code reads. In-place replay needs
 // the actual side even below 128 to keep the previous frame's copy; 0 means the game's 128.
 static uint32_t grass_cut_px;
-// grass_blade_boost levels: off, x1.25, x1.50, x2.00. The first release was a bool, so legacy
-// 0 reads as off and 1 as x1.25; the menu writes the new values from then on.
-static float grass_blade_boost_factor(void) {
-    const char *v = cfg_value("TOTK_GRASS_BLADE_BOOST");
-    if (!strcmp(v, "125") || !strcmp(v, "1")) return 1.25f;
-    if (!strcmp(v, "150")) return 1.50f;
-    if (!strcmp(v, "200")) return 2.00f;
-    return 1.0f;
-}
 uint32_t res_grass_cut_px(void) { return grass_cut_px; }
 static void res_grass_range(void) {
-    int pct = grass_pct(), set = rt_patch_set("grass");
-    float blade = grass_blade_pct(pct);
-    if (pct == 100 && !cfg_int("TOTK_GRASS_GUEST_PROBE") && !cfg_int("TOTK_GRASS_CLAMP_BYPASS") &&
-        grass_blade_boost_factor() <= 1.0f) return;
+    int pct = grass_pct(), asked = grass_pct_asked(), set = rt_patch_set("grass");
+    float blade = grass_blade_pct(asked);
+    if (pct == 100 && !cfg_int("TOTK_GRASS_CLAMP_BYPASS")) return;
     if (set < 0) {
         rt_log("resolution: this game version has no grass patch set; grass_range stays at the game's reach");
         return;
@@ -634,18 +642,6 @@ static void res_grass_range(void) {
     memcpy(page + 128, f, sizeof f);
     memcpy(page + 136, t, sizeof t);
     memcpy(page + 144, &half, sizeof half);
-    // Experimental blade boost (grass_blade_boost, Graphics, off by default; x1.25/x1.50/x2.00):
-    // every blade/far-ring distance divides by scaled f, so shrinking page +168 moves the whole
-    // distance ladder -- blade reach, density tiers and the far ring's fade-in -- out by the chosen
-    // factor without growing the map. That is the lever for the flat-carpet transition: at 400 % +
-    // bypass the ring fades in at about 62 m and dominates to the 125 m blade edge, so x2 barely
-    // reads against x1.55; x1.25 puts fade-in near 77 m and blades near 156 m, x1.50 near 92/188 m
-    // and x2.00 near 123/250 m. It needs the clamp bypass (otherwise the 0.2454 floor eats it) and
-    // costs about x1.56/x2.25/x4.00 the blade area. Only distances move: the map extent, its
-    // textures and the grass heap stay at grass_range, so the top level can ask for blades at or
-    // past the map edge (250 m at 400 %) and may thin out or open a bare band there.
-    float boost = grass_blade_boost_factor();
-    blade *= boost;
     float lod = 100.0f / blade;   // blades 200 % reach twice as far, before the game's LOD clamp
     if (RT_V110) memcpy(page + 148, &lod, sizeof lod);
     // 1.4.3: blade patch selection and the far grass fade rings divide their distances by the view's LOD factor;
@@ -655,7 +651,7 @@ static void res_grass_range(void) {
     // +172 as well, by sqrt(100 / map), so the ring keeps moving out linearly with the map (4x at map 400 %),
     // inside the far grass map; the fade-in itself is not moved earlier, so ring 0 does not start under the blades
     // sooner than the blade factor already puts it. Rings 1 and beyond keep their extra factor at 1.
-    float ring = sqrtf(100.0f / (float)pct);
+    float ring = sqrtf(100.0f / (float)asked);
     float lodv[5] = {lod, ring, 1.0f, 1.0f, 1.0f};
     if (RT_V143) memcpy(page + 168, lodv, sizeof lodv);
     rt_patch_switch(set, 1);
@@ -663,9 +659,9 @@ static void res_grass_range(void) {
     if (RT_V143)
         rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
                "LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the game clamps the view "
-               "LOD factor at 0.2454 (TOTK_GRASS_RANGE=%d)",
+               "LOD factor at 0.2454 (TOTK_GRASS_RANGE=%d; map at %d %%)",
                f[0], pct, t[0], t[0], t[1], t[1], blade, 62.5f * blade / 100.0f, lod,
-               30.8f * blade / 100.0f, 50.8f * blade / 100.0f / ring, blade / 100.0f / ring, pct);
+               30.8f * blade / 100.0f, 50.8f * blade / 100.0f / ring, blade / 100.0f / ring, asked, pct);
     else if (RT_V110)
         rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
                "reciprocal factor %.3f) (TOTK_GRASS_RANGE=%d)",
@@ -683,20 +679,17 @@ static void res_grass_range(void) {
     // capped here: the value set is the value used, this is the recommendation and its reason. Beating
     // the clamp itself needs the clamp's own sites in the game code (the multiply sites are before it,
     // recomp/patches-v143.txt), which are not located; until they are, x1.55 is the ceiling.
-    if (boost > 1.0f)
-        rt_log("resolution: grass_blade_boost x%.2f: blade/far-ring distances x%.2f, about x%.2f the blade area; "
-               "map, textures and heap stay at grass_range %d %%", boost, boost, boost * boost, pct);
-    if (RT_V143 && pct > 240 && cfg_int("TOTK_GRASS_CLAMP_BYPASS"))
+    if (RT_V143 && asked > 240 && cfg_int("TOTK_GRASS_CLAMP_BYPASS"))
         rt_log("resolution: grass_clamp_bypass on: all 23 grass LOD clamp sites removed, so blades ask "
                "x%.2f past the 0.2454 floor%s", blade / 100.0f,
-               boost > 1.0f ? " (grass_blade_boost: distances boosted, far-ring fade-in pushed out with them)" : "");
-    else if (RT_V143 && pct > 240)
+               "");
+    else if (RT_V143 && asked > 240)
         rt_log("resolution: grass_range %d %% is past the recommended 240 %%: blades ask x%.2f but the "
                "game's LOD clamp caps them near x1.55 at 16:9 (about 97 m of blades), while the map "
                "area is %.1fx the 240 %% setting's; 240 %% keeps the same blade reach for 36 %% of the "
                "400 %% area. Nothing is capped: the extra area still buys map detail and the far ring",
-               pct, blade / 100.0f, (float)pct * (float)pct / (240.0f * 240.0f));
-    else if (RT_V143 && pct == 240)
+               pct, blade / 100.0f, (float)asked * (float)asked / (240.0f * 240.0f));
+    else if (RT_V143 && asked == 240)
         rt_log("resolution: grass_range 240 %% is the recommended point at 16:9: blades x1.55, the most "
                "the game's LOD clamp allows, for 36 %% of the 400 %% map area");
 }

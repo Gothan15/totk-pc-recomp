@@ -241,12 +241,19 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "the recommended point: the same blade reach for 36 % of the 400 % map area. "
                                  "Past it you pay area for map detail and the far ring, not for blades. Takes "
                                  "effect at the next start.\nPerformance: cost grows with the area (squared); 240 % is the sweet spot, 400 % costs CPU, GPU and heap for no more blades.",
+    [UI_MENU_GRASS_GROUP] = "Grass",
+    [UI_MENU_GRASS_BIG_GRID] = "Increased grass grid size",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Change the internal grid for grass cells to be 128x128 instead of 32x32. Allows "
+                                    "the range for spawning near grass to grow up to 120 m instead of 31 m. Takes "
+                                    "effect at the next start.",
+    [UI_MENU_GRASS_FLOOR] = "Full density radius",
+    [UI_MENU_GRASS_FLOOR_DESC] = "An area at which the grass is forced to its max density. Stops grass popping in and "
+                                 "out inside this radius. This is still capped at the distance the grass grid covers.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Max grass density",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "The maximum density for grass blades inside the Full density radius. 50 % is "
+                                       "recommended.",
     [UI_MENU_GRASS_CLAMP_BYPASS] = "Grass blades past the LOD clamp (experimental)",
     [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Removes the game's 0.2454 grass LOD floor at the clamp sites located so far (all 23 load sites), so a 400 % grass map can reach blades x2 (about 125 m) at 16:9 instead of x1.55 (about 97 m). Needs grass_range above 240 % to change anything at 16:9. Restart to apply.\nPerformance: about 1.66x the blade area of x1.55 where it applies; noticeable on weak GPUs.",
-    [UI_MENU_GRASS_BLADE_BOOST] = "Grass blade boost (experimental)",
-    [UI_MENU_GRASS_BLADE_BOOST_DESC] = "Experimental. Pushes every blade and far-ring distance past the grass map range by x1.25, x1.50 or x2.00. At 400 % with the clamp bypass above, blades reach about 156/188/250 m and the flat far carpet starts near 77/92/123 m instead of 62 m. Needs the bypass on, or the game's LOD floor eats it. Restart to apply.\nPerformance: about 1.56x/2.25x/4.00x the blade area. The map, textures and heap do not grow, so x2.00 can thin out at the map edge or open a bare band where the carpet used to start; lower it if that happens.",
-    [UI_MENU_GRASS_GUEST_PROBE] = "Guest grass probe (experimental)",
-    [UI_MENU_GRASS_GUEST_PROBE_DESC] = "Experimental. Read-only log of the game grass system: Near/Far densities if found, far-ring fade pairs, view LOD factor, bounded BSS dump and candidate instanced cube draws. Changes nothing on screen. Send the log back, then turn it off. Restart to apply.\nPerformance: periodic log writes only.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
                                    "Higher scales the display and load radii (1.20x, 1.35x, 1.50x, 2.00x) and widens the LOD middle "
@@ -1119,6 +1126,17 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                  "настройка также отодвигает место, где появляются травинки: они видны на корень из "
                                  "значения дальше (вдвое дальше при 400 %), а высокие значения рисуют больше дальней "
                                  "травы и нагружают процессор и видеокарту. Действует после перезапуска.",
+    [UI_MENU_GRASS_GROUP] = "Трава",
+    [UI_MENU_GRASS_BIG_GRID] = "Увеличенный размер сетки травы",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Меняет внутреннюю сетку ячеек травы на 128x128 вместо 32x32. Ближняя трава может "
+                                    "появляться на расстоянии до 120 м вместо 31 м. Действует после перезапуска.",
+    [UI_MENU_GRASS_FLOOR] = "Радиус полной густоты",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Область, в которой трава всегда растёт с максимальной густотой. Внутри этого "
+                                 "радиуса трава перестаёт появляться и исчезать. Радиус всё равно ограничен "
+                                 "расстоянием, которое покрывает сетка травы.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Макс. густота травы",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "Максимальная густота травинок внутри радиуса полной густоты. Рекомендуется 50 "
+                                       "%.",
     [UI_MENU_DRAW_DISTANCE] = "Дальность отрисовки",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Как далеко игра сохраняет статичную сцену (объекты ландшафта, деревья, камни, руины, пещеры). "
                                    "Выше: масштабирует радиусы отображения и загрузки (1,20x, 1,35x, 1,50x) и расширяет "
@@ -2332,6 +2350,17 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                  "grama surgem: elas vão a raiz quadrada do valor mais longe (o dobro a 400 %), e "
                                  "valores altos desenham mais grama distante, o que custa tempo de CPU e de GPU. Vale "
                                  "no próximo início.",
+    [UI_MENU_GRASS_GROUP] = "Grama",
+    [UI_MENU_GRASS_BIG_GRID] = "Tamanho maior da grade de grama",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Muda a grade interna das células de grama para 128x128 em vez de 32x32. Permite "
+                                    "que a grama próxima apareça até 120 m em vez de 31 m. Vale no próximo início.",
+    [UI_MENU_GRASS_FLOOR] = "Raio de densidade total",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Uma área em que a grama é forçada à densidade máxima. Impede que a grama apareça e "
+                                 "suma dentro deste raio. O raio continua limitado à distância que a grade de grama "
+                                 "cobre.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Densidade máxima da grama",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "A densidade máxima das folhas de grama dentro do Raio de densidade total. 50 "
+                                       "% é o recomendado.",
     [UI_MENU_AO] = "Oclusão de ambiente",
     [UI_MENU_AO_DESC] = "Escolha o SSAO do jogo, o efeito no estilo HBAO+ ou XeGTAO com filtragem por profundidade.",
     [UI_MENU_AO_SSAO] = "SSAO (jogo)",
@@ -3193,6 +3222,13 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "草地范围",
     [UI_MENU_GRASS_RANGE_DESC] = "镜头周围长草的距离（游戏中为 62.5 米）。调高后草地延伸得更远，不会在你面前才长出来；调低则少画一些草。在游戏 1.4.3 版本中，它还会推远草叶突然出现的位置：草叶可见距离为设定值的平方根倍（400% 时为两倍），"
                                  "设定值较高时会绘制更多远处的草，占用更多 CPU 和 GPU 时间。下次启动时生效。",
+    [UI_MENU_GRASS_GROUP] = "草",
+    [UI_MENU_GRASS_BIG_GRID] = "增大草地网格尺寸",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "将草地单元的内部网格从 32x32 改为 128x128。近处的草最远可在 120 米处生成，而不是 31 米。下次启动时生效。",
+    [UI_MENU_GRASS_FLOOR] = "全密度半径",
+    [UI_MENU_GRASS_FLOOR_DESC] = "在此区域内，草被强制保持最大密度。此半径内的草不再忽隐忽现。该半径仍受草地网格覆盖距离的限制。",
+    [UI_MENU_GRASS_MAX_DENSITY] = "最大草密度",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "全密度半径内草叶的最大密度。建议 50%。",
     [UI_MENU_AO] = "环境光遮蔽",
     [UI_MENU_AO_DESC] = "选择游戏原生 SSAO、HBAO+ 风格效果，或使用深度感知滤波的 XeGTAO。",
     [UI_MENU_AO_SSAO] = "SSAO（游戏原生）",
@@ -3519,6 +3555,17 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "Grashalme auftauchen: Sie reichen um die Wurzel des Werts weiter (bei 400 % doppelt "
                                  "so weit), und hohe Werte zeichnen mehr fernes Gras, was CPU- und GPU-Zeit kostet. "
                                  "Wirkt beim nächsten Start.",
+    [UI_MENU_GRASS_GROUP] = "Gras",
+    [UI_MENU_GRASS_BIG_GRID] = "Vergrößertes Grasraster",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Ändert das interne Raster der Graszellen auf 128x128 statt 32x32. Damit kann "
+                                    "nahes Gras bis zu 120 m statt 31 m weit erscheinen. Wirkt beim nächsten Start.",
+    [UI_MENU_GRASS_FLOOR] = "Radius voller Dichte",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Ein Bereich, in dem das Gras auf seine maximale Dichte gezwungen wird. Innerhalb "
+                                 "dieses Radius ploppt Gras nicht mehr auf und verschwindet. Der Radius bleibt auf "
+                                 "die Entfernung begrenzt, die das Grasraster abdeckt.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Maximale Grasdichte",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "Die maximale Dichte der Grashalme innerhalb des Radius voller Dichte. "
+                                       "Empfohlen: 50 %.",
     [UI_MENU_DRAW_DISTANCE] = "Zeichendistanz",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Wie weit das Spiel statische Szenerie (Geländeobjekte, Bäume, Felsen, Ruinen, Höhlen) "
                                    "lädt. Höher skaliert Anzeige- und Laderadius (1,20x, 1,35x, 1,50x) und verbreitert "
@@ -4511,6 +4558,18 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "brins d'herbe apparaissent : ils portent la racine carrée du réglage plus loin (deux "
                                  "fois plus loin à 400 %), et les valeurs élevées dessinent plus d'herbe lointaine, ce "
                                  "qui coûte du temps CPU et GPU. Prend effet au prochain démarrage.",
+    [UI_MENU_GRASS_GROUP] = "Herbe",
+    [UI_MENU_GRASS_BIG_GRID] = "Taille de grille d'herbe accrue",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Passe la grille interne des cellules d'herbe à 128x128 au lieu de 32x32. L'herbe "
+                                    "proche peut alors apparaître jusqu'à 120 m au lieu de 31 m. Prend effet au "
+                                    "prochain démarrage.",
+    [UI_MENU_GRASS_FLOOR] = "Rayon de pleine densité",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Une zone où l'herbe est forcée à sa densité maximale. Dans ce rayon, l'herbe "
+                                 "n'apparaît et ne disparaît plus brusquement. Le rayon reste limité à la distance "
+                                 "que couvre la grille d'herbe.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Densité maximale de l'herbe",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "La densité maximale des brins d'herbe dans le Rayon de pleine densité. 50 % "
+                                       "est recommandé.",
     [UI_MENU_DRAW_DISTANCE] = "Distance de rendu",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Jusqu'où le jeu garde le décor statique (objets de terrain, arbres, rochers, ruines, grottes). "
                                    "Plus haut met à l'échelle les rayons d'affichage et de chargement (1,20x, 1,35x, 1,50x) et "
@@ -5543,10 +5602,20 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "alcance de briznas por el 36 % del área del mapa al 400 %. Más allá pagas área "
                                  "por detalle del mapa y el anillo lejano, no por briznas. Se aplica en el "
                                  "próximo inicio.\nRendimiento: el coste crece con el área (al cuadrado); 240 % es el punto dulce, 400 % cuesta CPU, GPU y memoria sin más briznas.",
+    [UI_MENU_GRASS_GROUP] = "Hierba",
+    [UI_MENU_GRASS_BIG_GRID] = "Tamaño de cuadrícula de hierba aumentado",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Cambia la cuadrícula interna de celdas de hierba a 128x128 en lugar de 32x32. "
+                                    "Permite que la hierba cercana aparezca hasta a 120 m en lugar de 31 m. Se aplica "
+                                    "en el próximo inicio.",
+    [UI_MENU_GRASS_FLOOR] = "Radio de densidad completa",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Un área en la que la hierba se fuerza a su densidad máxima. Dentro de este radio la "
+                                 "hierba deja de aparecer y desaparecer de golpe. El radio sigue limitado a la "
+                                 "distancia que cubre la cuadrícula de hierba.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Densidad máxima de la hierba",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "La densidad máxima de las briznas de hierba dentro del Radio de densidad "
+                                       "completa. Se recomienda 50 %.",
     [UI_MENU_GRASS_CLAMP_BYPASS] = "Briznas más allá del clamp LOD (experimental)",
     [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Quita el suelo LOD de hierba 0,2454 del juego en los sitios de clamp localizados hasta ahora (los 23 sitios de carga), para que un mapa de hierba al 400 % llegue a briznas x2 (unos 125 m) a 16:9 en vez de x1,55 (unos 97 m). Necesita grass_range por encima de 240 % para cambiar algo a 16:9. Reiniciar para aplicar.\nRendimiento: unas 1,66x el área de briznas de x1,55 donde aplica; notable en GPU débiles.",
-    [UI_MENU_GRASS_BLADE_BOOST] = "Impulso de briznas (experimental)",
-    [UI_MENU_GRASS_BLADE_BOOST_DESC] = "Experimental. Aleja x1,25, x1,50 o x2,00 todas las distancias de briznas y del anillo lejano respecto al alcance del mapa. Al 400 % con el bypass de arriba, las briznas llegan a unos 156/188/250 m y la alfombra plana lejana empieza cerca de 77/92/123 m en vez de 62 m. Necesita el bypass encendido, o el suelo LOD del juego se lo come. Reiniciar para aplicar.\nRendimiento: unas 1,56x/2,25x/4,00x el área de briznas. El mapa, las texturas y el heap no crecen, así que x2,00 puede ralear en el borde del mapa o abrir una franja pelada donde antes empezaba la alfombra; bájalo si pasa.",
     [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
     [UI_MENU_WATER_REFLECTIONS_DESC] = "El mundo reflejado en el agua, algo que el agua del propio juego no hace. Se aplica "
                                        "al momento; el aspecto lo manda la calidad SSR de abajo.\nRendimiento: cuesta GPU según "
@@ -5569,8 +5638,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VOL_FOG_DESC] = "Niebla volumétrica propia en lugar de la del juego: la niebla de distancia, la de altura y la máscara de volumen nativas se apagan en las paletas del mundo abierto y una niebla por raymarching ocupa su sitio, acumulándose en las zonas bajas, a la deriva en bancos, teñida por la luz de la escena e iluminada hacia el sol o la luna, y cubriendo el horizonte donde la geometría se acaba. Las cuevas conservan su niebla de autor. Ligera es contenida, Fuerte forma bancos más espesos. Con los haces de luz también encendidos, el resplandor solar de la niebla se suaviza para no duplicar la luz. Se lee al arrancar, porque las paletas se cargan una vez.\nRendimiento: un raymarch a media resolución; unos pocos décimas de milisegundo de GPU en Ligera, más en Fuerte. Vanilla no cuesta nada.",
     [UI_MENU_VOL_FOG_VANILLA] = "Vanilla", [UI_MENU_VOL_FOG_LIGHT] = "Ligera", [UI_MENU_VOL_FOG_STRONG] = "Fuerte",
 
-    [UI_MENU_GRASS_GUEST_PROBE] = "Sonda hierba guest (experimental)",
-    [UI_MENU_GRASS_GUEST_PROBE_DESC] = "Experimental. Log de solo lectura del sistema de hierba del juego: densidades Near/Far si se localizan, pares fade del anillo lejano, factor LOD de vista, volcado BSS acotado y draws candidatos de cubo instanciado. No cambia nada en pantalla. Manda el log y apagala. Reiniciar para aplicar.\nRendimiento: solo escrituras periodicas en el log.",
     [UI_MENU_DRAW_DISTANCE] = "Distancia de dibujo",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hasta dónde el juego mantiene el escenario estático (objetos de terreno, árboles, rocas, ruinas, cuevas). "
                                    "Más alto escala los radios de visualización y carga (1,20x, 1,35x, 1,50x, 2,00x) y ensancha la "
@@ -6710,6 +6777,18 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "il punto in cui compaiono i fili d'erba: arrivano la radice quadrata del valore più "
                                  "lontano (il doppio a 400 %), e valori alti disegnano più erba lontana, che costa "
                                  "tempo di CPU e GPU. Ha effetto al prossimo avvio.",
+    [UI_MENU_GRASS_GROUP] = "Erba",
+    [UI_MENU_GRASS_BIG_GRID] = "Dimensione della griglia dell'erba aumentata",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Porta la griglia interna delle celle d'erba a 128x128 invece di 32x32. L'erba "
+                                    "vicina può così apparire fino a 120 m invece di 31 m. Ha effetto al prossimo "
+                                    "avvio.",
+    [UI_MENU_GRASS_FLOOR] = "Raggio a densità piena",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Un'area in cui l'erba è forzata alla sua densità massima. Dentro questo raggio "
+                                 "l'erba smette di comparire e sparire di colpo. Il raggio resta limitato alla "
+                                 "distanza coperta dalla griglia dell'erba.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Densità massima dell'erba",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "La densità massima dei fili d'erba dentro il Raggio a densità piena. "
+                                       "Consigliato: 50 %.",
     [UI_MENU_DRAW_DISTANCE] = "Distanza di disegno",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Fino a dove il gioco mantiene lo scenario statico (oggetti del terreno, alberi, rocce, rovine, grotte). "
                                    "Più alto scala i raggi di visualizzazione e caricamento (1,20x, 1,35x, 1,50x) e allarga la "
@@ -7709,6 +7788,18 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "grassprieten verschijnen: ze reiken de wortel van de waarde verder (twee keer zo ver "
                                  "bij 400 %), en hoge waarden tekenen meer ver gras, wat CPU- en GPU-tijd kost. Werkt "
                                  "bij de volgende start.",
+    [UI_MENU_GRASS_GROUP] = "Gras",
+    [UI_MENU_GRASS_BIG_GRID] = "Vergroot grasraster",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Zet het interne raster van grascellen op 128x128 in plaats van 32x32. Daardoor "
+                                    "kan nabij gras tot 120 m ver verschijnen in plaats van 31 m. Werkt bij de "
+                                    "volgende start.",
+    [UI_MENU_GRASS_FLOOR] = "Straal met volle dichtheid",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Een gebied waarin het gras op zijn maximale dichtheid wordt gehouden. Binnen deze "
+                                 "straal springt gras niet meer in en uit beeld. De straal blijft beperkt tot de "
+                                 "afstand die het grasraster dekt.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Maximale grasdichtheid",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "De maximale dichtheid van grassprieten binnen de Straal met volle dichtheid. "
+                                       "50 % wordt aanbevolen.",
     [UI_MENU_DRAW_DISTANCE] = "Tekenafstand",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Hoe ver het spel statische decor (terreinobjecten, bomen, rotsen, ruïnes, grotten) laadt. "
                                    "Hoger schaalt de weergave- en laadradius (1,20x, 1,35x, 1,50x) en verbreeft de "
@@ -8654,6 +8745,13 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "カメラの周りのどこまで草が生えるかです (ゲームでは 62.5 m)。高くすると草原の草がより遠くまで残り、目の前で生えてく"
                                  "ることがなくなります。低くすると描かれる草が減ります。ゲームのバージョン 1.4.3 では、草の葉が現れる位置も遠ざけます: "
                                  "葉が見える距離は設定値の平方根倍になり (400% で 2 倍)、高い値では遠くの草が多く描かれ、CPU と GPU の負荷が増えます。次回の起動時に反映されます。",
+    [UI_MENU_GRASS_GROUP] = "草",
+    [UI_MENU_GRASS_BIG_GRID] = "草グリッドの拡大",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "草のセルの内部グリッドを 32x32 から 128x128 に変更します。近くの草が 31 m ではなく最大 120 m まで生えるようになります。次回の起動時に反映されます。",
+    [UI_MENU_GRASS_FLOOR] = "フル密度の半径",
+    [UI_MENU_GRASS_FLOOR_DESC] = "草が最大密度に固定される範囲です。この半径の内側では草が出たり消えたりしなくなります。半径は草グリッドが覆う距離までに制限されます。",
+    [UI_MENU_GRASS_MAX_DENSITY] = "草の最大密度",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "フル密度の半径の内側での草の葉の最大密度です。推奨は 50% です。",
     [UI_MENU_DRAW_DISTANCE] = "描画距離",
     [UI_MENU_DRAW_DISTANCE_DESC] = "ゲームが静的な風景 (地形オブジェクト、木、岩、遺跡、洞窟) をどこまで保持するかです。高くすると表示半径と読み込み半径をスケール (1.20x、1.35x、1.50x) し、中間 LOD バンドを拡張 (50 -> 60、70、80 m) します。表示半径は最大 1000 m。読み込み半径は表示半径より最低 20 m 必要で、最大 1050 m です。次回の起動時に反映されます。",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "控えめ (1.20x)",
@@ -9485,6 +9583,13 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "카메라 주변 어디까지 풀이 자라는지입니다(게임: 62.5 m). 높이면 초원의 풀이 바로 앞에서 자라나지 않고 더 멀리까지 보이며, 낮추면 풀을 덜 "
                                  "그립니다. 게임 버전 1.4.3에서는 풀잎이 갑자기 나타나는 지점도 멀어집니다: 풀잎은 설정값의 제곱근 배만큼 멀리 보이며(400%에서 2배), "
                                  "값이 높으면 먼 풀을 더 많이 그려 CPU와 GPU 시간이 더 듭니다. 다음 실행 시 적용됩니다.",
+    [UI_MENU_GRASS_GROUP] = "풀",
+    [UI_MENU_GRASS_BIG_GRID] = "풀 격자 크기 확대",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "풀 셀의 내부 격자를 32x32 대신 128x128로 바꿉니다. 가까운 풀이 31 m 대신 최대 120 m까지 생겨날 수 있습니다. 다음 실행 시 적용됩니다.",
+    [UI_MENU_GRASS_FLOOR] = "전체 밀도 반경",
+    [UI_MENU_GRASS_FLOOR_DESC] = "풀이 최대 밀도로 고정되는 영역입니다. 이 반경 안에서는 풀이 갑자기 나타났다 사라지지 않습니다. 반경은 여전히 풀 격자가 덮는 거리까지로 제한됩니다.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "최대 풀 밀도",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "전체 밀도 반경 안에서 풀잎의 최대 밀도입니다. 50%를 권장합니다.",
     [UI_MENU_DRAW_DISTANCE] = "그리기 거리",
     [UI_MENU_DRAW_DISTANCE_DESC] = "게임이 정적 배경(지형 오브젝트, 나무, 바위, 유적, 동굴)을 어디까지 유지하는지입니다. 높이면 표시/로드 반경을 스케일(1.20x, 1.35x, 1.50x)하고 중간 LOD 대역을 확장(50 -> 60, 70, 80 m)합니다. 표시 반경 최대 1000 m; 로드 반경은 표시 반경보다 최소 20 m 더, 최대 1050 m. 다음 실행 시 적용됩니다.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "은은함 (1.20x)",
@@ -10305,6 +10410,15 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                                  "1.4.3, nó còn đẩy xa chỗ các ngọn cỏ hiện ra: ngọn cỏ vươn xa gấp căn bậc hai của "
                                  "giá trị (gấp đôi ở 400 %), và giá trị cao vẽ nhiều cỏ ở xa hơn, tốn thêm thời gian "
                                  "CPU và GPU. Có hiệu lực từ lần khởi động kế tiếp.",
+    [UI_MENU_GRASS_GROUP] = "Cỏ",
+    [UI_MENU_GRASS_BIG_GRID] = "Tăng kích thước lưới cỏ",
+    [UI_MENU_GRASS_BIG_GRID_DESC] = "Đổi lưới ô cỏ bên trong thành 128x128 thay vì 32x32. Cho phép cỏ gần mọc xa đến "
+                                    "120 m thay vì 31 m. Có hiệu lực từ lần khởi động kế tiếp.",
+    [UI_MENU_GRASS_FLOOR] = "Bán kính mật độ đầy đủ",
+    [UI_MENU_GRASS_FLOOR_DESC] = "Vùng mà trong đó cỏ bị ép ở mật độ tối đa. Cỏ không còn chợt hiện rồi biến mất "
+                                 "trong bán kính này. Bán kính vẫn bị giới hạn ở khoảng cách mà lưới cỏ bao phủ.",
+    [UI_MENU_GRASS_MAX_DENSITY] = "Mật độ cỏ tối đa",
+    [UI_MENU_GRASS_MAX_DENSITY_DESC] = "Mật độ tối đa của lá cỏ bên trong Bán kính mật độ đầy đủ. Khuyên dùng 50 %.",
     [UI_MENU_DRAW_DISTANCE] = "Khoảng cách vẽ",
     [UI_MENU_DRAW_DISTANCE_DESC] = "Game giữ cảnh vật tĩnh (đối tượng địa hình, cây, đá, tàn tích, hang động) đến đâu. Cao hơn thì tỷ lệ bán kính hiển thị và tải (1,20x, 1,35x, 1,50x) và mở rộng dải LOD giữa (50 -> 60, 70, 80 m). Bán kính hiển thị tối đa 1000 m; bán kính tải ít nhất 20 m hơn hiển thị và tối đa 1050 m. Có hiệu lực từ lần khởi động kế tiếp.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "Nhẹ (1,20x)",
