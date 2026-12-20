@@ -224,9 +224,10 @@ static const char *const known[] = {
     "GPU",
     "GPU_INDEX",
     "GPU_NAME",
-    "GRASS_BLADE_BOOST",
     "GRASS_CLAMP_BYPASS",
-    "GRASS_GUEST_PROBE",
+    "GRASS_FLOOR",
+    "GRASS_GRID",
+    "GRASS_MAX_DENSITY",
     "GRASS_RANGE",
     "GYRO_AUTO_BIAS",
     "GYRO_BIAS_PAD",
@@ -337,6 +338,7 @@ static const char *const known[] = {
     "PIPE_CACHE_LOCK",
     "PIPE_CACHE_MAX_MIB",
     "PIPE_FAST_ONLY",
+    "PIPE_ICON_WAIT",
     "PIPE_KEEP",
     "PIPE_MEMO",
     "PIPE_MEMO_CHUNK",
@@ -595,9 +597,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_DEBUG", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
-    {"GRASS_BLADE_BOOST", "display"},
-    {"GRASS_GUEST_PROBE", "display"},
     {"GRASS_CLAMP_BYPASS", "display"},
+    {"GRASS_FLOOR", "display"},
+    {"GRASS_GRID", "display"},
+    {"GRASS_MAX_DENSITY", "display"},
     {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"RESHADE_DEPTH", "display"},
@@ -706,6 +709,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"TIMER_1MS", "performance"},
     {"PIPE_WAIT", "performance"},
     {"PIPE_SKIP", "performance"},
+    {"PIPE_ICON_WAIT", "performance"},
     {"BARRIER_MERGE", "performance"},
     {"LIB_PREBUILD", "performance"},
     {"LIB_PREBUILD_THREADS", "performance"},
@@ -860,10 +864,11 @@ static const CfgMeta metas[] = {
     {"SHADOW_RES", "game", "game|256|512|768|1024|1536|2048", RESTART},
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
+    {"GRASS_FLOOR", "0", "0..120", LIVE},
+    {"GRASS_GRID", "32", "32|128", RESTART},
+    {"GRASS_MAX_DENSITY", "50", "0..100", LIVE},
     {"GRASS_RANGE", "100", "50..400", RESTART},
-    {"GRASS_BLADE_BOOST", "off", "off|125|150|200|0|1", RESTART}, // resolution.c: blade/far-ring distance boost; legacy 0=off, 1=125
     {"GRASS_CLAMP_BYPASS", "0", "0|1", RESTART},   // patches-v143 set grassclamp: blades past the 0.2454 LOD floor
-    {"GRASS_GUEST_PROBE", "0", "0|1", RESTART},   // grass_lod.c: read-only guest Near/Far grass instrumentation
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp
     {"GOD_RAYS", "off", "off|light|strong", LIVE},   // vk_godrays.c
@@ -1004,6 +1009,7 @@ static const CfgMeta metas[] = {
     // shaders and pipelines
     {"PIPE_WAIT", "default", "default|draw", RESTART},
     {"PIPE_SKIP", "fullscreen", "strict|any|fullscreen", RESTART},
+    {"PIPE_ICON_WAIT", "1", "0|1", RESTART},
     {"BARRIER_MERGE", "1", "0|1", RESTART},
     {"LIB_PREBUILD", "1", "0|1", RESTART},
     {"LIB_PREBUILD_THREADS", "", "1..64", RESTART},

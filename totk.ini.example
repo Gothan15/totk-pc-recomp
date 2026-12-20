@@ -138,6 +138,8 @@
 # Which draws are dropped instead of waiting for their pipeline: strict (only draws into per-frame passes), any (also
 # draws into passes whose target the previous frame rendered) or fullscreen (those and full-screen draws).
 # pipe_skip = fullscreen
+# Wait for missing shaders and pipelines when an item icon reuses a previous item's colour images.
+# pipe_icon_wait = 1
 # Build shader stage libraries in the background ahead of time, and the threads for it (1 to 16; default: a quarter of
 # the CPU threads).
 # lib_prebuild = 1
@@ -425,15 +427,19 @@
 # Experimental: 1 removes the game's 0.2454 grass LOD floor at all 23 clamp sites, so grass_range 400
 # can reach blades x2 (about 125 m) at 16:9 instead of x1.55. Read at start.
 # grass_clamp_bypass = 0
-# Experimental: off, 125, 150 or 200 pushes every blade/far-ring distance x1.25, x1.50 or x2.00 past
-# grass_range (at 400 % + bypass: blades about 156/188/250 m, far-ring fade-in about 77/92/123 m instead
-# of 62 m), so the flat far carpet starts later. Needs grass_clamp_bypass = 1 or the LOD floor eats it;
-# about 1.56x/2.25x/4.00x the blade area. Map, textures and heap stay at grass_range, so 200 can thin out
-# at the map edge or open a bare band. Legacy 0 = off and 1 = 125 still read. Read at start.
-# grass_blade_boost = off
-# Experimental: 1 logs the game grass system read-only (Near/Far densities if found, far-ring fade pairs,
-# view LOD factor, bounded BSS dump, candidate instanced cube draws). Changes nothing on screen. Read at start.
-# grass_guest_probe = 0
+# Increased grass grid size (menu, game version 1.4.3): the near grass grid, 32 (the game's, about 31 m) or 128 cells a
+# side (about 119 m). The grass heap and the grass map grow to fit it. On its own it shows little, as the game thins
+# the grass out within about 27 m: use it with grass_floor. Costs about 3 % fps while moving. Read at start.
+# grass_grid = 32
+# Full density radius (menu, game version 1.4.3), in metres, 0 to 120: grass blades, flowers and turf nearer than this
+# keep their full density, and their fall-off starts this far out, so the grass near you no longer pops in and out as
+# you move. Stones, fallen leaves and ground cover keep the game's fall-off. Beyond 31 m it needs grass_grid = 128.
+# 80 m with the big grid costs about 15 % fps while moving through tall grass (CPU time). 0 is the game's.
+# grass_floor = 0
+# Max grass density (menu, game version 1.4.3), in percent of the game's, 0 to 100: the most of each grass cell those
+# families draw inside the full density radius (and where the fall-off starts beyond it). Only acts with grass_floor
+# above 0. 50 is close to what the game shows at a medium distance; lower values save GPU time.
+# grass_max_density = 50
 # Draw distance for static scenery (terrain props, trees, rocks, ruins, caves): scales the display and load radii
 # (1.20x, 1.35x, 1.50x) and widens the LOD middle band (50 -> 60, 70, 80 m). Display radius capped at 1000 m;
 # load radius at least 20 m beyond display and capped at 1050 m. To avoid Panic Blood Moons with high grass range

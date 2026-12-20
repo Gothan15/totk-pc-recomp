@@ -1049,18 +1049,14 @@ static void tab_graphics(float scale) {
     static const char *const aniso[] = {"game", "2", "4", "8", "16"};
     const char *aniso_names[] = {menu_text(UI_MENU_ANISO_GAME), "2x", "4x", "8x", "16x"};
     opt_choice_list("TOTK_ANISO", UI_MENU_ANISO, aniso, aniso_names, 5, UI_MENU_ANISO_DESC);
+    opt_group(UI_MENU_GRASS_GROUP);
     row_grass_range();
     opt_toggle("TOTK_GRASS_CLAMP_BYPASS", UI_MENU_GRASS_CLAMP_BYPASS, UI_MENU_GRASS_CLAMP_BYPASS_DESC);
-    {
-        static const char *const boost_vals[] = {"off", "125", "150", "200"};
-        const char *boost_names[] = {menu_text(UI_MENU_OFF), "x1.25", "x1.50", "x2.00"};
-        const char *boost_cur = cfg_value("TOTK_GRASS_BLADE_BOOST");
-        int boost_idx = !strcmp(boost_cur, "125") || !strcmp(boost_cur, "1") ? 1
-                        : !strcmp(boost_cur, "150") ? 2 : !strcmp(boost_cur, "200") ? 3 : 0;
-        opt_choice_list("TOTK_GRASS_BLADE_BOOST", UI_MENU_GRASS_BLADE_BOOST, boost_vals, boost_names, 4,
-                        UI_MENU_GRASS_BLADE_BOOST_DESC, boost_idx);
-    }
-    opt_toggle("TOTK_GRASS_GUEST_PROBE", UI_MENU_GRASS_GUEST_PROBE, UI_MENU_GRASS_GUEST_PROBE_DESC);
+    bool big = cfg_int("TOTK_GRASS_GRID") > 32;
+    if (opt_toggle_text("##grass_big_grid", menu_text(UI_MENU_GRASS_BIG_GRID), menu_text(UI_MENU_GRASS_BIG_GRID_DESC), big))
+        cfg_set("TOTK_GRASS_GRID", big ? "32" : "128"), opt_save_soon();
+    opt_slider("TOTK_GRASS_FLOOR", UI_MENU_GRASS_FLOOR, 0.0f, 120.0f, UI_MENU_GRASS_FLOOR_DESC, 5.0f, "%.0f m");
+    opt_slider("TOTK_GRASS_MAX_DENSITY", UI_MENU_GRASS_MAX_DENSITY, 0.0f, 100.0f, UI_MENU_GRASS_MAX_DENSITY_DESC, 5.0f, "%.0f %%");
     row_draw_distance();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     row_shadow_res();
