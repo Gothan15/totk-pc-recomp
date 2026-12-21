@@ -422,8 +422,61 @@ void grass_grid_init(void) {
     rt_log("grass: grid %llu x %llu cells", (unsigned long long)n, (unsigned long long)n);
 }
 
+
+// TOTK_GRASS_CENSUS (experimental, live, off): queue and instance census. The grid update (main+0x35bc50)
+// already tests each cell's world AABB against the view frustum planes and an occlusion grid before queueing
+// it (disassembly 2026-12-20), so a second frustum reject at the grassfloor share sites would mostly repeat
+// that work; what was missing is how much survives. With the big grid the queue blocks live on the patch
+// page (+400, layer*32 + q*8; count at block+8, entries at block+12); sample them each present and log
+// mean/max per layer and queue every 600 presents, with the count==36 instanced draws vk_exec_draw reports.
+static _Atomic unsigned long long census_draws, census_instances;
+static _Atomic unsigned census_max;
+static int census_cached;
+int grass_census_on(void) {
+    static unsigned seen;
+    static int read;
+    unsigned v = cfg_version();
+    if (!read || v != seen) read = 1, seen = v, census_cached = cfg_bool("TOTK_GRASS_CENSUS");
+    return census_cached;
+}
+void grass_census_draw(unsigned instances) {
+    if (!grass_census_on()) return;
+    atomic_fetch_add_explicit(&census_draws, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&census_instances, instances, memory_order_relaxed);
+    unsigned m = atomic_load_explicit(&census_max, memory_order_relaxed);
+    while (instances > m && !atomic_compare_exchange_weak_explicit(&census_max, &m, instances, memory_order_relaxed, memory_order_relaxed)) {
+    }
+}
+static void grass_census_present(void) {
+    static unsigned frames;
+    static unsigned long long sum[3][3];
+    static unsigned peak[3][3];
+    if (!grass_census_on()) { frames = 0; return; }
+    uint64_t *tab = rt_patch_page() ? (uint64_t *)((uint8_t *)rt_patch_page() + 400) : NULL;
+    for (int layer = 0; layer < 3; layer++)
+        for (int q = 0; q < 3; q++) {
+            uint64_t block = tab ? tab[layer * 4 + q] : 0;
+            unsigned count = block ? *(volatile uint32_t *)((uint8_t *)(uintptr_t)block + 8) : 0;
+            if (count > 16384) count = 16384;   // a stale read mid-reset cannot exceed the grid
+            sum[layer][q] += count;
+            if (count > peak[layer][q]) peak[layer][q] = count;
+        }
+    if (++frames < 600) return;
+    unsigned long long draws = atomic_exchange_explicit(&census_draws, 0, memory_order_relaxed);
+    unsigned long long instances = atomic_exchange_explicit(&census_instances, 0, memory_order_relaxed);
+    unsigned max_inst = atomic_exchange_explicit(&census_max, 0, memory_order_relaxed);
+    rt_log("grass_census: queues mean/max L0 %llu/%u %llu/%u %llu/%u L1 %llu/%u %llu/%u %llu/%u L2 %llu/%u %llu/%u %llu/%u; cube draws %llu (%.1f/present), instances %llu (%.1f/present), max %u",
+           sum[0][0] / frames, peak[0][0], sum[0][1] / frames, peak[0][1], sum[0][2] / frames, peak[0][2],
+           sum[1][0] / frames, peak[1][0], sum[1][1] / frames, peak[1][1], sum[1][2] / frames, peak[1][2],
+           sum[2][0] / frames, peak[2][0], sum[2][1] / frames, peak[2][1], sum[2][2] / frames, peak[2][2],
+           draws, (double)draws / frames, instances, (double)instances / frames, max_inst);
+    frames = 0;
+    memset(sum, 0, sizeof sum), memset(peak, 0, sizeof peak);
+}
+
 void frame_step_present(uint64_t display_ns, int interval) {
     grass_floor_live();
+    grass_census_present();
     frame_limit_live();
     // Account for the step the presented frame ran with, before publishing the next one. A reset keeps
     // the previous step on the patch page, so timed and untimed input must both count it.

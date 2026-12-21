@@ -224,6 +224,7 @@ static const char *const known[] = {
     "GPU",
     "GPU_INDEX",
     "GPU_NAME",
+    "GRASS_CENSUS",
     "GRASS_CLAMP_BYPASS",
     "GRASS_FLOOR",
     "GRASS_GRID",
@@ -597,6 +598,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"AO_DEBUG", "display"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
+    {"GRASS_CENSUS", "display"},
     {"GRASS_CLAMP_BYPASS", "display"},
     {"GRASS_FLOOR", "display"},
     {"GRASS_GRID", "display"},
@@ -868,6 +870,7 @@ static const CfgMeta metas[] = {
     {"GRASS_GRID", "32", "32|128", RESTART},
     {"GRASS_MAX_DENSITY", "50", "0..100", LIVE},
     {"GRASS_RANGE", "100", "50..400", RESTART},
+    {"GRASS_CENSUS", "0", "0|1", LIVE},
     {"GRASS_CLAMP_BYPASS", "0", "0|1", RESTART},   // patches-v143 set grassclamp: blades past the 0.2454 LOD floor
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"RESHADE_DEPTH", "0", "0|1", RESTART},   // vk_reshade.c, reshade_link.cpp

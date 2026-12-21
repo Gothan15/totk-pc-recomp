@@ -252,6 +252,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_MAX_DENSITY] = "Max grass density",
     [UI_MENU_GRASS_MAX_DENSITY_DESC] = "The maximum density for grass blades inside the Full density radius. 50 % is "
                                        "recommended.",
+    [UI_MENU_GRASS_CENSUS] = "Grass census (experimental)",
+    [UI_MENU_GRASS_CENSUS_DESC] = "Experimental. Logs grass queue sizes and instanced cube draws every 600 presents, to measure how many cells and instances the game really queues after its own frustum and occlusion tests. No visual change.",
     [UI_MENU_GRASS_CLAMP_BYPASS] = "Grass blades past the LOD clamp (experimental)",
     [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Removes the game's 0.2454 grass LOD floor at the clamp sites located so far (all 23 load sites), so a 400 % grass map can reach blades x2 (about 125 m) at 16:9 instead of x1.55 (about 97 m). Needs grass_range above 240 % to change anything at 16:9. Restart to apply.\nPerformance: about 1.66x the blade area of x1.55 where it applies; noticeable on weak GPUs.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
@@ -5614,6 +5616,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_MAX_DENSITY] = "Densidad máxima de la hierba",
     [UI_MENU_GRASS_MAX_DENSITY_DESC] = "La densidad máxima de las briznas de hierba dentro del Radio de densidad "
                                        "completa. Se recomienda 50 %.",
+    [UI_MENU_GRASS_CENSUS] = "Censo de hierba (experimental)",
+    [UI_MENU_GRASS_CENSUS_DESC] = "Experimental. Registra cada 600 presentaciones el tamaño de las colas de hierba y los draws instanciados de cubo, para medir cuántas celdas e instancias encola de verdad el juego tras sus propias pruebas de frustum y oclusión. Sin cambio visual.",
     [UI_MENU_GRASS_CLAMP_BYPASS] = "Briznas más allá del clamp LOD (experimental)",
     [UI_MENU_GRASS_CLAMP_BYPASS_DESC] = "Experimental. Quita el suelo LOD de hierba 0,2454 del juego en los sitios de clamp localizados hasta ahora (los 23 sitios de carga), para que un mapa de hierba al 400 % llegue a briznas x2 (unos 125 m) a 16:9 en vez de x1,55 (unos 97 m). Necesita grass_range por encima de 240 % para cambiar algo a 16:9. Reiniciar para aplicar.\nRendimiento: unas 1,66x el área de briznas de x1,55 donde aplica; notable en GPU débiles.",
     [UI_MENU_WATER_REFLECTIONS] = "Reflejos en el agua",
