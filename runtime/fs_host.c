@@ -643,6 +643,7 @@ int fs_save_copy_slot(const char *slot, const char *dst) {
 // operation, so the slot cannot change under it; open captured writers are counted and publish refuses while any
 // is still open.
 static uint32_t host_path_kind(const char *path, char *out, size_t cap, int *kind);
+static void ready(void);
 static PlatMutex cap_lock = PLAT_MUTEX_INIT;
 static int cap_state, cap_slot = -1, cap_writers, cap_files;
 static char cap_dst[PATH_CAP], cap_why[160];
