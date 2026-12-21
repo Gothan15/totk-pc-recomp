@@ -48,10 +48,16 @@ float ao_distance_fade(float z) {
 float ao_curve(float ao) { return ao * ao * (3.0 - 2.0 * ao); }
 // AO occludes ambient light only. Where the sun reaches a surface turned toward it, most of its colour is
 // direct light the occlusion must not take away, so the occlusion is scaled down by up to 70% there; in
-// shadow, turned away, underground or with no visibility bound it keeps its full weight. pc.env.y ramps the
-// term in with the returning visibility, as the contact strength ramps, so a lost lighting pass does not pop.
+// shadow, turned away or underground it keeps its full weight. pc.env.y is the sun ramp: positive while the
+// visibility is bound, negative while the host failed to recognise the lighting pass for a frame or two
+// (Ultrahand's extra passes do that). A negative ramp holds the share near its last value and decays it,
+// instead of snapping the AO to full weight for one frame and back: that snap was the AO flicker. A lasting
+// loss still decays to full weight, and a recognised pass with visibility 0 (a cave) is unaffected. The
+// contact march itself still reads vis as 0 while unbound, so no contact shadow is invented.
 float ambient_share(vec3 normal, float vis) {
-    return 1.0 - 0.7 * clamp(vis, 0.0, 1.0) * max(dot(normal, pc.light.xyz), 0.0) * clamp(pc.env.y, 0.0, 1.0);
+    float hold = clamp(abs(pc.env.y), 0.0, 1.0);
+    float v = pc.env.y < 0.0 ? 1.0 : clamp(vis, 0.0, 1.0);
+    return 1.0 - 0.7 * v * max(dot(normal, pc.light.xyz), 0.0) * hold;
 }
 // Occlusion amount to visibility: strength, curve, the one distance fade and the hour factor, with the
 // darkening capped at 60% so the visibility floor is 0.40 however strong the setting: past that AO crushes

@@ -163,10 +163,12 @@ static struct {
     int sun_missing;                   // the last march had no sun visibility
     unsigned sun_frames, sun_lines;    // marches since the visibility was last found or lost; log lines written
     unsigned sun_transitions;          // found/lost changes over the run: the summary line every 1000 of them
-    float sun_ramp;                    // contact strength scale after the visibility returns: 0, then +1/4 per march
+    float sun_ramp;                    // contact strength scale after the visibility returns: 0, then +1/4 per march;
+                                       // sent negated while missing, so the AO share holds and decays (ambient_share)
     uint64_t light_miss_frame;         // the last lighting-like pass is_lighting turned down, for the loss log line
     unsigned light_miss_ncolor, light_miss_w, light_miss_h, light_miss_level;
-    int light_miss_format;
+    unsigned light_miss_scene_w, light_miss_scene_h;   // C.scene's size when it was turned down
+    int light_miss_format, light_miss_tex, light_miss_image, light_miss_img;
     VkTextureRef encl;                 // the last enclosure cube (is_enclosure), without retaining its pin across frames
     uint64_t encl_frame;
     VkExecTarget aux[2];               // its targets 0 (object classes) and 3 (normal, smoothness) where they are
@@ -944,11 +946,17 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         // A pass with several targets that is not the lighting pass is_lighting wants: remembered so the log line
-        // for a lost sun visibility can say what the frame offered instead (target count, size, first format).
+        // for a lost sun visibility can say what the frame offered instead (target count, size, first format, and
+        // whether slot 0 carried a texture record, an image and a texture entry: an Ultrahand frame's rejected
+        // 8-target half-size pass read format 0, which alone does not say which is_lighting term refused it).
         if (C.scene.image && ex->pass_ncolor >= 4) {
             C.light_miss_frame = frame_now();
             C.light_miss_ncolor = ex->pass_ncolor, C.light_miss_w = ex->pass_w, C.light_miss_h = ex->pass_h;
             C.light_miss_format = (int)ex->color[0].format, C.light_miss_level = ex->color[0].level;
+            C.light_miss_scene_w = C.scene.width, C.light_miss_scene_h = C.scene.height;
+            C.light_miss_tex = ex->color[0].tex != NULL;
+            C.light_miss_image = ex->color[0].image != VK_NULL_HANDLE;
+            C.light_miss_img = ex->color[0].img != NULL;
         }
         if (is_composite(ex)) {
             C.pending = C.c4 != 0;
@@ -1049,10 +1057,12 @@ static void march(VkExec *ex, const VkExecJob *j) {
                        "be created), contact shadows off until it returns", C.sun_frames);
             } else if (C.light_miss_ncolor) {
                 rt_log("vk: contact shadows: no sun visibility after %u frames (last lighting-like pass, %lld frames "
-                       "ago: %u targets %ux%u, first format %d level %u; the scene is %ux%u and is_lighting wants 8 "
-                       "RGBA8 targets at half size), contact shadows off until it returns", C.sun_frames,
+                       "ago: %u targets %ux%u, first format %d level %u, slot 0 tex %d image %d img %d, scene then "
+                       "%ux%u; the scene is %ux%u and is_lighting wants 8 RGBA8 targets at half size), contact "
+                       "shadows off until it returns", C.sun_frames,
                        (long long)frame_now() - (long long)C.light_miss_frame, C.light_miss_ncolor, C.light_miss_w,
-                       C.light_miss_h, C.light_miss_format, C.light_miss_level, j->scene.width, j->scene.height);
+                       C.light_miss_h, C.light_miss_format, C.light_miss_level, C.light_miss_tex, C.light_miss_image,
+                       C.light_miss_img, C.light_miss_scene_w, C.light_miss_scene_h, j->scene.width, j->scene.height);
             } else {
                 rt_log("vk: contact shadows: no sun visibility after %u frames (no lighting-like pass seen before the "
                        "composite), contact shadows off until it returns", C.sun_frames);
@@ -1062,10 +1072,12 @@ static void march(VkExec *ex, const VkExecJob *j) {
     }
     C.sun_frames++;
     // The contact strength ramps back over four marches when the visibility returns, so a loss fades the shadows
-    // instead of popping them. A march with no visibility only halves the ramp: one missing frame in a run of good
-    // ones used to restart it from 0, which pinned an alternating loss at a quarter strength on its good frames.
-    // A lasting loss still reaches 0 in a few marches, and while it lasts the shader reads no visibility anyway.
-    C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : C.sun_ramp * 0.5f;
+    // instead of popping them. A march with no visibility decays the ramp by a quarter instead of halving it:
+    // Ultrahand's extra passes lose the visibility for exactly one march at a time, and the AO ambient share
+    // holds on the negated ramp (pc.env.y below, ambient_share in the shader), so a gentler decay keeps an
+    // alternating loss from swinging the AO between full weight and a half-ramped share. A lasting loss still
+    // reaches 0 in about ten marches, and while it lasts the contact shader reads no visibility anyway.
+    C.sun_ramp = sun ? fminf(1.0f, C.sun_ramp + 0.25f) : C.sun_ramp * 0.75f;
     if (!sun && j->pc[14] <= 0.0f && !cfg_bool("TOTK_GI") && !cfg_bool("TOTK_GLAMARYE_SHARPEN")) return;   // no AO, GI or sharpening to serve either
     VkImageView up = VK_NULL_HANDLE;
     if (j->encl.use_seq) {   // the cube may be gone by now: the weak reference says so instead of a stale pin
@@ -1235,7 +1247,7 @@ static void march(VkExec *ex, const VkExecJob *j) {
         float t = (elev + 0.02f) / 0.37f;
         t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
         pcv[24] = known ? 0.65f + 0.35f * t * t * (3.0f - 2.0f * t) : 1.0f;
-        pcv[25] = C.sun_ramp;
+        pcv[25] = sun ? C.sun_ramp : -C.sun_ramp;   // negative: no visibility bound, the AO share holds (ambient_share)
         pcv[26] = gi_snap && cfg_bool("TOTK_GI") ? (float)cfg_int("TOTK_GI_STRENGTH") / 100.0f * j->fx_fade : 0.0f;
         pcv[27] = gi_snap && cfg_bool("TOTK_GLAMARYE_SHARPEN")
                       ? (float)cfg_int("TOTK_GLAMARYE_SHARPEN_STRENGTH") / 100.0f * j->fx_fade
