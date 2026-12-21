@@ -99,6 +99,16 @@ uint32_t fs_save_commits(char *slot, size_t cap);          // commits that chang
 // Nonblocking snapshot for a pad read. Returns 0 while busy and leaves both outputs untouched.
 int fs_save_try_commits(uint32_t *count, char *slot, size_t cap);
 int fs_save_copy_slot(const char *slot, const char *dst);  // a folder of the newest save to dst, atomically; the old dst kept as dst.prev
+// Experimental own-slot quick save (quicksave.c): while armed, the first save slot the game writes is captured into
+// <profile>/quicksave/slot.new instead of the working copy; a write to another slot or outside a slot aborts the
+// capture and is refused, so no real slot is half-written. Commit makes it ready; publish validates caption/progress,
+// digests the tree (slot.digest) and rotates slot -> slot.prev atomically. Abort discards slot.new.
+enum { FS_CAPTURE_NONE, FS_CAPTURE_ARMED, FS_CAPTURE_READY, FS_CAPTURE_ERROR };
+int fs_save_capture_begin(void);                           // 0 armed, -1 refused (already active or save busy)
+int fs_save_capture_state(char *slot, size_t cap, char *why, size_t why_cap);
+int fs_save_capture_publish(char *slot, size_t cap, char *dst, size_t dst_cap);
+void fs_save_capture_abort(const char *why);
+int fs_save_capture_verify(const char *dir);               // 1 ok or legacy (no digest), 0 digest mismatch
 void fs_save_read_from(const char *dir);                   // quick load: reads of save:/slot_NN/<file> open dir/<file>
                                                            // while dir is set; NULL ends it
 void fs_save_read_from_slot(const char *dir, int slot);    // as fs_save_read_from, but only reads of slot_<slot>

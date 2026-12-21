@@ -728,6 +728,10 @@
 # are redirected while the pause menu and the list are open, and no game slot is written. 0 shows the real
 # autosave in the list again (the quick load key still loads the quick save). Changes while the game runs.
 # quicksave_in_list = 1
+# Experimental: capture the quick-save autosave write into the quick save folder instead of a real autosave slot,
+# so no autosave is replaced. A write to another slot aborts and nothing is published. 0 (the default) is the
+# copy-after-autosave behaviour above. Changes while the game runs.
+# quicksave_own_slot = 0
 # The keys of quick save and quick load: a key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons,
 # ...) or none; the Controls tab sets them by pressing the key. An unknown name is logged and the default is used.
 # Changes while the game runs.

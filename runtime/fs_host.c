@@ -27,6 +27,7 @@
 #include "host.h"
 #include "platform/platform.h"
 #include "romfs_path.h"
+#include "sha256.h"
 
 #define TOTK_APPLICATION_ID 0x0100f2c0115b6000ull
 #define FILE_BASE 0x200000000ull
@@ -40,7 +41,7 @@
 enum { M_FREE, M_SAVE, M_TEMP, M_CACHE, M_SAVE_RO, M_SDCARD };
 
 typedef struct { int kind; char name[32]; char root[1024]; } Mount;
-typedef struct { PlatFile *h; int mode, save; } File;   // h NULL = free; save: on a save-data mount
+typedef struct { PlatFile *h; int mode, save, captured; } File;   // h NULL = free; save: on a save-data mount; captured: in slot.new
 typedef struct { char *name; int kind; uint64_t size; } Listed;
 typedef struct { Listed *e; int n, next, mode, used; } Dir;   // the directory's entries at open; used 0 = free
 
@@ -632,6 +633,277 @@ int fs_save_copy_slot(const char *slot, const char *dst) {
     return bad ? -1 : 0;
 }
 
+
+// ---- experimental own-slot quick save capture (quicksave.c, fs.h)
+// While armed, the first save slot the game writes is seeded into <profile>/quicksave/slot.new from the working
+// copy and every later operation on that slot is redirected there; reads of it see the captured files. A write to
+// another slot, or to save data outside a slot, aborts the capture and is refused rather than landing in the real
+// save, so an unexpected writer cannot leave a real slot half-written. Commit marks the capture ready; publish
+// validates and digests the tree and rotates slot -> slot.prev. The capture lock is held across each redirected
+// operation, so the slot cannot change under it; open captured writers are counted and publish refuses while any
+// is still open.
+static uint32_t host_path_kind(const char *path, char *out, size_t cap, int *kind);
+static PlatMutex cap_lock = PLAT_MUTEX_INIT;
+static int cap_state, cap_slot = -1, cap_writers, cap_files;
+static char cap_dst[PATH_CAP], cap_why[160];
+static uint64_t cap_bytes;
+
+static void cap_fail_locked(const char *why) {
+    if (cap_state == FS_CAPTURE_ARMED || cap_state == FS_CAPTURE_READY) {
+        cap_state = FS_CAPTURE_ERROR;
+        snprintf(cap_why, sizeof cap_why, "%s", why);
+        rt_log("fs: quicksave capture aborted: %s", why);
+    }
+}
+
+// "save:/slot_01/caption.sav" -> slot 1, rest "/caption.sav"; "save:/slot_01" -> rest "". 1 when it is a slot path.
+static int cap_parse_slot(const char *path, int *slot, const char **rest) {
+    const char *colon = path ? strchr(path, ':') : NULL;
+    if (!colon || strncmp(colon, ":/slot_", 7)) return 0;
+    const char *d = colon + 7;
+    if (*d < '0' || *d > '9') return 0;
+    int n = 0;
+    while (*d >= '0' && *d <= '9') { if (n < 1000) n = n * 10 + (*d - '0'); d++; }
+    if (*d && *d != '/') return 0;
+    *slot = n, *rest = d;
+    return 1;
+}
+
+static int cap_seed_locked(int slot) {
+    char name[32];
+    snprintf(name, sizeof name, "slot_%02d", slot);
+    char *src = join(work_root, name);
+    int n = 0, linked = 0;
+    uint64_t bytes = 0;
+    int bad = remove_tree(cap_dst);
+    if (!bad && plat_fs_kind(src) == PLAT_FS_DIR) bad = copy_tree(src, cap_dst, NULL, 1, &n, &linked, &bytes);
+    else if (!bad) bad = plat_fs_mkdir(cap_dst) != 0 && plat_fs_kind(cap_dst) != PLAT_FS_DIR;
+    free(src);
+    if (bad) cap_fail_locked("the captured slot could not be seeded into slot.new");
+    else rt_log("fs: quicksave capture: slot_%02d seeded into %s (%d files)", slot, cap_dst, n);
+    return bad ? -1 : 0;
+}
+
+// Resolve path under the capture, cap_lock held. 1 redirected to out, 0 normal path in out, -1 refused (aborted).
+// write: the operation changes save data. Reads of other slots and of non-slot save data stay normal.
+static int cap_resolve_locked(const char *path, char *out, size_t cap, int write) {
+    int kind = M_FREE;
+    uint32_t r = host_path_kind(path, out, cap, &kind);
+    if (r) return 0;   // the caller reports the path error as before
+    if (kind != M_SAVE) {
+        if (write && kind == M_SAVE_RO) { cap_fail_locked("a write to the read-only save mount"); return -1; }
+        return 0;
+    }
+    if (write && cap_state == FS_CAPTURE_ERROR) return -1;   // stay refused until quicksave discards the capture
+    int slot;
+    const char *rest;
+    if (!cap_parse_slot(path, &slot, &rest)) {
+        if (write) { cap_fail_locked("a save write outside a slot"); return -1; }
+        return 0;
+    }
+    if (!write && cap_slot < 0) return 0;
+    if (!write && slot != cap_slot) return 0;
+    if (write && cap_slot < 0) {
+        cap_slot = slot;
+        if (cap_seed_locked(slot)) return -1;
+    }
+    if (slot != cap_slot) {
+        char why[96];
+        snprintf(why, sizeof why, "a write to slot_%02d while capturing slot_%02d", slot, cap_slot);
+        cap_fail_locked(why);
+        return -1;
+    }
+    if (snprintf(out, cap, "%s%s", cap_dst, rest) >= (int)cap) {
+        cap_fail_locked("the captured path is too long");
+        return -1;
+    }
+    return 1;
+}
+
+// Begin one operation: when a capture is armed or ready, cap_lock is held until cap_end_op. Returns as
+// cap_resolve_locked; *held says the caller must call cap_end_op, *captured that out is in slot.new.
+static int cap_begin_op(const char *path, char *out, size_t cap, int write, int *held, int *captured) {
+    *held = 0, *captured = 0;
+    plat_mutex_lock(&cap_lock);
+    if (cap_state == FS_CAPTURE_NONE) {
+        plat_mutex_unlock(&cap_lock);
+        return 0;
+    }
+    *held = 1;
+    int r = cap_resolve_locked(path, out, cap, write);
+    *captured = r == 1;
+    return r;
+}
+static void cap_end_op(int held) { if (held) plat_mutex_unlock(&cap_lock); }
+
+int fs_save_capture_begin(void) {
+    ready();
+    if (fs_save_busy()) return -1;
+    plat_mutex_lock(&cap_lock);
+    if (cap_state == FS_CAPTURE_ARMED || cap_state == FS_CAPTURE_READY) {
+        plat_mutex_unlock(&cap_lock);
+        return -1;
+    }
+    char dir[PATH_CAP];
+    int bad = snprintf(dir, sizeof dir, "%s/quicksave", profile) >= (int)sizeof dir ||
+              snprintf(cap_dst, sizeof cap_dst, "%s/quicksave/slot.new", profile) >= (int)sizeof cap_dst;
+    if (!bad) { make_dirs(dir); bad = remove_tree(cap_dst); }
+    if (bad) {
+        plat_mutex_unlock(&cap_lock);
+        return -1;
+    }
+    cap_state = FS_CAPTURE_ARMED, cap_slot = -1, cap_writers = 0, cap_files = 0, cap_bytes = 0, cap_why[0] = 0;
+    plat_mutex_unlock(&cap_lock);
+    rt_log("fs: quicksave capture armed: the next slot written goes to %s", cap_dst);
+    return 0;
+}
+
+int fs_save_capture_state(char *slot, size_t cap, char *why, size_t why_cap) {
+    plat_mutex_lock(&cap_lock);
+    int state = cap_state == FS_CAPTURE_READY && cap_writers > 0 ? FS_CAPTURE_ARMED : cap_state;
+    if (slot && cap) snprintf(slot, cap, cap_slot >= 0 ? "slot_%02d" : "", cap_slot);
+    if (why && why_cap) snprintf(why, why_cap, "%s", cap_why);
+    plat_mutex_unlock(&cap_lock);
+    return state;
+}
+
+void fs_save_capture_abort(const char *why) {
+    plat_mutex_lock(&cap_lock);
+    if (cap_state != FS_CAPTURE_NONE) {
+        rt_log("fs: quicksave capture discarded (%s): slot_%02d, %d files, %.1f KiB", why ? why : "aborted",
+               cap_slot, cap_files, cap_bytes / 1024.0);
+        remove_tree(cap_dst);
+        char digest[PATH_CAP + 16];
+        if (snprintf(digest, sizeof digest, "%s.digest", cap_dst) < (int)sizeof digest) remove_tree(digest);
+    }
+    cap_state = FS_CAPTURE_NONE, cap_slot = -1, cap_writers = 0;
+    plat_mutex_unlock(&cap_lock);
+}
+
+// SHA-256 of a slot tree: sorted relative names, sizes and bytes. Also counts files and bytes.
+static int cap_digest_tree(const char *dir, const char *rel, Sha256 *h, int *nfiles, uint64_t *bytes) {
+    Listing l;
+    if (list_dir(dir, &l)) return -1;
+    qsort(l.e, (size_t)l.n, sizeof *l.e, listed_cmp);
+    int bad = 0;
+    for (int i = 0; i < l.n && !bad; i++) {
+        if (l.e[i].kind == PLAT_FS_LINK) continue;
+        char child_rel[PATH_CAP];
+        if (snprintf(child_rel, sizeof child_rel, "%s%s%s", rel, *rel ? "/" : "", l.e[i].name) >=
+            (int)sizeof child_rel) { bad = 1; break; }
+        char *child = join(dir, l.e[i].name);
+        if (l.e[i].kind == PLAT_FS_DIR) {
+            sha256_update(h, child_rel, strlen(child_rel) + 1);
+            bad = cap_digest_tree(child, child_rel, h, nfiles, bytes);
+        } else {
+            PlatFile *f = plat_fs_open(child, 0, NULL);
+            if (!f) bad = 1;
+            else {
+                uint64_t size = l.e[i].size;
+                sha256_update(h, child_rel, strlen(child_rel) + 1);
+                sha256_update(h, &size, sizeof size);
+                uint8_t *buf = malloc(COPY_CHUNK);
+                need(buf != NULL, "digest buffer");
+                for (uint64_t at = 0; !bad;) {
+                    int64_t got = plat_file_pread(f, buf, COPY_CHUNK, at);
+                    if (got < 0) bad = 1;
+                    else if (!got) break;
+                    else sha256_update(h, buf, (size_t)got), at += (uint64_t)got;
+                }
+                free(buf);
+                plat_file_close(f);
+                (*nfiles)++, *bytes += size;
+            }
+        }
+        free(child);
+    }
+    listing_free(l.e, l.n);
+    return bad ? -1 : 0;
+}
+
+static int cap_digest(const char *dir, char hex[65], int *nfiles, uint64_t *bytes) {
+    Sha256 h;
+    sha256_init(&h);
+    *nfiles = 0, *bytes = 0;
+    if (cap_digest_tree(dir, "", &h, nfiles, bytes)) return -1;
+    uint8_t d[32];
+    sha256_final(&h, d);
+    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", d[i]);
+    return 0;
+}
+
+int fs_save_capture_verify(const char *dir) {
+    char digest_path[PATH_CAP + 16], want[128] = "", hex[65];
+    if (snprintf(digest_path, sizeof digest_path, "%s.digest", dir) >= (int)sizeof digest_path) return 0;
+    PlatFile *f = plat_fs_open(digest_path, 0, NULL);
+    if (!f) return 1;   // a quick save from before digests: load it as before
+    int64_t got = plat_file_pread(f, want, sizeof want - 1, 0);
+    plat_file_close(f);
+    if (got < 64) return 0;
+    want[64] = 0;
+    int nfiles;
+    uint64_t bytes;
+    return !cap_digest(dir, hex, &nfiles, &bytes) && !strcmp(hex, want);
+}
+
+int fs_save_capture_publish(char *slot, size_t cap, char *dst, size_t dst_cap) {
+    plat_mutex_lock(&cap_lock);
+    char final_dir[PATH_CAP], prev[PATH_CAP], staging_digest[PATH_CAP + 16], final_digest[PATH_CAP + 16],
+        prev_digest[PATH_CAP + 16];
+    int bad = cap_state != FS_CAPTURE_READY || cap_writers > 0 ||
+              snprintf(final_dir, sizeof final_dir, "%s/quicksave/slot", profile) >= (int)sizeof final_dir ||
+              snprintf(prev, sizeof prev, "%s/quicksave/slot.prev", profile) >= (int)sizeof prev ||
+              snprintf(staging_digest, sizeof staging_digest, "%s.digest", cap_dst) >= (int)sizeof staging_digest ||
+              snprintf(final_digest, sizeof final_digest, "%s.digest", final_dir) >= (int)sizeof final_digest ||
+              snprintf(prev_digest, sizeof prev_digest, "%s.digest", prev) >= (int)sizeof prev_digest;
+    // A complete slot: caption and progress present and non-empty, a sane total size.
+    const char *need_files[2] = {"caption.sav", "progress.sav"};
+    for (int i = 0; !bad && i < 2; i++) {
+        char *p = join(cap_dst, need_files[i]);
+        Listing one;
+        bad = plat_fs_kind(p) != PLAT_FS_FILE || list_dir(cap_dst, &one);
+        if (!bad) {
+            bad = 1;
+            for (int k = 0; k < one.n; k++)
+                if (!strcmp(one.e[k].name, need_files[i]) && one.e[k].size > 0) bad = 0;
+            listing_free(one.e, one.n);
+        }
+        free(p);
+    }
+    char hex[65];
+    int nfiles = 0;
+    uint64_t bytes = 0;
+    if (!bad) bad = cap_digest(cap_dst, hex, &nfiles, &bytes) || nfiles < 2 || bytes > (64ull << 20);
+    if (!bad) bad = !plat_file_write_atomic(staging_digest, hex, 64);
+    if (bad) {
+        rt_log("fs: quicksave capture publish refused: state %d, writers %d, files %d, bytes %llu", cap_state,
+               cap_writers, nfiles, (unsigned long long)bytes);
+        plat_mutex_unlock(&cap_lock);
+        return -1;
+    }
+    if (exists(final_dir)) {
+        bad = remove_tree(prev) || remove_tree(prev_digest) || move_dir(final_dir, prev, MOVE_TRIES);
+        if (!bad && exists(final_digest)) bad = move_dir(final_digest, prev_digest, MOVE_TRIES);
+        if (!bad && move_dir(cap_dst, final_dir, MOVE_TRIES)) {
+            move_dir(prev, final_dir, MOVE_TRIES);
+            if (exists(prev_digest)) move_dir(prev_digest, final_digest, MOVE_TRIES);
+            bad = 1;
+        }
+    } else {
+        bad = move_dir(cap_dst, final_dir, MOVE_TRIES);
+    }
+    if (!bad) bad = move_dir(staging_digest, final_digest, MOVE_TRIES);
+    if (!bad) {
+        if (slot && cap) snprintf(slot, cap, "slot_%02d", cap_slot);
+        if (dst && dst_cap) snprintf(dst, dst_cap, "%s", final_dir);
+        rt_log("fs: quicksave capture published: slot_%02d, %d files, %.1f KiB, sha256 %.16s..., no real slot written",
+               cap_slot, nfiles, bytes / 1024.0, hex);
+        cap_state = FS_CAPTURE_NONE, cap_slot = -1;
+    }
+    plat_mutex_unlock(&cap_lock);
+    return bad ? -1 : 0;
+}
+
 // caption.sav's mtime in slot_<slot> of the newest save (quicksave.c ranks the quick save among the load
 // list's entries by it), 0 when there is none
 int64_t fs_save_slot_caption_mtime(int slot) {
@@ -955,7 +1227,15 @@ static uint32_t commit(const char *name) {
         if (name && mounts[i].kind && !strcmp(mounts[i].name, name)) found = 1, save = mounts[i].kind == M_SAVE;
     plat_mutex_unlock_shared(&lock);
     if (!found) return FS_R_PATH_NOT_FOUND;
-    if (save) return save_commit();   // durability comes from the staging copy, not the working copy's handles
+    if (save) {
+        plat_mutex_lock(&cap_lock);
+        if (cap_state == FS_CAPTURE_ARMED) {
+            if (cap_slot < 0) cap_fail_locked("Commit before any slot was written");
+            else cap_state = FS_CAPTURE_READY, rt_log("fs: quicksave capture ready: slot_%02d, %d files", cap_slot, cap_files);
+        }
+        plat_mutex_unlock(&cap_lock);
+        return save_commit();
+    }   // durability comes from the staging copy, not the working copy's handles
     plat_mutex_lock_shared(&lock);
     for (int i = 0; i < NFILES; i++)
         if (files[i].h && (files[i].mode & FS_OPEN_WRITE)) plat_file_fsync(files[i].h);
@@ -1028,27 +1308,33 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     int kind = M_FREE;
     uint32_t r = host_path_kind(path, p, sizeof p, &kind);
     if (r) return r;
-    if (kind == M_SAVE && !(mode & FS_OPEN_WRITE) && plat_cas32(&read_from_on, 0, 0))
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, (mode & FS_OPEN_WRITE) != 0, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    if (!captured && kind == M_SAVE && !(mode & FS_OPEN_WRITE) && plat_cas32(&read_from_on, 0, 0))
         redirect_slot_read(path, p, sizeof p);
-    if (plat_fs_kind(p) != PLAT_FS_FILE) return FS_R_PATH_NOT_FOUND;
-    if (kind == M_SAVE_RO && (mode & FS_OPEN_WRITE)) return FS_R_UNSUPPORTED_OPEN;
-    int save_writer = kind == M_SAVE && (mode & FS_OPEN_WRITE);
+    if (plat_fs_kind(p) != PLAT_FS_FILE) { cap_end_op(held); return FS_R_PATH_NOT_FOUND; }
+    if (kind == M_SAVE_RO && (mode & FS_OPEN_WRITE)) { cap_end_op(held); return FS_R_UNSUPPORTED_OPEN; }
+    int save_writer = kind == M_SAVE && (mode & FS_OPEN_WRITE) && !captured;
     int err = 0;
     PlatFile *f = plat_fs_open(p, (mode & FS_OPEN_WRITE) != 0, &err);
-    if (!f) return fs_result(err);
+    if (!f) { cap_end_op(held); return fs_result(err); }
     plat_mutex_lock(&lock);
     for (int i = 0; i < NFILES; i++)
         if (!files[i].h) {
-            files[i] = (File){f, mode, save_writer};
+            files[i] = (File){f, mode, save_writer, captured};
             *out = FILE_BASE + (uint64_t)i;
             plat_mutex_unlock(&lock);
             if (save_writer) {
                 plat_inc32(&save_writers);
                 save_touched();
             }
+            if (captured && (mode & FS_OPEN_WRITE)) cap_writers++;   // cap_lock still held
+            cap_end_op(held);
             return 0;
         }
     plat_mutex_unlock(&lock);
+    cap_end_op(held);
     rt_fatal("fs: host file handle table full (%d)", NFILES);
 }
 
@@ -1141,10 +1427,15 @@ static void close_file(uint64_t h) {
         plat_mutex_unlock(&lock);
         rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
     }
-    int save = slot->save;
+    int save = slot->save, captured = slot->captured && (slot->mode & FS_OPEN_WRITE);
     *slot = (File){0};
     plat_mutex_unlock(&lock);
     plat_file_close(f);
+    if (captured) {
+        plat_mutex_lock(&cap_lock);
+        if (cap_writers > 0) cap_writers--;
+        plat_mutex_unlock(&cap_lock);
+    }
     if (save) {
         save_touched();
         plat_dec32(&save_writers);
@@ -1154,24 +1445,34 @@ static void close_file(uint64_t h) {
 static uint32_t create_file(const char *path, int64_t size) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
-    if (r) return r;
-    if (size < 0) return FS_R_INVALID_ARGUMENT;
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, 1, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = captured ? 0 : save_change_path(path, p, sizeof p);
+    if (r) { cap_end_op(held); return r; }
+    if (size < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
     int err = 0;
     PlatFile *f = plat_fs_create(p, &err);
-    if (!f) return fs_result(err);
+    if (!f) { cap_end_op(held); return fs_result(err); }
     err = size ? plat_file_set_size(f, (uint64_t)size) : 0;
     plat_file_close(f);
+    if (captured && !err) cap_files++, cap_bytes += size > 0 ? (uint64_t)size : 0;
+    cap_end_op(held);
     return fs_result(err);
 }
 
 static uint32_t delete_file(const char *path) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
-    if (r) return r;
-    if (plat_fs_kind(p) == PLAT_FS_DIR) return FS_R_INVALID_ARGUMENT;   // DeleteFile on a directory
-    return fs_result(plat_fs_unlink(p));
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, 1, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = captured ? 0 : save_change_path(path, p, sizeof p);
+    if (r) { cap_end_op(held); return r; }
+    if (plat_fs_kind(p) == PLAT_FS_DIR) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    r = fs_result(plat_fs_unlink(p));
+    cap_end_op(held);
+    return r;
 }
 
 // A rename on the RomFS changes it; one from or to the RomFS crosses mounts.
@@ -1184,22 +1485,41 @@ static uint32_t rename_file(const char *from, const char *to) {
     uint32_t rr = rename_romfs(from, to);
     if (rr) return rr;
     char a[PATH_CAP], b[PATH_CAP];
-    uint32_t r = save_change_path(from, a, sizeof a);
-    if (!r) r = host_path(to, b, sizeof b);
-    if (r) return r;
+    int held = 0, cap_a = 0, cap_b = 0;
+    plat_mutex_lock(&cap_lock);
+    if (cap_state != FS_CAPTURE_NONE) {
+        held = 1;
+        int ra = cap_resolve_locked(from, a, sizeof a, 1);
+        int rb = ra < 0 ? -1 : cap_resolve_locked(to, b, sizeof b, 1);
+        if (ra < 0 || rb < 0 || (ra == 1) != (rb == 1)) {
+            if (ra >= 0 && rb >= 0) cap_fail_locked("a rename across the captured slot boundary");
+            cap_end_op(held);
+            return FS_R_INVALID_ARGUMENT;
+        }
+        cap_a = cap_b = ra == 1;
+    } else plat_mutex_unlock(&cap_lock);
+    uint32_t r = cap_a ? 0 : save_change_path(from, a, sizeof a);
+    if (!r && !cap_b) r = host_path(to, b, sizeof b);
+    if (r) { cap_end_op(held); return r; }
     size_t n = strcspn(from, ":");
-    if (strcspn(to, ":") != n || strncmp(from, to, n)) return FS_R_INVALID_PATH;   // across mounts
-    if (exists(b)) return FS_R_ALREADY_EXISTS;
-    return fs_result(plat_fs_rename(a, b, 0));
+    if (strcspn(to, ":") != n || strncmp(from, to, n)) { cap_end_op(held); return FS_R_INVALID_PATH; }
+    if (exists(b)) { cap_end_op(held); return FS_R_ALREADY_EXISTS; }
+    r = fs_result(plat_fs_rename(a, b, 0));
+    cap_end_op(held);
+    return r;
 }
 
 static uint32_t entry_type(int *out, const char *path) {
     if (romfs_owns(path)) return romfs_entry_type(out, path);
     char p[PATH_CAP];
-    uint32_t r = host_path(path, p, sizeof p);
-    if (r) return r;
-    if (!out) return FS_R_INVALID_ARGUMENT;
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, 0, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = captured ? 0 : host_path(path, p, sizeof p);
+    if (r) { cap_end_op(held); return r; }
+    if (!out) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
     int kind = plat_fs_kind(p);
+    cap_end_op(held);
     if (kind == PLAT_FS_MISSING) return FS_R_PATH_NOT_FOUND;
     *out = kind == PLAT_FS_DIR ? FS_ENTRY_DIRECTORY : FS_ENTRY_FILE;
     return 0;
@@ -1212,9 +1532,13 @@ _Static_assert(sizeof(DirectoryEntry) == 0x310, "nn::fs::DirectoryEntry");
 static uint32_t create_directory(const char *path) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
-    if (r) return r;
-    return fs_result(plat_fs_mkdir(p));
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, 1, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = captured ? 0 : save_change_path(path, p, sizeof p);
+    if (!r) r = fs_result(plat_fs_mkdir(p));
+    cap_end_op(held);
+    return r;
 }
 
 // A folder, not a file or a mount's root: the host path of what DeleteDirectory and its kin may delete or rename.
@@ -1226,27 +1550,50 @@ static uint32_t folder_change_path(const char *path, char *p, size_t cap) {
     return plat_fs_kind(p) == PLAT_FS_DIR ? 0 : FS_R_PATH_NOT_FOUND;
 }
 
+// folder_change_path under an armed capture: *held/*captured as cap_begin_op.
+static uint32_t folder_capture_path(const char *path, char *p, size_t cap, int *held, int *captured) {
+    if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
+    int cap_r = cap_begin_op(path, p, cap, 1, held, captured);
+    if (cap_r < 0) return FS_R_INVALID_ARGUMENT;
+    if (!*captured) {
+        uint32_t r = folder_change_path(path, p, cap);
+        if (r) cap_end_op(*held), *held = 0;
+        return r;
+    }
+    if (is_root(path)) { cap_end_op(*held), *held = 0; return FS_R_INVALID_PATH; }
+    if (plat_fs_kind(p) != PLAT_FS_DIR) { cap_end_op(*held), *held = 0; return FS_R_PATH_NOT_FOUND; }
+    return 0;
+}
+
 static uint32_t delete_recursive(const char *path) {
     char p[PATH_CAP];
-    uint32_t r = folder_change_path(path, p, sizeof p);
-    if (r) return r;
-    return remove_tree(p) ? FS_R_INVALID_ARGUMENT : 0;
+    int held = 0, captured = 0;
+    uint32_t r = folder_capture_path(path, p, sizeof p, &held, &captured);
+    if (!r) r = remove_tree(p) ? FS_R_INVALID_ARGUMENT : 0;
+    cap_end_op(held);
+    return r;
 }
 
 // An empty folder; FS_R_NOT_EMPTY otherwise.
 static uint32_t delete_directory(const char *path) {
     char p[PATH_CAP];
-    uint32_t r = folder_change_path(path, p, sizeof p);
-    return r ? r : fs_result(plat_fs_rmdir(p));
+    int held = 0, captured = 0;
+    uint32_t r = folder_capture_path(path, p, sizeof p, &held, &captured);
+    if (!r) r = fs_result(plat_fs_rmdir(p));
+    cap_end_op(held);
+    return r;
 }
 
 // Everything under a folder goes, the folder stays; a mount's root may be cleaned.
 static uint32_t clean_recursive(const char *path) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
-    if (r) return r;
-    if (plat_fs_kind(p) != PLAT_FS_DIR) return FS_R_PATH_NOT_FOUND;
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, 1, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = captured ? 0 : save_change_path(path, p, sizeof p);
+    if (r) { cap_end_op(held); return r; }
+    if (plat_fs_kind(p) != PLAT_FS_DIR) { cap_end_op(held); return FS_R_PATH_NOT_FOUND; }
     Listing l;
     int e = list_dir(p, &l), bad = 0;
     for (int i = 0; i < l.n && !e; i++) {
@@ -1255,6 +1602,7 @@ static uint32_t clean_recursive(const char *path) {
         free(child);
     }
     listing_free(l.e, l.n);
+    cap_end_op(held);
     return e ? fs_result(e) : bad ? FS_R_INVALID_ARGUMENT : 0;
 }
 
@@ -1262,14 +1610,25 @@ static uint32_t rename_directory(const char *from, const char *to) {
     uint32_t rr = rename_romfs(from, to);
     if (rr) return rr;
     char a[PATH_CAP], b[PATH_CAP];
-    uint32_t r = folder_change_path(from, a, sizeof a);
-    if (!r) r = host_path(to, b, sizeof b);
-    if (r) return r;
+    int held = 0, captured = 0;
+    uint32_t r = folder_capture_path(from, a, sizeof a, &held, &captured);
+    if (!r && captured) {
+        int rb = cap_resolve_locked(to, b, sizeof b, 1);
+        if (rb != 1) {
+            if (rb == 0) cap_fail_locked("a rename across the captured slot boundary");
+            cap_end_op(held);
+            return FS_R_INVALID_ARGUMENT;
+        }
+    }
+    if (!r && !captured) r = host_path(to, b, sizeof b);
+    if (r) { cap_end_op(held); return r; }
     size_t n = strcspn(from, ":"), k = strlen(a);
-    if (strcspn(to, ":") != n || strncmp(from, to, n) || is_root(to)) return FS_R_INVALID_PATH;   // across mounts
-    if (exists(b)) return FS_R_ALREADY_EXISTS;
-    if (!strncmp(b, a, k) && b[k] == '/') return FS_R_INVALID_PATH;   // into itself
-    return fs_result(plat_fs_rename(a, b, 0));
+    if (strcspn(to, ":") != n || strncmp(from, to, n) || is_root(to)) { cap_end_op(held); return FS_R_INVALID_PATH; }
+    if (exists(b)) { cap_end_op(held); return FS_R_ALREADY_EXISTS; }
+    if (!strncmp(b, a, k) && b[k] == '/') { cap_end_op(held); return FS_R_INVALID_PATH; }
+    r = fs_result(plat_fs_rename(a, b, 0));
+    cap_end_op(held);
+    return r;
 }
 
 // Whether ReadDirectory lists entry e of directory d: of a kind the open mode asks for, with a name nn::fs can hold
@@ -1286,11 +1645,16 @@ static uint32_t open_directory(uint64_t *out, const char *path, int mode) {
     if (!out) return FS_R_NULLPTR;
     int rom = romfs_owns(path);
     char p[PATH_CAP];
-    uint32_t r = rom ? 0 : host_path(path, p, sizeof p);
-    if (r) return r;
+    int held = 0, captured = 0;
+    int cap_r = rom ? 0 : cap_begin_op(path, p, sizeof p, 0, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = rom || captured ? 0 : host_path(path, p, sizeof p);
+    if (r) { cap_end_op(held); return r; }
     if (!(mode & (FS_DIR_DIRECTORIES | FS_DIR_FILES)) ||
-        (mode & ~(FS_DIR_DIRECTORIES | FS_DIR_FILES | FS_DIR_NO_FILE_SIZE)))
+        (mode & ~(FS_DIR_DIRECTORIES | FS_DIR_FILES | FS_DIR_NO_FILE_SIZE))) {
+        cap_end_op(held);
         return FS_R_DIR_OPEN_MODE;
+    }
     Listing l = {0};
     if (rom) {
         r = romfs_list(path, listing_add, &l);
@@ -1300,6 +1664,7 @@ static uint32_t open_directory(uint64_t *out, const char *path, int mode) {
         int e = list_dir(p, &l);
         r = e ? fs_result(e) : 0;
     }
+    cap_end_op(held);
     if (r) {
         listing_free(l.e, l.n);
         return r;
@@ -1395,9 +1760,14 @@ static uint32_t time_stamp(FileTimeStampRaw *out, const char *path) {
     if (romfs_owns(path)) return FS_R_NOT_IMPLEMENTED;
     char p[PATH_CAP];
     int64_t t = 0;
-    uint32_t r = host_path(path, p, sizeof p);
+    int held = 0, captured = 0;
+    int cap_r = cap_begin_op(path, p, sizeof p, 0, &held, &captured);
+    if (cap_r < 0) { cap_end_op(held); return FS_R_INVALID_ARGUMENT; }
+    uint32_t r = captured ? 0 : host_path(path, p, sizeof p);
+    int missing = !r && (plat_fs_kind(p) == PLAT_FS_MISSING || !plat_fs_mtime(p, &t));
+    cap_end_op(held);
     if (r) return r;
-    if (plat_fs_kind(p) == PLAT_FS_MISSING || !plat_fs_mtime(p, &t)) return FS_R_PATH_NOT_FOUND;
+    if (missing) return FS_R_PATH_NOT_FOUND;
     *out = (FileTimeStampRaw){{t, t, t}, 0, {0}};
     return 0;
 }
@@ -2593,6 +2963,50 @@ static void probe_mount_ops(const char *m) {
            "QueryRange, exact reads, timestamps, space, IsMounted (%d steps): %s\n", m, step, ok ? "ok" : "FAIL");
 }
 
+
+// Own-slot quick save capture: a captured write lands in quicksave/slot.new and publishes to slot/slot.prev with a
+// digest, the real slot keeps its old bytes; a write to another slot aborts and is refused; abort discards staging.
+static void probe_capture(void) {
+    char slot[64], why[160], dst[PATH_CAP];
+    CHECK(RES(S_CREATE_DIRECTORY, U("save:/slot_01")) == 0 || RES(S_ENTRY_TYPE, U(&(int){0}), U("save:/slot_01")) == 0,
+          "capture probe slot_01");
+    CHECK(tx_write("save:/slot_01/caption.sav", 11) && tx_write("save:/slot_01/progress.sav", 11) &&
+          tx_commit() == 0, "capture probe generation 11 committed");
+    CHECK(!fs_save_capture_begin(), "capture begin");
+    CHECK(tx_write("save:/slot_01/caption.sav", 12) && tx_read("save:/slot_01/caption.sav") == 12,
+          "captured write reads back from slot.new");
+    CHECK(tx_read_committed("slot_01/caption.sav") == 11, "captured write reached the real slot");
+    CHECK(tx_commit() == 0 && fs_save_capture_state(slot, sizeof slot, why, sizeof why) == FS_CAPTURE_READY &&
+          !strcmp(slot, "slot_01"), "capture ready at Commit (%s)", why);
+    CHECK(!fs_save_capture_publish(slot, sizeof slot, dst, sizeof dst) && fs_save_capture_verify(dst),
+          "capture publish + digest");
+    CHECK(tx_read_committed("slot_01/caption.sav") == 11, "publish touched the real slot");
+    // second capture rotates slot -> slot.prev
+    CHECK(!fs_save_capture_begin() && tx_write("save:/slot_01/caption.sav", 13) && tx_commit() == 0 &&
+          !fs_save_capture_publish(slot, sizeof slot, dst, sizeof dst), "second capture publishes");
+    char prev[PATH_CAP];
+    snprintf(prev, sizeof prev, "%s.prev", dst);
+    CHECK(fs_save_capture_verify(dst) && fs_save_capture_verify(prev), "slot and slot.prev digests");
+    // another slot aborts and is refused; the real slots keep their bytes
+    RES(S_CREATE_DIRECTORY, U("save:/slot_02"));
+    RES(S_CREATE_DIRECTORY, U("save:/slot_03"));
+    CHECK(tx_commit() == 0, "capture probe slot dirs committed");
+    CHECK(!fs_save_capture_begin() && tx_write("save:/slot_02/caption.sav", 14), "capture slot_02");
+    CHECK(!tx_write("save:/slot_03/caption.sav", 15), "a write to another slot was not refused");
+    CHECK(fs_save_capture_state(slot, sizeof slot, why, sizeof why) == FS_CAPTURE_ERROR, "capture error state");
+    fs_save_capture_abort("probe");
+    CHECK(tx_read_committed("slot_01/caption.sav") == 11, "aborted capture touched slot_01");
+    // abort discards staging
+    CHECK(!fs_save_capture_begin() && tx_write("save:/slot_02/caption.sav", 16), "capture before abort");
+    fs_save_capture_abort("probe timeout");
+    char staging[PATH_CAP];
+    snprintf(staging, sizeof staging, "%s/quicksave/slot.new", profile);
+    CHECK(!exists(staging) && fs_save_capture_state(slot, sizeof slot, why, sizeof why) == FS_CAPTURE_NONE,
+          "abort discards slot.new");
+    printf("capture: own-slot write seeded, redirected, published with digest and slot.prev rotation; another slot "
+           "aborts refused; abort discards staging; real slot untouched: %s\n", failures ? "see FAIL lines" : "ok");
+}
+
 static void probe_storage(void) {
     char tmp[PLAT_PATH_MAX * 3], dir[PLAT_PATH_MAX * 3 + 64];
     need(plat_temp_dir(tmp, sizeof tmp), "temporary directory");
@@ -2711,6 +3125,7 @@ static void probe_storage(void) {
     CHECK(RES(S_COMMIT_SAVE, U("save")) == 0 && (fs_save_flush(), !fs_save_busy()) &&
           RES(S_COMMIT_SAVE, U("nomount")) == FS_R_PATH_NOT_FOUND, "CommitSaveData");
     probe_save_tx(uid);
+    probe_capture();
 
     // temporary and cache storage
     CHECK(RES(S_MOUNT_TEMP, U("temp")) == 0 && RES(S_CREATE_FILE, U("temp:/t.bin"), 4) == 0 && !fs_save_busy(),

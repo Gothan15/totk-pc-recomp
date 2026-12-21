@@ -100,6 +100,8 @@ static int key_setting(const char *var, const char *ini) {
 }
 
 static int in_list;   // TOTK_QUICKSAVE_IN_LIST with the switch on, read with it below
+static int own_slot;  // TOTK_QUICKSAVE_OWN_SLOT: capture the autosave write into the quick save folder
+static int capture_mode;   // the running quick save is capturing (own_slot), not copying after the autosave
 
 // The keys are read with the switch, so with it off nothing is logged
 int quicksave_on(void) {
@@ -111,6 +113,7 @@ int quicksave_on(void) {
     static int told;
     seen = v, on = RT_V143 && want;
     in_list = on && cfg_bool("TOTK_QUICKSAVE_IN_LIST");
+    own_slot = on && cfg_bool("TOTK_QUICKSAVE_OWN_SLOT");
     // The game's addresses below are 1.4.3's: on 1.1.0 and 1.2.1 the setting is refused once, and no call is made
     if (want && !RT_V143 && !told) told = 1, rt_log("quicksave: game 1.4.3 only; quick save and quick load stay off");
     if (!on) return 0;
@@ -181,10 +184,12 @@ static void path_of(char *out, size_t cap, const char *leaf) {
 // fs_save_copy_slot, or slot deleted by hand). 1 when one of them is there.
 static int quicksave_dir(char *out, size_t cap) {
     path_of(out, cap, "slot");
-    if (plat_fs_kind(out) == PLAT_FS_DIR) return 1;
+    if (plat_fs_kind(out) == PLAT_FS_DIR && fs_save_capture_verify(out)) return 1;
+    if (plat_fs_kind(out) == PLAT_FS_DIR)
+        rt_log("quickload: slot digest does not match; trying the previous quick save (slot.prev)");
     path_of(out, cap, "slot.prev");
-    if (plat_fs_kind(out) != PLAT_FS_DIR) return 0;
-    rt_log("quickload: slot is missing; loading the previous quick save (slot.prev)");
+    if (plat_fs_kind(out) != PLAT_FS_DIR || !fs_save_capture_verify(out)) return 0;
+    rt_log("quickload: loading the previous quick save (slot.prev)");
     return 1;
 }
 
@@ -214,11 +219,25 @@ static void save_start(Cpu *c) {
     uint64_t flags = LD64(mgr + REQ_FLAGS) + 5;
     if (!readable(flags, 1)) { say(UI_QS_FAILED, "quicksave", "the AutoSaveMgr has no request flags"); return; }
     int pending = LD8(flags) & 1;   // the game's own request, which quick save then waits for
+    capture_mode = own_slot;
+    if (capture_mode && (pending || fs_save_busy() || fs_save_capture_begin())) {
+        capture_mode = 0;
+        memcpy((void *)(uintptr_t)(mgr + 0x150), &timer, 4);
+        say(UI_QS_NOT_NOW, "quicksave: not now",
+            pending ? "own-slot capture refused: the game already has an autosave pending"
+                    : "own-slot capture refused: a save is already in progress");
+        return;
+    }
     rt_call(c, MOD_MAIN_BASE + AUTOSAVE_REQ, 2, mgr, (uint64_t)AUTOSAVE_KIND);
-    if (!(LD8(flags) & 1)) { say(UI_QS_NOT_NOW, "quicksave: not now", "the game dropped the request"); return; }
+    if (!(LD8(flags) & 1)) {
+        if (capture_mode) fs_save_capture_abort("the game dropped the request"), capture_mode = 0;
+        say(UI_QS_NOT_NOW, "quicksave: not now", "the game dropped the request");
+        return;
+    }
     req_flags = pending ? 0 : flags;
     saving = 1, save_started = plat_now_ms();
-    rt_log("quicksave: autosave requested");
+    rt_log(capture_mode ? "quicksave: autosave requested, capturing into the quick save's own slot"
+                        : "quicksave: autosave requested");
 }
 
 // The slot the autosave wrote, copied to <profile>/quicksave on a thread of its own; saving goes back to 0 at its end
@@ -228,6 +247,20 @@ static void copy_main(void *arg) {
     char dir[1200], data[1200], note[1200];
     path_of(dir, sizeof dir, NULL), path_of(data, sizeof data, "slot"), path_of(note, sizeof note, "slot.txt");
     plat_fs_mkdir(dir);
+    if (capture_mode) {
+        char slot[64], dst[1200];
+        if (fs_save_capture_publish(slot, sizeof slot, dst, sizeof dst) ||
+            !plat_file_write_atomic(note, slot, strlen(slot))) {
+            fs_save_capture_abort("publish refused");
+            say(UI_QS_FAILED, "quicksave", "the captured quick save could not be published");
+        } else {
+            rt_log("quicksave: saved: captured %s into its own slot %s (%.1f s), no autosave replaced", slot, dst,
+                   (plat_now_ms() - save_started) / 1000.0);
+        }
+        capture_mode = 0;
+        __atomic_store_n(&saving, 0, __ATOMIC_RELEASE);
+        return;
+    }
     if (fs_save_copy_slot(copy_slot, data) || !plat_file_write_atomic(note, copy_slot, strlen(copy_slot))) {
         say(UI_QS_FAILED, "quicksave", "the autosave could not be copied to the quick save");
     } else {
@@ -240,6 +273,30 @@ static void copy_main(void *arg) {
 // After the request: the first commit that wrote a slot folder is the autosave
 static void save_wait(void) {
     if (__atomic_load_n(&saving, __ATOMIC_ACQUIRE) != 1) return;   // 2: the copy runs
+    if (capture_mode) {
+        char slot[64], why[160];
+        int state = fs_save_capture_state(slot, sizeof slot, why, sizeof why);
+        if (state == FS_CAPTURE_READY) {
+            saving = 2;
+            snprintf(copy_slot, sizeof copy_slot, "%s", slot);
+            if (!plat_thread_spawn(copy_main, NULL, "quicksave", 0)) copy_main(NULL);
+            return;
+        }
+        if (state == FS_CAPTURE_ERROR || state == FS_CAPTURE_NONE) {
+            if (req_flags) __atomic_fetch_and((uint8_t *)(uintptr_t)req_flags, (uint8_t)~1u, __ATOMIC_SEQ_CST);
+            fs_save_capture_abort(why[0] ? why : "capture lost");
+            capture_mode = 0, saving = 0;
+            say(UI_QS_FAILED, "quicksave", why[0] ? why : "the own-slot capture failed");
+            return;
+        }
+        if (plat_now_ms() - save_started > SAVE_MS) {
+            if (req_flags) __atomic_fetch_and((uint8_t *)(uintptr_t)req_flags, (uint8_t)~1u, __ATOMIC_SEQ_CST);
+            fs_save_capture_abort("timeout waiting for the captured commit");
+            capture_mode = 0, saving = 0;
+            say(UI_QS_NOT_NOW, "quicksave: not now", "the game held the autosave back; capture discarded");
+        }
+        return;
+    }
     char slot[64];
     uint32_t n;
     // A commit holds tx_lock across file flushes and rename retries. Let the next pad read check the
