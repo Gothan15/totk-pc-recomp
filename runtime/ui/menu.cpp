@@ -1056,6 +1056,7 @@ static void tab_graphics(float scale) {
     if (opt_toggle_text("##grass_big_grid", menu_text(UI_MENU_GRASS_BIG_GRID), menu_text(UI_MENU_GRASS_BIG_GRID_DESC), big))
         cfg_set("TOTK_GRASS_GRID", big ? "32" : "128"), opt_save_soon();
     opt_slider("TOTK_GRASS_FLOOR", UI_MENU_GRASS_FLOOR, 0.0f, 120.0f, UI_MENU_GRASS_FLOOR_DESC, 5.0f, "%.0f m");
+    opt_toggle("TOTK_GRASS_CENSUS", UI_MENU_GRASS_CENSUS, UI_MENU_GRASS_CENSUS_DESC);
     opt_slider("TOTK_GRASS_MAX_DENSITY", UI_MENU_GRASS_MAX_DENSITY, 0.0f, 100.0f, UI_MENU_GRASS_MAX_DENSITY_DESC, 5.0f, "%.0f %%");
     row_draw_distance();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
