@@ -505,6 +505,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).\nPerformance: no impact.",
     [UI_MENU_QUICKSAVE_IN_LIST] = "Quick save in the load list",
     [UI_MENU_QUICKSAVE_IN_LIST_DESC] = "With quick save on (the row above), the quick save also shows in the game's own load list, in the place of the last autosave (slot_05): labelled \"Quick save\", with the quick save's time and place. Choosing it loads the quick save. The real autosave is not touched on disk: only reads of that slot are redirected while the pause menu and the list are open, and turning this off shows the real autosave again. No game slot is written. Game 1.4.3 only.\nStability: the last autosave is hidden in the list while this is on; its file stays as it is.",
+    [UI_MENU_QUICKSAVE_OWN_SLOT] = "Quick save in its own slot (experimental)",
+    [UI_MENU_QUICKSAVE_OWN_SLOT_DESC] = "With quick save on, capture the autosave the game writes for quick save into the quick save's own folder instead of a real autosave slot, so no autosave is replaced. A write to another slot or outside a slot aborts the capture and nothing is published; the previous quick save stays as slot.prev with a digest check. Off by default while it is tested. Game 1.4.3 only.\nStability: experimental; if the capture aborts, quick save fails and the log says why, and no real slot is written.",
     [UI_QS_SAVED] = "Game saved",
     [UI_QS_LOADING] = "Loading the quick save",
     [UI_QS_NOT_NOW] = "Quick save is not possible right now",
@@ -5970,6 +5972,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                        "slot del juego. Solo la versión 1.4.3 del juego.\nEstabilidad: el último "
                                        "autoguardado queda oculto en la lista mientras esto está activado; su "
                                        "archivo queda como está.",
+    [UI_MENU_QUICKSAVE_OWN_SLOT] = "Guardado rápido en su propia ranura (experimental)",
+    [UI_MENU_QUICKSAVE_OWN_SLOT_DESC] = "Con el guardado rápido activado, captura el autoguardado que el juego escribe para el guardado rápido en la carpeta propia del guardado rápido en vez de en una ranura real de autoguardado, así no se sustituye ningún autoguardado. Una escritura a otra ranura o fuera de una ranura aborta la captura y no se publica nada; el guardado rápido anterior queda como slot.prev con comprobación de digest. Apagado por defecto mientras se prueba. Solo la versión 1.4.3 del juego.\nEstabilidad: experimental; si la captura aborta, el guardado rápido falla y el registro dice por qué, y no se escribe ninguna ranura real.",
     [UI_QS_SAVED] = "Partida guardada",
     [UI_QS_LOADING] = "Cargando el guardado rápido",
     [UI_QS_NOT_NOW] = "El guardado rápido no es posible ahora",

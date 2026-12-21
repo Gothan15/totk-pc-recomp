@@ -373,6 +373,7 @@ static const char *const known[] = {
     "QUICKSAVE",
     "QUICKSAVE_IN_LIST",
     "QUICKSAVE_KEY",
+    "QUICKSAVE_OWN_SLOT",
     "QUICKSAVE_POLL",
     "RDOC",
     "RDOC_DIR",
@@ -660,6 +661,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"POINTER_IMAGE", "input"},
     {"QUICKSAVE", "input"},
     {"QUICKSAVE_IN_LIST", "input"},
+    {"QUICKSAVE_OWN_SLOT", "input"},
     {"QUICKSAVE_KEY", "input"},
     {"QUICKLOAD_KEY", "input"},
     {"EXIT_BUTTONS", "input"},
@@ -947,6 +949,7 @@ static const CfgMeta metas[] = {
     {"POINTER_IMAGE", "0", "0|1", LIVE},    // input_win.c / input_sdl.c: the game window's own pointer (cursor_art.c)
     {"QUICKSAVE", "0", "0|1", LIVE},        // quicksave.c: one key saves (an autosave), another loads it
     {"QUICKSAVE_IN_LIST", "1", "0|1", LIVE},   // quicksave.c: with QUICKSAVE on, the quick save shows in the load list
+    {"QUICKSAVE_OWN_SLOT", "0", "0|1", LIVE},  // quicksave.c experimental: capture the autosave write into the quick save slot
     // Half-Life's keys; a key name or none
     {"QUICKSAVE_KEY", "f6", NULL, LIVE},
     {"QUICKLOAD_KEY", "f7", NULL, LIVE},
