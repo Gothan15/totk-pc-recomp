@@ -656,20 +656,32 @@ static void res_grass_range(void) {
     if (RT_V143) memcpy(page + 168, lodv, sizeof lodv);
     rt_patch_switch(set, 1);
     if (t[1] != 128) grass_cut_px = t[1];
+    // Say setting, effective map and grid apart: with the 128 grid the map is raised past the setting to cover
+    // it (grass_pct), and "map 400 %" alone read as the player's 240 % setting being ignored. Blades and the
+    // far ring follow the setting, not the raised map.
+    uint64_t grid = grass_grid_n();
+    const char *raised = pct > asked ? ", raised from the setting to cover the grid" : ", as set";
+    double heap_mib = (double)res_grass_heap_extra_kib() / 1024.0;
     if (RT_V143)
-        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
-               "LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the game clamps the view "
-               "LOD factor at 0.2454 (TOTK_GRASS_RANGE=%d; map at %d %%)",
-               f[0], pct, t[0], t[0], t[1], t[1], blade, 62.5f * blade / 100.0f, lod,
-               30.8f * blade / 100.0f, 50.8f * blade / 100.0f / ring, blade / 100.0f / ring, asked, pct);
+        rt_log("resolution: grass setting %d %%; effective grass map %g m (%d %%%s), grid %llux%llu, textures "
+               "%ux%u and %ux%u, grass heap extra %.0f MiB; blades follow the setting: %.0f %% (about %.0f m, "
+               "page LOD factor %.3f); first far ring fades about %.0f-%.0f m (fade-out x%.2f); the game clamps "
+               "the view LOD factor at 0.2454",
+               asked, f[0], pct, raised, (unsigned long long)grid, (unsigned long long)grid, t[0], t[0], t[1],
+               t[1], heap_mib, blade, 62.5f * blade / 100.0f, lod, 30.8f * blade / 100.0f,
+               50.8f * blade / 100.0f / ring, blade / 100.0f / ring);
     else if (RT_V110)
-        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; blades %.0f %% (about %.0f m, page "
-               "reciprocal factor %.3f) (TOTK_GRASS_RANGE=%d)",
-               f[0], pct, t[0], t[0], t[1], t[1], blade, 62.5f * blade / 100.0f, lod, pct);
+        rt_log("resolution: grass setting %d %%; effective grass map %g m (%d %%%s), grid %llux%llu, textures "
+               "%ux%u and %ux%u, grass heap extra %.0f MiB; blades follow the setting: %.0f %% (about %.0f m, "
+               "page reciprocal factor %.3f)",
+               asked, f[0], pct, raised, (unsigned long long)grid, (unsigned long long)grid, t[0], t[0], t[1],
+               t[1], heap_mib, blade, 62.5f * blade / 100.0f, lod);
     else
-        rt_log("resolution: grass map %g m (%d %%), textures %ux%u and %ux%u; this game version has no "
-               "blade-distance site, so the blades stay at the game's reach (TOTK_GRASS_RANGE=%d)",
-               f[0], pct, t[0], t[0], t[1], t[1], pct);
+        rt_log("resolution: grass setting %d %%; effective grass map %g m (%d %%%s), grid %llux%llu, textures "
+               "%ux%u and %ux%u, grass heap extra %.0f MiB; this game version has no blade-distance site, so "
+               "the blades stay at the game's reach",
+               asked, f[0], pct, raised, (unsigned long long)grid, (unsigned long long)grid, t[0], t[0], t[1],
+               t[1], heap_mib);
     // The clamp arithmetic, said once at start so the setting is not read as broken: on 1.4.3 the blade
     // reach is capped by the game's LOD clamp (the product of the view factor, about 0.381 at 16:9, and
     // the page factor is floored at 0.2454, so blades reach at most x1.55 however far the map goes;
@@ -684,13 +696,17 @@ static void res_grass_range(void) {
                "x%.2f past the 0.2454 floor%s", blade / 100.0f,
                "");
     else if (RT_V143 && asked > 240)
-        rt_log("resolution: grass_range %d %% is past the recommended 240 %%: blades ask x%.2f but the "
-               "game's LOD clamp caps them near x1.55 at 16:9 (about 97 m of blades), while the map "
-               "area is %.1fx the 240 %% setting's; 240 %% keeps the same blade reach for 36 %% of the "
-               "400 %% area. Nothing is capped: the extra area still buys map detail and the far ring",
-               pct, blade / 100.0f, (float)asked * (float)asked / (240.0f * 240.0f));
+        rt_log("resolution: grass setting %d %% is past the recommended 240 %%: blades ask x%.2f but the "
+               "game's LOD clamp caps them near x1.55 at 16:9 (about 97 m of blades), while the effective "
+               "map area is %.1fx a 240 %% map's. Nothing is capped: the extra area still buys map detail "
+               "and the far ring",
+               asked, blade / 100.0f, (float)pct * (float)pct / (240.0f * 240.0f));
+    else if (RT_V143 && asked == 240 && pct > asked)
+        rt_log("resolution: grass setting 240 %% is the recommended point at 16:9 for blades (x1.55, the "
+               "most the game's LOD clamp allows); the effective map above is larger only because the grid "
+               "raises it, so its area is not 36 %% of a 400 %% map's");
     else if (RT_V143 && asked == 240)
-        rt_log("resolution: grass_range 240 %% is the recommended point at 16:9: blades x1.55, the most "
+        rt_log("resolution: grass setting 240 %% is the recommended point at 16:9: blades x1.55, the most "
                "the game's LOD clamp allows, for 36 %% of the 400 %% map area");
 }
 

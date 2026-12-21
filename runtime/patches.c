@@ -71,20 +71,24 @@ void rt_patches_init(void) {
     if (!plat_mem_commit(RT_PATCH_PAGE, 0x1000))
         rt_fatal("patches: cannot commit the patch page at %#llx", RT_PATCH_PAGE);
     page = (void *)(uintptr_t)RT_PATCH_PAGE;
-    char list[512];
-    size_t n = 0;
-    list[0] = 0;
     for (int i = 0; i < RT_PATCH_COUNT; i++) {
         const char *e = cfg_get(sets[i].env);
         // a set with a row in the settings table takes its default from there; the generated default serves the rest
         rt_patch_on[i] = (uint8_t)(cfg_meta(sets[i].env) ? cfg_bool(sets[i].env) : e && *e ? strcmp(e, "0") != 0 : sets[i].on);
+    }
+    // grass_grid_init decides grassgrid from TOTK_GRASS_GRID, so the list is built after it: printed before, a
+    // 128 x 128 session read "grassgrid off" and then turned the set on.
+    grass_grid_init();
+    rt_patch_picks();   // a set the environment switched on runs at its sites, unranked
+    char list[512];
+    size_t n = 0;
+    list[0] = 0;
+    for (int i = 0; i < RT_PATCH_COUNT; i++) {
         n += (size_t)snprintf(list + n, sizeof list - n, "%s%s %s", i ? ", " : "", sets[i].name,
                               rt_patch_on[i] ? "on" : "off");
         if (n >= sizeof list) n = sizeof list - 1;
     }
     rt_log("patches: %s (page %#llx)", list, RT_PATCH_PAGE);
-    rt_patch_picks();   // a set the environment switched on runs at its sites, unranked
-    grass_grid_init();
 #endif
 }
 
